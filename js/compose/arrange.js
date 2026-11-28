@@ -139,6 +139,11 @@ function melodyLine(S, onlyPart) {
     const a0 = S.start[m], a1 = S.start[m + 1];
     const inBar = tops.map((t) => t.filter((q) => q.a >= a0 && q.a < a1));
     const sigs = inBar.map(sig);
+    // (the top line is most often the tune and the lowest the bass: a chorale's bass moves in
+    // quavers under a soprano in crotchets, and is still the bass)
+    const means = inBar.map((q) => (q.length ? q.reduce((a, x) => a + x.midi, 0) / q.length : null));
+    const act = means.map((v, i) => [v, i]).filter(([v]) => v !== null).sort((a, b) => b[0] - a[0]);
+    const topLi = act.length ? act[0][1] : -1, lowLi = act.length >= 3 ? act[act.length - 1][1] : -1;
     keys.forEach((k, li) => {
       const q = inBar[li];
       if (!q.length) { score[li][m] = tops[li].some((x) => x.a < a0 && x.e > a0) ? 0.3 : -4; return; }
@@ -149,7 +154,8 @@ function melodyLine(S, onlyPart) {
       let dbl = 0; sigs.forEach((sg, j) => { if (j !== li && sg && sg === sigs[li]) dbl++; });
       // (long notes, few of them: the tune holds a note too, so they are not counted against it)
       score[li][m] = (n > 1 ? distinct / n : 0.6) - 1.3 * (n > 1 ? rep / (n - 1) : 0) + 0.9 * (n > 1 ? step / (n - 1) : 0) - 0.5 * (n > 1 ? leaps / (n - 1) : 0)
-        - 1.6 * chords + 0.035 * (mean - 60) + 0.25 * Math.min(n, 8) / 8 + 0.35 * Math.min(dbl, 3);
+        - 1.6 * chords + 0.035 * (mean - 60) + 0.25 * Math.min(n, 8) / 8 + 0.35 * Math.min(dbl, 3)
+        + (li === topLi ? 0.45 : 0) - (li === lowLi ? 0.9 : 0);
     });
   }
   // the best path through the bars, keeping to a line unless another is clearly better
