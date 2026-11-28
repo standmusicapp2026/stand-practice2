@@ -290,3 +290,8 @@
 .cp-keys h4 { margin: 8px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .cp-key { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; font-size: 14px; }
 .cp-key kbd { flex: none; min-width: 64px; font: 600 13px/1.6 -apple-system, "SF Pro Text", system-ui, sans-serif; padding: 0 8px; border-radius: 7px; background: var(--bg); border: 1px solid var(--line); text-align: center; }
+/* the picker's folders, as in the library: a folder card, then inside it a way back and its name */
+.pk-folders { align-items: center; }
+.pk-back svg { width: 15px; height: 15px; }
+.pk-here { font-size: 17px; font-weight: 700; margin-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pkLib .card.folder .thumb { aspect-ratio: 3 / 4; }

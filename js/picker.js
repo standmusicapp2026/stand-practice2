@@ -54,31 +54,41 @@ async function showLibrary() {
   box.append(head, grid);
   let inFolder = '';
   const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const fids = new Set(folders.map((f) => f.id));
   const draw = () => {
+    // (the library's own way: its folders as folders, opened with a tap; a search looks everywhere)
+    const words = fold(q.value).split(/\s+/).filter(Boolean);
     chips.textContent = '';
-    if (folders.length) {
-      const all = el('button', 'pk-chip' + (inFolder ? '' : ' on'), tr('All scores')); all.type = 'button';
-      all.addEventListener('click', () => { inFolder = ''; draw(); }); chips.append(all);
+    if (inFolder && !words.length) {
+      const back = el('button', 'pk-chip pk-back'); back.type = 'button';
+      back.innerHTML = '<svg><use href="#i-back"/></svg>'; back.append(document.createTextNode(tr('All scores')));
+      back.addEventListener('click', () => { inFolder = ''; draw(); });
+      const f = folders.find((x) => x.id === inFolder);
+      chips.append(back, el('b', 'pk-here', f ? f.name : ''));
+    }
+    chips.hidden = !chips.childNodes.length;
+    grid.textContent = '';
+    if (!inFolder && !words.length) {
+      // a photo or a PDF from Files works too
+      const fb = el('button', 'card pk-file');
+      const ft = el('div', 'thumb pk-file-tile'); ft.innerHTML = '<svg><use href="#i-image"/></svg>';
+      fb.append(ft, el('div', 'ttl', tr('Photo or file')), el('div', 'cmp', 'An image or a PDF'));
+      const inp = el('input'); inp.type = 'file'; inp.accept = 'image/*,application/pdf,.pdf'; inp.hidden = true;
+      inp.addEventListener('change', () => { const f = inp.files[0]; if (f) openFile(f); });
+      fb.addEventListener('click', () => inp.click());
+      grid.append(fb, inp);
       for (const f of folders) {
-        const b = el('button', 'pk-chip' + (inFolder === f.id ? ' on' : '')); b.type = 'button';
-        b.innerHTML = '<svg><use href="#i-folder"/></svg>'; b.append(document.createTextNode(f.name));
-        b.addEventListener('click', () => { inFolder = inFolder === f.id ? '' : f.id; draw(); }); chips.append(b);
+        const n = list.filter((s) => s.folder === f.id).length;
+        const b = el('button', 'card folder'); b.type = 'button'; b.dataset.folder = f.id;
+        const th = el('div', 'thumb folder-tile'); th.innerHTML = '<svg><use href="#i-folder"/></svg>'; th.append(el('span', 'folder-count num', String(n)));
+        b.append(th, el('div', 'ttl', f.name), el('div', 'cmp', n === 1 ? '1 score' : n + ' scores'));
+        b.addEventListener('click', () => { inFolder = f.id; draw(); box.scrollTop = 0; });
+        grid.append(b);
       }
     }
-    chips.hidden = !folders.length;
-    grid.textContent = '';
-    // a photo or a PDF from Files works too
-    const fb = el('button', 'card pk-file');
-    const ft = el('div', 'thumb pk-file-tile'); ft.innerHTML = '<svg><use href="#i-image"/></svg>';
-    fb.append(ft, el('div', 'ttl', tr('Photo or file')), el('div', 'cmp', 'An image or a PDF'));
-    const inp = el('input'); inp.type = 'file'; inp.accept = 'image/*,application/pdf,.pdf'; inp.hidden = true;
-    inp.addEventListener('change', () => { const f = inp.files[0]; if (f) openFile(f); });
-    fb.addEventListener('click', () => inp.click());
-    grid.append(fb, inp);
-    const words = fold(q.value).split(/\s+/).filter(Boolean);
-    const shown = list.filter((s) => (!inFolder || s.folder === inFolder) && words.every((w) => fold(s.title + ' ' + (s.composer || '')).includes(w)));
+    const shown = list.filter((s) => (words.length ? words.every((w) => fold(s.title + ' ' + (s.composer || '')).includes(w)) : inFolder ? s.folder === inFolder : !fids.has(s.folder)));
     if (!list.length) grid.append(el('p', 'hint', 'Your library is empty. Import a score first, or choose a photo.'));
-    else if (!shown.length) grid.append(el('p', 'hint pk-none', tr('No score of yours has those words.')));
+    else if (words.length && !shown.length) grid.append(el('p', 'hint pk-none', tr('No score of yours has those words.')));
     for (const s of shown) {
       const b = el('button', 'card');
       const th = el('div', 'thumb');
