@@ -269,7 +269,7 @@ function harmonyAt(S, t, t1, outerSrc) {
   const struck = near.filter((n) => n.a === t);
   const chordAttack = struck.length >= 2;
   const spell = new Map(); for (const n of [...sounding, ...figs]) if (!spell.has(n.midi % 12)) spell.set(n.midi % 12, n);
-  return { pcs, chordAttack, inner, count: new Set(sounding.map((n) => n.midi)).size, spell, attackedPcs: new Set(struck.map((n) => n.midi % 12)), soundMidi: new Set(sounding.map((n) => n.midi)), struckMidi: new Set(struck.map((n) => n.midi)), struckChord: struck.some((n) => n.chordSize > 1) };
+  return { pcs, chordAttack, inner, count: new Set(sounding.map((n) => n.midi)).size, spell, attackedPcs: new Set(struck.map((n) => n.midi % 12)), soundMidi: new Set(sounding.map((n) => n.midi)), voicesAt: (() => { const v = new Map(); for (const n of sounding) { const k = n.pi + ':' + n.si + ':' + n.v; if (!v.has(n.midi)) v.set(n.midi, new Set()); v.get(n.midi).add(k); } return v; })(), struckMidi: new Set(struck.map((n) => n.midi)), struckChord: struck.some((n) => n.chordSize > 1) };
 }
 // K voices of harmony between bass and tune, chosen slice by slice with voice leading.
 function innerVoices(S, mel, bass, ranges, { free = false, close = false } = {}) {
@@ -277,6 +277,7 @@ function innerVoices(S, mel, bass, ranges, { free = false, close = false } = {})
   if (!K) return lines;
   const times = sliceTimes(S, [mel, bass]);
   let prev = ranges.map(() => null), prevMel = null, prevBass = null;
+  let follow = ranges.map(() => null);   // (the real voice of the music each harmony voice is following)
   const outerSrc = new Set([...tuneDoubles(S, mel), ...bass.map((q) => q.src || q.srcAny).filter(Boolean)]);
   // how many voices the music has room for in each bar (a thin texture leaves inner voices resting)
   const active = [];
@@ -327,6 +328,12 @@ function innerVoices(S, mel, bass, ranges, { free = false, close = false } = {})
         // longer belongs; never chasing passing notes on its own) — and real voices' notes are best
         if (pp !== null && p !== pp && h.pcs.has(pp % 12) && !h.attackedPcs.has(p % 12)) cost += 6;
         if (h.soundMidi.has(p)) cost -= 0.8; if (h.struckMidi.has(p)) cost -= 0.5;
+        // (in music of many voices: keep following the same real voice; hopping from one voice to
+        // another is what makes an inner part jump about)
+        if (follow[k] && h.voicesAt.has(p)) cost += h.voicesAt.get(p).has(follow[k]) ? -1.6 : 1.2;
+        // (a piano's chord: no two neighbouring notes a second apart, they blur)
+        if (close && k > 0 && pick[k - 1] !== null && pick[k - 1] - p <= 2) cost += 5;
+        if (close && k === 0 && !free && mq && mq.midi - p <= 2) cost += 5;
         // (spacing: upper voices within an octave of each other)
         const above = k === 0 ? (mq && !free ? mq.midi : null) : pick[k - 1];
         if (above !== null && above - p > 12) cost += (above - p - 12) * (close ? 2 : 0.8);
@@ -351,6 +358,7 @@ function innerVoices(S, mel, bass, ranges, { free = false, close = false } = {})
     const chosen = best ? best.p : new Array(K).fill(null);
     push(lines, chosen, t, t1, h, prev);
     prev = chosen.map((p, k) => (p === null ? (prev[k] !== null && k < nAct ? prev[k] : null) : p));
+    follow = chosen.map((p, k) => { if (p === null || !h.voicesAt.has(p)) return follow[k]; const vs = h.voicesAt.get(p); return follow[k] && vs.has(follow[k]) ? follow[k] : [...vs][0]; });
     prevMel = mq ? mq.midi : null; prevBass = bq ? bq.midi : null;
   }
   // (a harmony note shorter than a sixteenth between two of the same: held instead)
@@ -529,8 +537,10 @@ export function arrangeScore(score, opts = {}) {
     const use = real.length === slots.length ? slots : [slots[0], ...slots.slice(1, real.length - 1), slots[slots.length - 1]];
     real.forEach((ln, k) => {
       const i = use[k], role = k === 0 ? 'mel' : k === real.length - 1 ? 'bass' : 'in';
-      const [lo, hi] = comfort(ens.insts[i], role);
-      lines[i] = placeOctaves(S, ln.map((q) => ({ ...q })), lo, hi, lo + (hi - lo) * (role === 'bass' ? 0.35 : 0.5), INST[ens.insts[i]].range);
+      // (a real part keeps its own register wherever the instrument has it comfortably)
+      const [lo, hi] = comfort(ens.insts[i], 'mel');
+      const mean = ln.reduce((a, q) => a + q.midi, 0) / ln.length;
+      lines[i] = placeOctaves(S, ln.map((q) => ({ ...q })), lo, hi, Math.min(hi - 4, Math.max(lo + 4, mean)), INST[ens.insts[i]].range);
     });
     melL = lines[use[0]]; bassL = lines[use[use.length - 1]];
     const spare = slots.filter((i) => !use.includes(i));
