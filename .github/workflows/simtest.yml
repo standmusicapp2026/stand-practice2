@@ -25,6 +25,7 @@ jobs:
           cp -R index.html media.html manifest.webmanifest css js vendor icons ios/Stand/www/
           if [ -d covers ]; then cp -R covers ios/Stand/www/; fi
           if [ -d examples ]; then cp -R examples ios/Stand/www/; fi
+          if [ -d img ]; then cp -R img ios/Stand/www/; fi
           cp ios/simtest/selftest.js ios/Stand/www/js/selftest.js
           mkdir -p ios/Stand/www/_selftest && cp ios/simtest/vector8.pdf ios/simtest/piano.pdf ios/simtest/chloe.mxl ios/simtest/utf16.mxl ios/Stand/www/_selftest/
 

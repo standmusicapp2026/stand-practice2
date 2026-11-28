@@ -37,6 +37,7 @@ jobs:
           cp -R index.html media.html manifest.webmanifest css js vendor icons ios/Stand/www/
           if [ -d covers ]; then cp -R covers ios/Stand/www/; fi
           if [ -d examples ]; then cp -R examples ios/Stand/www/; fi
+          if [ -d img ]; then cp -R img ios/Stand/www/; fi
 
       - name: Generate Xcode project
         run: |
