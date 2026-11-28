@@ -117,6 +117,11 @@ function beatGroup(time) {
 // =====================================================================
 // opts: { partIndex (only this part, as a part), concert, staffMm, page, landscape, multiRests, hideEmpty, width/height override }
 export function layoutScore(score, opts = {}) {
+  // (a part shown on its own has its own line and page breaks and staff size, when it was given
+  // them: part.layout = { brk: { bar: 'sys' | 'page' }, staffMm })
+  const own = opts.partIndex !== undefined && score.parts[opts.partIndex] && score.parts[opts.partIndex].layout;
+  if (own && own.staffMm && opts.ownStaff !== false) opts = { ...opts, staffMm: own.staffMm };
+  const brkOf = (m) => (own && own.brk ? own.brk[m] : score.measures[m] && score.measures[m].brk) || null;
   const L = { ...score.layout, ...opts };
   const concert = opts.partIndex !== undefined ? false : L.concert !== false;
   const [pwMm, phMm] = PAGE_SIZES[L.page] || PAGE_SIZES.A4;
@@ -227,10 +232,10 @@ export function layoutScore(score, opts = {}) {
       used += w;
       gi++;
       // a line (or page) break chosen after this bar
-      if (score.measures[g.end ?? g.m] && score.measures[g.end ?? g.m].brk) break;
+      if (brkOf(g.end ?? g.m)) break;
     }
     const lastBar = list.length ? list[list.length - 1] : null;
-    const brk = lastBar ? (score.measures[lastBar.end ?? lastBar.m] || {}).brk || null : null;
+    const brk = lastBar ? brkOf(lastBar.end ?? lastBar.m) : null;
     systems.push({ groups: list, indent, head, avail, used, first, brk });
   }
   // don't leave one bar alone on the last line: bring the bar before it down too

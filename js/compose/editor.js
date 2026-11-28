@@ -2216,9 +2216,23 @@ function renderTabBody() {
     }
     lab('Breaks after bar ' + (m === null ? '…' : m + 1));
     const bk = grid('three');
-    const setBrk = (kind) => { if (m === null) { hint('Select a bar first.'); return; } edit(() => { const q = C.score.measures[m]; if (q.brk === kind) delete q.brk; else q.brk = kind; }, { keepSel: true }); hint(C.score.measures[m].brk ? (kind === 'page' ? 'The next page starts after this bar.' : 'The next line starts after this bar.') : 'Break taken away.', 1800); };
-    bk.append(mbtn('Line', 'Start a new line after this bar', ms.brk === 'sys', () => setBrk('sys'), { textCls: '', small: 'break' }));
-    bk.append(mbtn('Page', 'Start a new page after this bar', ms.brk === 'page', () => setBrk('page'), { textCls: '', small: 'break' }));
+    // (a part shown on its own has breaks of its own: set here, they are the part's, not the score's;
+    // the first one copies the score's breaks into the part, so nothing moves by surprise)
+    const vpi = viewPartIndex(), vpart = vpi !== undefined ? C.score.parts[vpi] : null;
+    const brkNow = (mm) => (vpart && vpart.layout && vpart.layout.brk ? vpart.layout.brk[mm] : C.score.measures[mm] && C.score.measures[mm].brk) || null;
+    const setBrk = (kind) => {
+      if (m === null) { hint('Select a bar first.'); return; }
+      edit(() => {
+        if (vpart) {
+          const L = vpart.layout = vpart.layout || {};
+          if (!L.brk) { L.brk = {}; C.score.measures.forEach((q, i) => { if (q.brk) L.brk[i] = q.brk; }); }
+          if (L.brk[m] === kind) delete L.brk[m]; else L.brk[m] = kind;
+        } else { const q = C.score.measures[m]; if (q.brk === kind) delete q.brk; else q.brk = kind; }
+      }, { keepSel: true });
+      hint(brkNow(m) ? (kind === 'page' ? 'The next page starts after this bar.' : 'The next line starts after this bar.') + (vpart ? ' (In this part only.)' : '') : 'Break taken away.', 1800);
+    };
+    bk.append(mbtn('Line', 'Start a new line after this bar', brkNow(m) === 'sys', () => setBrk('sys'), { textCls: '', small: 'break' }));
+    bk.append(mbtn('Page', 'Start a new page after this bar', brkNow(m) === 'page', () => setBrk('page'), { textCls: '', small: 'break' }));
     const g3 = grid('three');
     g3.append(mbtn('Delete', 'Delete the selected bars', false, deleteBars, { textCls: '', small: 'bars' }));
     g3.append(mbtn('Clear', 'Empty the selected bars', false, clearBars, { textCls: '', small: 'bars' }));
@@ -2999,13 +3013,16 @@ function renderLayout() {
   $('#lyPage').value = C.score.layout.page || 'A4'; $('#lyOrient').value = C.score.layout.landscape ? '1' : '0';
   $('#lyConcert').checked = C.score.layout.concert !== false; $('#lyHide').checked = !!C.score.layout.hideEmpty;
   const box = $('#lyStaff'); box.textContent = '';
+  // (showing one part: its own staff size, for the player's part; the score keeps its own)
+  const vpi = viewPartIndex(), vpart = vpi !== undefined ? C.score.parts[vpi] : null;
+  const curMm = vpart ? (vpart.layout && vpart.layout.staffMm) || Math.max(7, C.score.layout.staffMm || 7) : C.score.layout.staffMm;
   for (const s of STAFF_SIZES) {
-    const b = el('button', Math.abs(s.mm - C.score.layout.staffMm) < 0.01 ? 'on' : '');
+    const b = el('button', Math.abs(s.mm - curMm) < 0.01 ? 'on' : '');
     b.append(el('b', '', s.mm + ' mm'), el('span', '', s.use));
-    b.addEventListener('click', () => { edit(() => { C.score.layout.staffMm = s.mm; }, { keepSel: true }); renderLayout(); });
+    b.addEventListener('click', () => { edit(() => { if (vpart) { vpart.layout = vpart.layout || {}; vpart.layout.staffMm = s.mm; } else C.score.layout.staffMm = s.mm; }, { keepSel: true }); renderLayout(); });
     box.append(b);
   }
-  $('#lyStaffVal').textContent = C.score.layout.staffMm + ' mm';
+  $('#lyStaffVal').textContent = curMm + ' mm' + (vpart ? ' · ' + vpart.name : '');
   // the distances: the standard unless chosen (shown in spaces and in millimetres on paper)
   const L = C.score.layout, sp = (L.staffMm || 7) / 4, multi = C.score.parts.length > 1 || C.score.parts.some((p) => p.staves.length > 1);
   const sg = +L.staffGap || 7, yg = +L.sysGap || (multi ? 11 : 8.5);
