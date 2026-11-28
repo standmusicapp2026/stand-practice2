@@ -982,7 +982,10 @@ function drawMeasure(ctx, lay, sys, mm, mi, hitStaves, hit, opts) {
   const shiftBar = (nxMm && clefNext(nxMm.m)) || (lastInSys && sys.courtesy && sys.courtesy.clef) ? 2.6 : 0;
   if (lastInSys && sys.courtesy && sys.courtesy.clef) for (const s of sys.staves) { if (s.tab) continue; const c2 = clefAt(s.st, sys.courtesy.m); if (c2 !== clefEnd(s.st, sys.courtesy.m - 1)) drawClef(ctx, c2, mm.x1 + 0.15, s.y, 3); }
   const bx = mm.x1 + shiftBar;
-  drawBarline(ctx, ms.bar || (lastInSys && mm.end === score.measures.length - 1 ? 'final' : 'single'), bx, sys.staves, lay);
+  // (a key change is announced by a double barline, as engravers write it)
+  const endM = mm.end ?? m, nextMs = score.measures[endM + 1];
+  const keyNext = nextMs && nextMs.key !== undefined && nextMs.key !== null && nextMs.key !== keyAt(score, endM);
+  drawBarline(ctx, ms.bar || (lastInSys && mm.end === score.measures.length - 1 ? 'final' : keyNext ? 'double' : 'single'), bx, sys.staves, lay);
   if (ms.bar && ms.bar !== 'single' && !(ms.bar === 'final' && m === score.measures.length - 1)) hitBox({ id: 'bar' + m, kind: 'barline', name: ms.bar, m }, bx - 2.4, bx + 0.25, top, bot);
   if (ms.start === 'repeat') { const rx = isFirst ? sys.x0 + sys.head - 0.2 : mm.x0 + (!isFirst && clefNext(m) ? 2.6 : 0); drawRepeatStart(ctx, rx, sys.staves); hitBox({ id: 'rs' + m, kind: 'repstart', name: 'repeat', m }, rx - 0.2, rx + 2.4, top, bot); }
   { const BN = (lay.opts && lay.opts.barNums) || 'system', n = barNumber(score, m);
