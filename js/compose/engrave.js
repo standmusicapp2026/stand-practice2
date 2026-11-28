@@ -6,7 +6,7 @@
 import { INST, PAGE_SIZES } from './instruments.js';
 import { chordShape } from './chordshapes.js';
 import { hasTab, tabTuning, tabPlan } from './tab.js';
-import { voiceView, hasVoice2, hasVoice, VOICES, voiceKey,
+import { voiceView, hasVoice2, hasVoice, VOICES, voiceKey, voiceBarsOf,
   WHOLE, barTicks, barNumber, timeAt, keyAt, tempoAt, clefAt, clefEnd, ticksOf, CLEFS, keyAlter, keySteps, midiOf, toWritten, writtenKey, staffInfo, isEmptyStaff, lyricOf, versesOf, instAt, figRows,
 } from './model.js';
 
@@ -381,7 +381,7 @@ function staffExtent(score, s, sy, concert) {
       if (ev.chord) above = Math.max(above, (ev.txt ? 5.2 : 3.4) + (score.layout && score.layout.chordDiagrams && chordShape(ev.chord) ? 5.0 : 0));
       if (ev.fig) figN = Math.max(figN, figRows(ev.fig).length);
       if (ev.lyric || ev.lyricV) { hasLyr = true; nVerse = Math.max(nVerse, versesOf(ev)); }
-      if (!ev.notes) continue;
+      if (!ev.notes || ev.xs) continue;   // (a cross-staff note takes room on the other staff, between the two)
       for (const n0 of ev.notes) {
         const n = concert ? n0 : toWritten(n0, instOfS(s, m));
         const p = n.s - ott - CLEFS[clef].bottom;
@@ -915,6 +915,19 @@ export function drawTime(ctx, time, x, sy, sym) {
 
 // positions on the staff: 0 = bottom line, 8 = top line
 const yOf = (sy, p) => sy + 4 - p / 2;
+// notes of the instrument's other staff written on this one in bar m (cross-staff)
+function crossedInto(sys, s, m) {
+  for (const dir of [-1, 1]) { const q = crossStaff(sys, s, dir); if (!q) continue; for (const [, bars] of voiceBarsOf(q.st)) if ((bars[m] || []).some((ev) => ev.xs === -dir && ev.notes)) return true; }
+  return false;
+}
+// the staff a cross-staff note is written on: the next (1) or previous (-1) staff of the same
+// instrument in this system, or none
+function crossStaff(sys, s, dir) {
+  if (!sys || !s.part || !dir) return null;
+  const i = sys.staves.findIndex((q) => q.st === s.st || q.st === (s.st.base || s.st));
+  const q = sys.staves[i + dir];
+  return q && q.part === s.part && !q.tab ? q : null;
+}
 
 function drawMeasure(ctx, lay, sys, mm, mi, hitStaves, hit, opts) {
   const score = lay.score;
@@ -1117,10 +1130,15 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
       const accW = ev.notes && ev.notes.some((n) => n.a) ? 1.1 : 0;
       CUR_MARK = { id: ev.id, kind: 'evclef', name: ev.clef, m, st: s.st.id }; drawClef(ctx, ev.clef, x - accW - 2.9, s.y, 3); CUR_MARK = null;
     }
+    // a note written on the other staff of the instrument (cross-staff: a piano's hands sharing a
+    // passage): placed by that staff's clef, counted from this staff, stem towards this one
+    const xst = ev.xs && ev.notes ? crossStaff(sys, s, ev.xs) : null;
+    if (xst) e.cross = { y: xst.y, dp: 2 * (xst.y - s.y) };
     if (ev.notes) {
+      const xb = xst ? CLEFS[clefAt(xst.st, m)].bottom : bottom;
       const ns = ev.notes.map((n0) => {
         const n = lay.concert ? n0 : toWritten(n0, sI);
-        return { ...n, p: sI.unpitched ? 4 : n.s - bottom - ott, src: n0 };
+        return { ...n, p: sI.unpitched ? 4 : n.s - xb - (xst ? 0 : ott) - (xst ? e.cross.dp : 0), src: n0 };
       }).sort((a, b) => a.p - b.p);
       e.notes = ns;
     }
@@ -1145,6 +1163,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     const avg = (e.notes[0].p + e.notes[e.notes.length - 1].p) / 2;
     e.up = e.ev.stem ? e.ev.stem === 'up' : percUp || avg < 4;
   }
+  for (const e of evs) if (e.cross && e.notes.length) e.up = e.cross.dp > 0;
   if (opts.voiceDir) for (const e of evs) { e.up = opts.voiceDir === 'up'; e.restDy = (opts.voiceDir === 'up' ? -2 : 2) * ((opts.voiceNo || 1) > 2 ? 2 : 1); }
   if (opts.voice2) {
     // a second-voice note a step from (or on) a first-voice note at the same moment moves aside
@@ -1162,6 +1181,8 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     // a stem turned by hand turns the whole beamed group
     const forced = g.find((e) => e.ev.stem);
     if (forced) up = forced.ev.stem === 'up';
+    // (a group reaching onto the other staff: stems towards the beam between the staves)
+    const xc = g.find((e) => e.cross); if (xc && !forced) up = xc.cross.dp > 0;
     for (const e of g) { e.up = up; e.beamed = g; }
   }
   // draw events
@@ -1171,7 +1192,8 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     if (c) { ctx.save(); ctx.fillStyle = c; ctx.strokeStyle = c; }
     sized(e.ev);
     // (on a one-line staff a whole-bar rest hangs from its line)
-    if (e.ev.rest) drawRest(ctx, e, s.y + (e.restDy || 0) / 2 + (linesOf(s) === 1 && (e.ev.full || e.ev.t === 1) ? 1 : 0), time);
+    if (e.ev.rest && e.ev.full && !opts.voice2 && crossedInto(sys, s, m)) { /* the other hand's notes are written here: no rest under them */ }
+    else if (e.ev.rest) drawRest(ctx, e, s.y + (e.restDy || 0) / 2 + (linesOf(s) === 1 && (e.ev.full || e.ev.t === 1) ? 1 : 0), time);
     else {
       // notes the instrument cannot play are shown in red while writing (never in print)
       if (opts.ranges && sI && sI.range && !sI.unpitched) { const [lo, hi] = sI.range; e.outOf = new Set(e.notes.filter((n) => { const md = midiOf(n.src.s, n.src.a); return md < lo || md > hi; }).map((n) => n)); }
@@ -1458,8 +1480,10 @@ function drawChord(ctx, e, sy, accFor) {
   const ps = e.notes.map((n) => n.p);
   const lo = Math.min(...ps), hi = Math.max(...ps);
   ctx.lineWidth = 0.16;
-  for (let p = -2; p >= lo; p -= 2) line(ctx, e.x - 0.4, yOf(sy, p), e.x + hw + 0.4, yOf(sy, p), 0.16);
-  for (let p = 10; p <= hi; p += 2) line(ctx, e.x - 0.4, yOf(sy, p), e.x + hw + 0.4, yOf(sy, p), 0.16);
+  // (a cross-staff note: the ledger lines of the staff it is written on)
+  const lsy = e.cross ? e.cross.y : sy, ldp = e.cross ? e.cross.dp : 0;
+  for (let p = -2; p >= lo + ldp; p -= 2) line(ctx, e.x - 0.4, yOf(lsy, p), e.x + hw + 0.4, yOf(lsy, p), 0.16);
+  for (let p = 10; p <= hi + ldp; p += 2) line(ctx, e.x - 0.4, yOf(lsy, p), e.x + hw + 0.4, yOf(lsy, p), 0.16);
   // accidentals (columns from the right when they would collide)
   let accCol = [];
   e.notes.forEach((n, i) => {
@@ -1494,6 +1518,8 @@ function drawChord(ctx, e, sy, accFor) {
   });
 }
 function stemEnds(e, sy) {
+  // (a cross-staff note: a stem of normal length from where it is written)
+  if (e.cross) { const ex = { ...e, cross: null, notes: e.notes.map((n) => ({ ...n, p: n.p + e.cross.dp })) }; return stemEnds(ex, e.cross.y); }
   const lo = e.notes[0].p, hi = e.notes[e.notes.length - 1].p;
   if (e.up) {
     const x = e.x + HEAD_W - STEM_T / 2;

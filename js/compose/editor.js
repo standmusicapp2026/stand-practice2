@@ -834,6 +834,19 @@ function commitWrite(tg) {
 // =====================================================================
 // Selection helpers and actions
 // =====================================================================
+// Cross-staff: the selected notes written on the next staff of their instrument (dir 1: below,
+// -1: above), or back on their own; they stay in their own staff's voice, beams and sound.
+function crossStaffSel(dir) {
+  const evs = selEvents().filter((f) => f.ev.notes && !f.ev.rest && f.part && f.part.staves.length > 1);
+  if (!evs.length) { hint('Select notes of a piano (or another instrument on two staves) first.'); return; }
+  edit(() => {
+    for (const f of evs) {
+      const si = f.part.staves.indexOf(f.st.base || f.st), cur = f.ev.xs || 0, want = cur + dir;
+      if (want === 0) delete f.ev.xs;
+      else if (Math.abs(want) === 1 && f.part.staves[si + want]) f.ev.xs = want;
+    }
+  }, { keepSel: true });
+}
 function selEvents() { return [...C.sel].map((id) => M.findEvent(C.score, id)).filter(Boolean).sort((a, b) => a.m - b.m || a.pos - b.pos); }
 // the staves a bar selection covers, top to bottom
 function selStaves() { if (!C.selBars) return []; return C.selBars.sts && C.selBars.sts.length ? C.selBars.sts : [C.selBars.st]; }
@@ -1402,6 +1415,12 @@ function syncSelBar() {
   const moreN = btn('Select more', () => { C.extend = !C.extend; moreN.classList.toggle('on', C.extend); hint(C.extend ? 'Tap the last note: everything up to it is selected. (Or drag from note to note in Select mode.)' : 'Taps select one note again.', 3000); }, 'i-plus');
   moreN.classList.toggle('on', !!C.extend);
   if (pitched) { btn('8va ▲', () => moveNotes(7), null, 'keep'); btn('8va ▼', () => moveNotes(-7), null, 'keep'); btn('Transpose…', openTranspose); }
+  // a piano's (harp's, organ's…) notes onto the other staff: cross-staff
+  if (pitched && f.part && f.part.staves.length > 1) {
+    const si = f.part.staves.indexOf(f.st.base || f.st), xs = f.ev.xs || 0;
+    if (xs) btn('Back to its staff', () => crossStaffSel(-xs), 'i-undo');
+    else { if (si > 0) btn('Onto the staff above', () => crossStaffSel(-1), 'i-up'); if (si < f.part.staves.length - 1) btn('Onto the staff below', () => crossStaffSel(1), 'i-down'); }
+  }
   if (evs.some((x) => x.ev.grace)) { btn('Grace ▲', () => graceStep(1), null, 'keep'); btn('Grace ▼', () => graceStep(-1), null, 'keep'); }
   finish();
 }
@@ -2415,6 +2434,8 @@ function wireKeys() {
       relayout(); syncSelBar(); renderTab(); return;
     }
     // arrows: a semitone; with ⌘ an octave; with ⇧ a step of the scale
+    // (⌘⇧↑ / ⌘⇧↓: the note onto the staff above or below of the same instrument, as in Sibelius)
+    if ((k === 'ArrowUp' || k === 'ArrowDown') && (e.metaKey || e.ctrlKey) && e.shiftKey) { e.preventDefault(); crossStaffSel(k === 'ArrowUp' ? -1 : 1); return; }
     if (k === 'ArrowUp') { e.preventDefault(); if (e.metaKey || e.ctrlKey) moveNotes(7); else if (e.shiftKey) moveNotes(1); else moveSemis(1); return; }
     if (k === 'ArrowDown') { e.preventDefault(); if (e.metaKey || e.ctrlKey) moveNotes(-7); else if (e.shiftKey) moveNotes(-1); else moveSemis(-1); return; }
     const durKey = { 1: 64, 2: 32, 3: 16, 4: 8, 5: 4, 6: 2, 7: 1 }[k];   // the Sibelius keypad
