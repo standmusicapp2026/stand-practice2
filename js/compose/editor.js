@@ -2914,6 +2914,7 @@ function renderArrange() {
     }
     box.append(grid);
   }
+  getSetting('arrangeBy', '').then((v) => { if (!$('#arrBy').value) $('#arrBy').value = v || ''; });
   const sel = $('#arrTune'); sel.textContent = '';
   sel.append(Object.assign(el('option', '', 'Found automatically'), { value: '' }));
   C.score.parts.forEach((p, i) => { if (INST[p.inst] && !INST[p.inst].unpitched) sel.append(Object.assign(el('option', '', p.name), { value: String(i) })); });
@@ -2925,6 +2926,10 @@ async function makeArrangement() {
   try { score = arrangeScore(C.score, { ensemble: ens.id, melodyPart: $('#arrTune').value === '' ? null : +$('#arrTune').value }); }
   catch (err) { console.error(err); D.toast(err.message || 'This score could not be arranged.', 3500); return; }
   score.layout.staffMm = defaultStaffSize(score.parts.reduce((a, p) => a + p.staves.length, 0));
+  // (the arranger's credit, under the composer: "arr. Name"; remembered for next time)
+  const by = $('#arrBy').value.trim();
+  setSetting('arrangeBy', by);
+  if (by) score.arranger = /^arr\b/i.test(by) ? by : 'arr. ' + by; else delete score.arranger;
   try { flushLayoutNames(); } catch {}
   await save(true).catch(() => {});
   D.hidePanel();
