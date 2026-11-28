@@ -568,6 +568,13 @@ function alongEdges(dk, sm, W, H, gF, sig, spF, grain) {
 
   return sm;
 }
+// (the largest value within r pixels, each way: rows then columns)
+function maxFilter(src, W, H, r) {
+  const t = new Float32Array(src.length), out = new Float32Array(src.length);
+  for (let y = 0; y < H; y++) { const o = y * W; for (let x = 0; x < W; x++) { let m = 0; const a = Math.max(0, x - r), b = Math.min(W - 1, x + r); for (let q = a; q <= b; q++) if (src[o + q] > m) m = src[o + q]; t[o + x] = m; } }
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) { let m = 0; const a = Math.max(0, y - r), b = Math.min(H - 1, y + r); for (let q = a; q <= b; q++) if (t[q * W + x] > m) m = t[q * W + x]; out[y * W + x] = m; }
+  return out;
+}
 // (a soft blur of about a given width: three box blurs each way)
 function gblur(src, W, H, sig) {
   const out = new Float32Array(src);
@@ -618,6 +625,42 @@ function cleanStrip(st, sp0, top0 = null) {
   { const hs = new Uint32Array(256); let n = 0; for (let i = 0; i < N; i += 3) { const v = Math.round(dk[i] * 255); if (v > 40) { hs[v]++; n++; } }
     let k = 255, acc = 0; const want = Math.max(1, n * 0.08); while (k > 40 && acc + hs[k] < want) acc += hs[k--];
     const top = Math.max(0.25, k / 255); for (let i = 0; i < N; i++) dk[i] = Math.min(1, dk[i] / top); }
+  // (the ink as printed, kept: the line cleaned below is checked against it, and never loses what is there)
+  const dkN = new Float32Array(dk);
+  // how soft the picture is: across the edges of its ink, how far from paper to ink (a fine print or a
+  // scan: a pixel or two at this size; a soft photo or a small grey picture drawn big: many)
+  let soft = 0;
+  { // (measured on the edges of solid ink only — a note's head, a beam — where the picture goes from
+    // paper all the way to ink: a thin line's edge never reaches full ink and would look softer than it is)
+    const R = Math.max(2, Math.round(0.3 * spF)), pk = maxFilter(dkN, W, H, R), inv = new Float32Array(N);
+    for (let i = 0; i < N; i++) inv[i] = 1 - dkN[i];
+    const lw = maxFilter(inv, W, H, R);
+    const ws = [];
+    for (let y = 2; y < H - 2; y += 2) for (let x = 2; x < W - 2; x += 2) {
+      const i = y * W + x, v = dkN[i]; if (v < 0.4 || v > 0.6 || pk[i] < 0.85 || lw[i] < 0.9) continue;
+      const gx = (dkN[i + 1] - dkN[i - 1]) / 2, gy = (dkN[i + W] - dkN[i - W]) / 2, gm = Math.hypot(gx, gy);
+      if (gm < 0.01) continue;
+      ws.push(Math.min(40, 0.5 / gm / 1.35));
+    }
+    // (the blur's width, as a bell curve's: the middle of what was measured)
+    if (ws.length > 100) { ws.sort((p2, q2) => p2 - q2); soft = ws[ws.length >> 1]; } }
+  st.soft = soft;
+  // a soft picture made sharp before its outline is decided: the blur measured above undone a few rounds
+  // (Richardson-Lucy), so a stem crossing a staff line stays a stem and a note's head keeps its shape
+  const isSoft = (globalThis.__deblur ?? 1) && soft > Math.max(1.5, 1.1 * f);
+  if (isSoft) {
+    const sigB = Math.min(0.2 * spF, 0.85 * soft), it = 10, eps = 1e-3;
+    const obs = new Float32Array(N); for (let i = 0; i < N; i++) obs[i] = dk[i] + eps;
+    let est = new Float32Array(obs);
+    for (let r = 0; r < it; r++) {
+      const conv = gblur(est, W, H, sigB);
+      for (let i = 0; i < N; i++) conv[i] = obs[i] / Math.max(eps, conv[i]);
+      const back = gblur(conv, W, H, sigB);
+      for (let i = 0; i < N; i++) est[i] = Math.min(1.5, est[i] * back[i]);
+    }
+    for (let i = 0; i < N; i++) dk[i] = Math.min(1, Math.max(0, est[i] - eps));
+  }
+  const dkD = isSoft ? new Float32Array(dk) : null;
   // the staff's five lines: each at its own height and thickness as measured on the line (before any
   // smoothing), and where along the line the staff is printed (most of its lines there, close by)
   const ls = []; let t0 = 0, cnt = null, need = 99;
@@ -631,6 +674,13 @@ function cleanStrip(st, sp0, top0 = null) {
       let y0 = best, y1 = best; while (y0 > 0 && prof[y0 - 1] > bv * 0.5) y0--; while (y1 < H - 1 && prof[y1 + 1] > bv * 0.5) y1++;
       let sw = 0, sy = 0; for (let y = y0; y <= y1; y++) { sw += prof[y]; sy += prof[y] * y; }
       ls.push({ y: sy / sw, t: Math.max(1, Math.min(spF * 0.3, y1 - y0 + 1)) });
+    }
+    // (the lines found must be the page's own: evenly spaced, each on printed ink along most of the line)
+    if (ls.length >= 4) {
+      const ys = ls.map((q) => q.y).sort((p2, q2) => p2 - q2), gaps = ys.slice(1).map((y, i) => y - ys[i]), mg = gaps.reduce((p2, q2) => p2 + q2, 0) / gaps.length;
+      const even = gaps.every((q2) => Math.abs(q2 - mg) < 0.12 * spF) && Math.abs(mg - spF) < 0.2 * spF;
+      const ref = isSoft ? dk : dkN, onInk = ls.every((q) => { let on = 0, n = 0; const yy = Math.round(q.y); for (let x = 0; x < W; x += 4) { n++; if (ref[yy * W + x] > 0.3) on++; } return on > n * 0.5; });
+      if (!even || !onInk) ls.length = 0;
     }
     if (ls.length >= 4) {
       t0 = ls.map((q) => q.t).sort((p2, q2) => p2 - q2)[ls.length >> 1];
@@ -648,7 +698,7 @@ function cleanStrip(st, sp0, top0 = null) {
       // the printed lines taken away where they are only line (no note, stem or sign on them), to be
       // drawn again straight and even: a scan's lines are beaded, broken, bent. Beside a wide sign (a
       // note's head, a C, a clef) a short stretch stays as printed: it may be the sign's own stroke.
-      if (globalThis.__staffOff ?? 1) {
+      if ((globalThis.__staffOff ?? 1) && !isSoft) {
         const lim = t0 + Math.max(1.5, 0.05 * spF), minL = 0.3 * spF, wideL = 0.25 * spF, keepL = spF;
         for (const q of ls) {
           const rem = new Uint8Array(W), ra = new Int32Array(W), rb = new Int32Array(W);
@@ -752,19 +802,58 @@ function cleanStrip(st, sp0, top0 = null) {
       }
     }
   }
-  // solid ink, white paper, a narrow smooth edge (about a pixel and a half of the line as drawn)
-  const mid = 0.5, half = 0.09;
-  const lo = mid - half, hi = mid + half;
-  for (let i = 0, j = 0; i < N; i++, j += 4) {
-    let a = (dk[i] - lo) / (hi - lo); a = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
-    const v = 255 - a * (255 - 18); d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = 255;
+  // solid ink, white paper, a narrow smooth edge (about a pixel and a half of the line as drawn). A thin
+  // stroke (a slur's end, a hairline of a digit or a letter) is fainter than a wide one once smoothed: it is
+  // judged by its own darkness nearby, at half of it, so it keeps its printed width instead of breaking up.
+  const half = 0.09, A = new Float32Array(N);
+  let peak = null;
+  if (globalThis.__halfPeak ?? 1) { peak = maxFilter(dk, W, H, Math.max(2, Math.round(0.12 * spF))); }
+  for (let i = 0; i < N; i++) {
+    const mid = peak ? Math.min(0.5, Math.max(0.2, 0.5 * peak[i])) : 0.5;
+    let a = (dk[i] - (mid - half)) / (2 * half); a = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
+    A[i] = peak && peak[i] < 0.28 ? 0 : a;
   }
+  // checked against the page as printed: no ink lost, none made up. If the cleaning went wrong here
+  // (an unusual page), the line is shown as printed, only made clean and sharp — never worse.
+  let lost = 0, made = 0, inkN = 0;
+  { const near = maxFilter(A, W, H, Math.max(2, Math.round(0.08 * spF))), nearN = maxFilter(dkN, W, H, Math.max(2, Math.round(0.08 * spF)));
+    for (let i = 0; i < N; i += 2) { if (dkN[i] > 0.5) { inkN++; if (near[i] < 0.25) lost++; } if (A[i] > 0.75 && nearN[i] < 0.15) made++; } }
+  st.lost = lost / Math.max(1, inkN); st.made = made / Math.max(1, inkN);
+  // (a soft picture is never cut into solid ink: blurred strokes run into each other, and a hard edge
+  // there makes blots where a stem crosses a line. It is made sharp and clean, its tones kept)
+  const gentle = (globalThis.__gentle ?? 0) || isSoft || st.lost > 0.02 || st.made > 0.12;
+  st.gentle = !!gentle;
+  if (gentle) {
+    // (the page's own ink — or, if soft, the ink made sharp above — sharpened a little more, the paper
+    // made white and the ink deep)
+    const base = dkD || dkN, bl = gblur(base, W, H, Math.max(1, (dkD ? 1.2 : 0.6) * f)), amt = dkD ? 1.4 : 0.9, lo2 = dkD ? 0.16 : 0.12, wd = dkD ? 0.6 : 0.5;
+    const sh = new Float32Array(N); for (let i = 0; i < N; i++) sh[i] = base[i] + amt * (base[i] - bl[i]);
+    // (soft: each point judged against the darkest ink close by — where a stem crosses a line, the corner
+    // between them is half as dark as the strokes and goes; a faint thin stroke is judged by its own ink)
+    const veryS = dkD && soft > 2.4 * f, pk = veryS ? maxFilter(sh, W, H, Math.max(2, Math.round(0.1 * spF))) : null;
+    for (let i = 0; i < N; i++) {
+      const v = sh[i]; let a;
+      if (pk) { const p2 = Math.min(1, Math.max(0.3, pk[i])); a = (v - 0.42 * p2) / (0.3 * p2); }
+      else a = (v - lo2) / wd;
+      A[i] = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
+    }
+    // (very soft: the staff's lines drawn again, straight and even, where the page has them)
+    if (veryS && cnt) {
+      const t = Math.min(Math.max(t0 * 0.6, 0.08 * spF), 0.14 * spF);
+      for (const q of ls) for (let x = 0; x < W; x++) {
+        if (cnt[x] < need) continue;
+        for (let y = Math.floor(q.y - t / 2 - 1); y <= Math.ceil(q.y + t / 2 + 1); y++) { if (y < 0 || y >= H) continue; const v = Math.min(1, Math.max(0, t / 2 + 0.5 - Math.abs(y - q.y))), i = y * W + x; if (v > A[i]) A[i] = v; }
+      }
+    }
+  }
+  for (let i = 0, j = 0; i < N; i++, j += 4) { const v = 255 - A[i] * (255 - 18); d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = 255; }
   g.putImageData(id, 0, 0);
   src.width = src.height = 0;
   st.canvas = c; st.k = k0 * f; st.grain = grain;
   if (st.mask) st.mask.width = st.mask.height = 0;
   st.mask = inkMask(c); st.tinted && st.tinted.clear();
   globalThis.__cleanMs = Math.round(performance.now() - T0);
+  globalThis.__cleanInfo = { soft: +soft.toFixed(2), lost: +st.lost.toFixed(4), made: +st.made.toFixed(4), gentle: st.gentle, deblur: !!isSoft, staff: ls.length };
 }
 async function buildStripRaw(o) {
   const bmp = await createImageBitmap(o.img);
