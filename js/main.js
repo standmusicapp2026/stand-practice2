@@ -2149,6 +2149,7 @@ function staleFor(i, key) {
 let layoutToken = 0;
 async function layout(fade) {
   if (!V.doc) return;
+  runReserve();
   const token = ++layoutToken;
   if (SCROLL()) return layoutScroll(token);
   V.spread = spreadSize();
@@ -14388,6 +14389,8 @@ function startRun(kind, name, items) {
   // (a practice session: when it began, what was done in it; the note left last time, shown first)
   if (kind === 'study') { RUN.t0 = Date.now(); RUN.done = new Map(); RUN.atT = Date.now(); if (S.studyNote) setTimeout(() => toast(tr('From your last session') + ': ' + S.studyNote, 6000), 900); }
   hidePanel();
+  // (the pill is there from the start, so the first page is laid out above its strip, not twice)
+  $('#runPill').hidden = false; $('#runPill').dataset.kind = kind;
   runGo(0);
 }
 function endRun() {
@@ -14395,7 +14398,8 @@ function endRun() {
   const was = RUN.kind === 'study' && RUN.on ? { t0: RUN.t0, done: RUN.done, items: RUN.items } : null;
   if (was) runTimeTo(runItem());
   RUN.on = false; RUN.items = []; RUN.idx = 0;
-  $('#runPill').hidden = true;
+  runCard(false); runPeek(false);
+  $('#runPill').hidden = true; runReserve();
   if (V.doc && !$('#score').hidden) layout();
   if (was && Date.now() - was.t0 > 60000) studyEndShow(was);
 }
@@ -14412,27 +14416,76 @@ function runTimeTo(it) {
 }
 function runNoteUsed() { if (RUN.on && RUN.kind === 'study' && metro.running) RUN.usedBpm = Math.max(RUN.usedBpm || 0, metro.bpm); }
 function runToolsShow(it) {
-  const box = $('#runTools'), nt = $('#runNote');
   const p = RUN.kind === 'study' ? runPass(it) : null;
-  box.hidden = !p; nt.hidden = !(p && p.note);
-  if (!p) return;
+  $('#runTools').hidden = !p; $('#runNoteBtn').hidden = !p;
+  if (!p) { $('#runMini').textContent = ''; $('#runDot').hidden = true; $('#runHint').hidden = true; return; }
   const last = p.log.length ? p.log[p.log.length - 1].bpm : p.start || 60;
   // (each passage at its own tempo: the metronome, if on, goes to it)
   RUN.bpm = last; if (metro.running) setBpm(last);
-  $('#runBpm').textContent = String(RUN.bpm);
   $('#runGoal').textContent = p.target ? '→ ' + p.target : '';
-  $('#runTempo').classList.toggle('on', !!metro.running);
-  if (p.note) nt.textContent = tr('Your note') + ': ' + p.note;
+  runTempoShow();
+  // the note, on its post-it (written straight on) and, beside the pill, as the passage comes up
+  const ta = $('#runNoteTa'); if (document.activeElement !== ta) ta.value = p.note || '';
+  $('#runNote').textContent = p.note || '';
+  $('#runDot').hidden = !p.note;
 }
-function runSetBpm(v) { RUN.bpm = clamp(Math.round(v), 20, 300); $('#runBpm').textContent = String(RUN.bpm); if (metro.running) { setBpm(RUN.bpm); runNoteUsed(); } }
-$('#runTempo').addEventListener('click', () => { if (metro.running) stopMetro(); else { setBpm(RUN.bpm || 60); startMetro(); } setTimeout(() => { $('#runTempo').classList.toggle('on', !!metro.running); runNoteUsed(); }, 60); });
+// the tempo shown on the pill and in the card, and whether the metronome is going
+function runTempoShow() {
+  const on = !!metro.running;
+  $('#runBpm').textContent = String(RUN.bpm);
+  $('#runMini').textContent = RUN.kind === 'study' && runPass(runItem()) ? '♩ ' + RUN.bpm : '';
+  $('#runMini').classList.toggle('on', on);
+  $('#runTempo').classList.toggle('on', on);
+  $('#runHint').hidden = RUN.kind !== 'study' || on;
+}
+function runSetBpm(v) { RUN.bpm = clamp(Math.round(v), 20, 300); if (metro.running) { setBpm(RUN.bpm); runNoteUsed(); } runTempoShow(); }
+$('#runTempo').addEventListener('click', () => { if (metro.running) stopMetro(); else { setBpm(RUN.bpm || 60); startMetro(); } setTimeout(() => { runTempoShow(); runNoteUsed(); }, 60); });
 $('#runSlower').addEventListener('click', () => runSetBpm((RUN.bpm || 60) - 5));
 $('#runFaster').addEventListener('click', () => runSetBpm((RUN.bpm || 60) + 5));
-$('#runNoteBtn').addEventListener('click', async () => {
+// the note: one tap on the post-it and write; kept as it is typed (and when the card closes)
+let runNoteT = 0;
+function runNoteSave(flash) {
+  clearTimeout(runNoteT); runNoteT = 0;
   const it = runItem(), p = runPass(it); if (!p) return;
-  const v = await askText(tr('A note for this passage, shown next time'), p.note || '');
-  if (v === null) return; setPassageNote(it.sid, it.pid, v); runToolsShow(it);
-});
+  const v = $('#runNoteTa').value.trim().slice(0, 240);
+  if ((p.note || '') === v) return;
+  setPassageNote(it.sid, it.pid, v);
+  $('#runNote').textContent = v; $('#runDot').hidden = !v;
+  if (flash) { const pi = $('#runNoteBtn'); pi.classList.remove('saved'); void pi.offsetWidth; pi.classList.add('saved'); }
+}
+$('#runNoteBtn').addEventListener('click', () => $('#runNoteTa').focus());
+$('#runNoteTa').addEventListener('input', () => { clearTimeout(runNoteT); runNoteT = setTimeout(() => runNoteSave(true), 500); });
+$('#runNoteTa').addEventListener('blur', () => runNoteSave(true));
+// the pill opens into the card (a tap on it), and closes again (the chevron, or a tap anywhere else)
+function runCard(open) {
+  const pill = $('#runPill'); if (open === pill.classList.contains('open')) return;
+  if (!open) runNoteSave(false);
+  pill.classList.toggle('open', open);
+  $('#runOpen').setAttribute('aria-expanded', open ? 'true' : 'false'); $('#runCard').setAttribute('aria-hidden', open ? 'false' : 'true');
+  if (open) runPeek(false);
+}
+$('#runOpen').addEventListener('click', () => runCard(true));
+$('#runClose').addEventListener('click', () => runCard(false));
+document.addEventListener('pointerdown', (e) => { const pill = $('#runPill'); if (pill.classList.contains('open') && !pill.contains(e.target)) runCard(false); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#runPill').classList.contains('open')) runCard(false); });
+// the note left for a passage, shown beside the pill for a few seconds as the passage comes up
+let runPeekT = 0;
+function runPeek(show) {
+  const pk = $('#runPeek'); clearTimeout(runPeekT);
+  if (!show) { if (!pk.hidden) { pk.classList.add('out'); runPeekT = setTimeout(() => { pk.hidden = true; pk.classList.remove('out'); }, 300); } return; }
+  pk.classList.remove('out'); pk.hidden = true; void pk.offsetWidth; pk.hidden = false;
+  runPeekT = setTimeout(() => runPeek(false), 7000);
+}
+$('#runPeek').addEventListener('click', () => runCard(true));
+// While a session runs, the page keeps a strip at the bottom for the pill: the music is laid out
+// above it, so the pill never covers a staff (and zoomed in, the music is clipped above it too).
+function runReserve() {
+  const pill = $('#runPill'), on = RUN.on && !pill.hidden && !document.body.classList.contains('performing') && !$('#score').hidden;
+  let px = 0;
+  if (on) { const bar = $('#runBar'), pb = parseFloat(getComputedStyle(pill).bottom) || 8; px = Math.ceil((bar.offsetHeight || 34) + pb + 6); }
+  const was = stage.style.bottom; stage.style.bottom = px ? px + 'px' : '';
+  return was !== stage.style.bottom;
+}
 // the session done: how long, what was played, and one note for next time
 function studyEndShow(was) {
   const min = Math.max(1, Math.round((Date.now() - was.t0) / 60000));
@@ -14449,19 +14502,28 @@ function runShow(newScore) {
   const sc = scores.find((s) => s.id === it.sid) || V.score;
   const title = sc ? sc.title : '';
   const n = RUN.items.length;
+  const first = $('#runPill').hidden;
   $('#runPill').hidden = false;
   $('#runPill').dataset.kind = RUN.kind;
   runToolsShow(it);
+  // (the pill: just the name, and the tempo; the card says the rest)
+  const name = RUN.kind === 'study' ? it.name : title || RUN.name;
+  const nm = $('#runTitle'); if (nm.textContent !== name) { nm.textContent = name; nm.classList.remove('swap'); void nm.offsetWidth; nm.classList.add('swap'); }
   if (RUN.kind === 'study') {
-    $('#runTitle').textContent = `${it.name}`;
-    $('#runSub').textContent = `Passage ${RUN.idx + 1} of ${n} · ${PRIO_LABEL[it.prio] || ''} · ${title}`;
+    $('#runCardTitle').textContent = it.name;
+    $('#runSub').textContent = [`${tr('Passage')} ${RUN.idx + 1} / ${n}`, tr(PRIO_LABEL[it.prio] || ''), title].filter(Boolean).join(' · ');
+    $('#runEnd').textContent = tr('End session');
+    const p = runPass(it); if (p && p.note && !first) runPeek(true); else if (p && p.note && first) setTimeout(() => runPeek(true), 700); else runPeek(false);
   } else {
     const r = runRange();
     const pg = r ? (r[0] === r[1] ? `page ${r[0] + 1}` : `pages ${r[0] + 1}–${r[1] + 1}`) : '';
-    $('#runTitle').textContent = RUN.name;
-    $('#runSub').textContent = `${RUN.idx + 1} of ${n} · ${title}${pg ? ' · ' + pg : ''}`;
+    $('#runCardTitle').textContent = RUN.name;
+    $('#runSub').textContent = `${RUN.idx + 1} / ${n} · ${title}${pg ? ' · ' + pg : ''}`;
+    $('#runEnd').textContent = tr('End set');
+    runPeek(false);
   }
   $('#runPrev').disabled = RUN.idx === 0; $('#runNext').disabled = RUN.idx >= n - 1;
+  if (runReserve() && V.doc && !$('#score').hidden) layout();
   if (newScore && RUN.idx > 0) toast(RUN.kind === 'study' ? `${it.name} · ${title}` : `${title}`, 1600);
 }
 // the passage being practised is pointed out for a moment when its page opens

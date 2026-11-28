@@ -1088,17 +1088,28 @@
 </aside>
 
 <div class="run-pill" id="runPill" hidden>
-  <button class="icon-btn small" id="runPrev" aria-label="Previous"><svg><use href="#i-back"/></svg></button>
-  <div class="run-txt"><strong id="runTitle"></strong><span id="runSub"></span></div>
-  <button class="icon-btn small" id="runNext" aria-label="Next"><svg style="transform:scaleX(-1)"><use href="#i-back"/></svg></button>
-  <button class="icon-btn small" id="runEnd" aria-label="End"><svg><use href="#i-close"/></svg></button>
-  <div class="run-tools" id="runTools" hidden>
-    <button class="run-tempo" id="runTempo" aria-label="Metronome at this passage's tempo"><span class="rt-note">♩</span><b id="runBpm">60</b><small id="runGoal"></small></button>
-    <button class="run-step" id="runSlower" aria-label="5 slower">−5</button>
-    <button class="run-step" id="runFaster" aria-label="5 faster">+5</button>
-    <button class="btn small run-notebtn" id="runNoteBtn"><svg><use href="#i-pen"/></svg><span>Note</span></button>
+  <!-- the practice session, out of the music's way: a slim pill in the corner (the passage, its tempo,
+       the next and the one before); tapped, it opens into a card with the tempo and a note -->
+  <div class="rp-bar" id="runBar">
+    <button class="rp-arrow" id="runPrev" aria-label="Previous passage"><svg><use href="#i-back"/></svg></button>
+    <button class="rp-main" id="runOpen" aria-expanded="false" aria-controls="runCard"><span class="rp-name" id="runTitle"></span><span class="rp-mini" id="runMini"></span><i class="rp-dot" id="runDot" hidden></i></button>
+    <button class="rp-arrow" id="runNext" aria-label="Next passage"><svg style="transform:scaleX(-1)"><use href="#i-back"/></svg></button>
   </div>
-  <div class="run-note" id="runNote" hidden></div>
+  <div class="rp-peek" id="runPeek" aria-live="polite" hidden><span class="rp-peek-t" id="runNote"></span></div>
+  <div class="rp-card" id="runCard" role="dialog" aria-label="Practice session" aria-hidden="true">
+    <div class="rp-head">
+      <div class="rp-htxt"><strong id="runCardTitle"></strong><span id="runSub"></span></div>
+      <button class="rp-chev" id="runClose" aria-label="Close"><svg><use href="#i-back"/></svg></button>
+    </div>
+    <div class="run-tools" id="runTools" hidden>
+      <button class="run-step" id="runSlower" aria-label="5 slower">−5</button>
+      <button class="run-tempo" id="runTempo" aria-label="Metronome at this passage's tempo"><span class="rt-note">♩</span><b id="runBpm">60</b><small id="runGoal"></small></button>
+      <button class="run-step" id="runFaster" aria-label="5 faster">+5</button>
+    </div>
+    <p class="rp-hint" id="runHint">Tap the tempo to start the metronome</p>
+    <div class="run-postit" id="runNoteBtn"><textarea id="runNoteTa" rows="3" maxlength="240" placeholder="Tap to leave a note for next time" aria-label="A note for this passage, shown next time"></textarea></div>
+    <div class="rp-foot"><button class="rp-end" id="runEnd">End session</button></div>
+  </div>
 </div>
 <div class="study-end" id="studyEnd" hidden role="dialog" aria-label="Session done">
   <div class="se-card">
