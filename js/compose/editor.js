@@ -2938,10 +2938,52 @@ function renderLayout() {
   $('#lySysGapVal').textContent = `${yg} spaces · ${(yg * sp).toFixed(1)} mm${L.sysGap ? '' : ' (standard)'}`;
   $('#lyStaffGap').disabled = !multi;
 }
+// The parts, as a list in score order under their families (as notation programs show them): each
+// with its key when it transposes and its own PDF; tick some and export them together.
+const TR_KEY = ['', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+const EXP = { sel: null };
 function renderExport() {
   const box = $('#exPartList'); box.textContent = '';
-  if (C.score.parts.length < 2) return;
-  C.score.parts.forEach((p, i) => { const b = el('button', '', p.name); b.addEventListener('click', () => exportPdf(i)); box.append(b); });
+  const parts = C.score.parts;
+  box.hidden = parts.length < 2;
+  // (the list below has its own button for the chosen parts)
+  $('#exPartsPdf').hidden = parts.length >= 2;
+  if (parts.length < 2) return;
+  if (!EXP.sel || EXP.sel.size > parts.length || [...EXP.sel].some((i) => i >= parts.length)) EXP.sel = new Set(parts.map((_, i) => i));
+  const head = el('div', 'xp-head');
+  const ttl = el('b', '', parts.length + ' parts');
+  const all = el('button', 'xp-all'); all.type = 'button';
+  const sync = () => {
+    all.textContent = EXP.sel.size === parts.length ? 'Select none' : 'Select all';
+    go.disabled = !EXP.sel.size;
+    go.querySelector('b').textContent = EXP.sel.size === parts.length ? 'All parts (PDF)' : EXP.sel.size === 1 ? '1 part (PDF)' : EXP.sel.size + ' parts (PDF)';
+    for (const r of box.querySelectorAll('.xp-row')) r.classList.toggle('on', EXP.sel.has(+r.dataset.i));
+  };
+  all.addEventListener('click', () => { EXP.sel = EXP.sel.size === parts.length ? new Set() : new Set(parts.map((_, i) => i)); sync(); });
+  head.append(ttl, all);
+  const list = el('div', 'xp-list');
+  let fam = null;
+  parts.forEach((p, i) => {
+    const inst = INST[p.inst] || {};
+    const f = inst.fam || '';
+    if (f !== fam) { fam = f; const name = (FAMILIES.find(([id]) => id === f) || ['', ''])[1]; if (name) list.append(el('div', 'xp-fam', name)); }
+    const row = el('div', 'xp-row'); row.dataset.i = i;
+    const pick = el('button', 'xp-pick'); pick.type = 'button'; pick.setAttribute('aria-label', 'Choose ' + p.name);
+    pick.innerHTML = '<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const semis = inst.tr ? inst.tr.semis : 0, k0 = semis % 12 ? TR_KEY[((semis % 12) + 12) % 12] : '', key = k0 && !p.name.includes(' in ' + k0) ? k0 : '';
+    const txt = el('button', 'xp-name'); txt.type = 'button';
+    txt.append(el('b', '', p.name), el('span', '', key ? 'in ' + key : ''));
+    const toggle = () => { if (EXP.sel.has(i)) EXP.sel.delete(i); else EXP.sel.add(i); sync(); };
+    pick.addEventListener('click', toggle); txt.addEventListener('click', toggle);
+    const one = el('button', 'xp-one', 'PDF'); one.type = 'button'; one.setAttribute('aria-label', p.name + ': PDF');
+    one.addEventListener('click', () => exportPdf(i));
+    row.append(pick, txt, one); list.append(row);
+  });
+  const go = el('button', 'rec-choice wide-choice xp-go'); go.type = 'button';
+  go.innerHTML = '<svg><use href="#i-pages"/></svg><b></b><span>Each player’s part, transposed, with multi-bar rests</span>';
+  go.addEventListener('click', () => { const l = [...EXP.sel].sort((a, b) => a - b); if (!l.length) return; exportPdf(l.length === parts.length ? 'all' : l.length === 1 ? l[0] : l); });
+  box.append(head, list, go);
+  sync();
 }
 const fileName = (ext, extra = '') => ((C.score.title || 'Score') + extra).replace(/[\\/:*?"<>|]+/g, '').slice(0, 80) + ext;
 
@@ -2956,7 +2998,7 @@ async function makePdf(which, { concert = false } = {}) {
   const layouts = [];
   if (which === undefined) layouts.push(layoutScore(C.score, { concert }));
   else {
-    const list = which === 'all' ? C.score.parts.map((_, i) => i) : [which];
+    const list = which === 'all' ? C.score.parts.map((_, i) => i) : Array.isArray(which) ? which : [which];
     for (const pi of list) layouts.push(layoutScore(C.score, { partIndex: pi, multiRests: true, staffMm: 7.0, hideEmpty: false }));
   }
   for (const lay of layouts) {
@@ -2980,7 +3022,7 @@ async function exportPdf(which, opts) {
   try {
     const blob = await makePdf(which, opts);
     $('#toast').hidden = true;
-    const extra = which === undefined ? '' : which === 'all' ? ' (parts)' : ' - ' + C.score.parts[which].name;
+    const extra = which === undefined ? '' : which === 'all' || Array.isArray(which) ? ' (parts)' : ' - ' + C.score.parts[which].name;
     await D.shareBlob(blob, fileName('.pdf', extra));
   } catch (err) { console.error(err); D.toast('The PDF could not be made.'); }
 }
