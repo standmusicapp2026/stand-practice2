@@ -2558,7 +2558,7 @@ body.phone #tab-drone > #droneToggle { padding: 0; background: var(--accent); bo
    row, in the page's bottom margin where there are no notes; the score itself never moves. The page
    slider steps aside while a bar is there (it comes back with the bars gone). With a study session's
    bar at the bottom, they sit just above it. */
-body:not(.phone) .dock { bottom: max(4px, calc(env(safe-area-inset-bottom, 0px) - 10px)); flex-wrap: nowrap; align-items: flex-end; justify-content: center; }
+body:not(.phone) .dock { bottom: 4px; flex-wrap: nowrap; align-items: flex-end; justify-content: center; }
 /* (metronome, drone, tuner tone, Listen… side by side on one line, always in the middle: they share the width) */
 body:not(.phone) .dock > * { flex: 0 1 auto; min-width: 0; }
 body:not(.phone) .dock .media-pill { flex: 0 1 auto; min-width: 400px; }
