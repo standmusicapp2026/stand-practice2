@@ -1187,6 +1187,9 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     // (a group reaching onto the other staff: stems towards the beam between the staves)
     const xc = g.find((e) => e.cross); if (xc && !forced) up = xc.cross.dp > 0;
     for (const e of g) { e.up = up; e.beamed = g; }
+    // (notes of both staves in one group: the beam between the staves, each stem reaching it from
+    // its own side — a "kneed" beam, as piano music has it)
+    if (xc && !forced && g.some((e) => !e.cross && e.notes.length)) { g.kneed = xc.cross.dp > 0 ? 1 : -1; for (const e of g) e.up = e.cross ? g.kneed > 0 : g.kneed < 0; }
   }
   // draw events
   const color = (e) => (sel.has(e.ev.id) ? (opts.selInk || '#2b6fd6') : (opts.playing && opts.playing.has(e.ev.id) ? (opts.playInk || '#1e8e55') : null));
@@ -1563,7 +1566,31 @@ function drawTrem(ctx, e, sy) {
   const mid = st.y0 + (tip - st.y0) * 0.55;
   glyph(ctx, tg, st.x - w / 2 - m.l, mid + (m.a - m.d) / 2);
 }
+function drawKneedBeam(ctx, g, sy, sel, opts) {
+  const ends = g.map((e) => ({ e, ...stemEnds(e, sy) }));
+  const d = g.kneed;   // 1: the other staff is below
+  // the beam halfway between the last head of this staff and the first of the other, never closer
+  // than a short stem to either
+  const homeY = ends.filter((q) => !q.e.cross).map((q) => (d > 0 ? Math.max(...q.e.notes.map((n) => yOf(sy, n.p))) : Math.min(...q.e.notes.map((n) => yOf(sy, n.p)))));
+  const crossY = ends.filter((q) => q.e.cross).map((q) => (d > 0 ? Math.min(...q.e.notes.map((n) => yOf(sy, n.p))) : Math.max(...q.e.notes.map((n) => yOf(sy, n.p)))));
+  const a = d > 0 ? Math.max(...homeY) + 2.5 : Math.min(...homeY) - 2.5, b = d > 0 ? Math.min(...crossY) - 2.5 : Math.max(...crossY) + 2.5;
+  const y = (d > 0 ? a <= b : a >= b) ? (a + b) / 2 : (d > 0 ? Math.max(a, b) : Math.min(a, b));
+  const thick = 0.5 * BEAM_K, gap = 0.75 * BEAM_K;
+  for (const q of ends) {
+    q.e.stemTip = y; q.e.stemX = q.x;
+    const c = sel.has(q.e.ev.id) ? (opts.selInk || '#2b6fd6') : null;
+    if (c) { ctx.save(); ctx.strokeStyle = c; }
+    line(ctx, q.x, q.y0, q.x, y + (q.e.up ? -thick / 2 : thick / 2) * 0, STEM_T);
+    if (c) ctx.restore();
+  }
+  const first = ends[0], last = ends[ends.length - 1];
+  const bar = (xa, xb, lvl) => { const yy = y - thick / 2 + d * lvl * gap; ctx.fillRect(xa, yy, xb - xa, thick); };
+  bar(first.x - STEM_T / 2, last.x + STEM_T / 2, 0);
+  const levels = (e) => Math.max(1, Math.log2(e.ev.t) - 2), maxL = Math.max(...g.map(levels));
+  for (let lvl = 1; lvl < maxL; lvl++) { let i = 0; while (i < ends.length) { if (levels(ends[i].e) <= lvl) { i++; continue; } let j = i; while (j + 1 < ends.length && levels(ends[j + 1].e) > lvl) j++; if (j > i) bar(ends[i].x - STEM_T / 2, ends[j].x + STEM_T / 2, lvl); else bar(i === 0 ? ends[i].x : ends[i].x - 1.1, i === 0 ? ends[i].x + 1.1 : ends[i].x, lvl); i = j + 1; } }
+}
 function drawBeam(ctx, g, sy, sel, opts) {
+  if (g.kneed) { drawKneedBeam(ctx, g, sy, sel, opts); return; }
   const ends = g.map((e) => ({ e, ...stemEnds(e, sy) }));
   const up = g[0].up;
   const first = ends[0], last = ends[ends.length - 1];
