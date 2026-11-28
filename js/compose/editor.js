@@ -10,6 +10,7 @@ import { INST, INSTRUMENTS, FAMILIES, ENSEMBLES, STAFF_SIZES, defaultStaffSize }
 import { layoutScore, drawPage, hitTest, timeAtX, xAtTime, drawGhost, HEAD_W, DYNAMICS, GL, clearMetrics, glyph, text, textWidth, gm, drawClef, drawKey, drawTime, drawBarline, drawRepeatStart, drawLine, TEXT_FONT } from './engrave.js';
 import { ScorePlayer, applyScoreSound, renderAudio } from './playback.js';
 import { tabTuning } from './tab.js';
+import { ARRANGE_FOR, arrangeScore } from './arrange.js';
 import { toMusicXML, toMXL, toPartsZip, readMusicFile } from './musicxml.js';
 import { sampler, SOUND_LABELS, ROOM_LABELS, DEFAULT_MIX } from '../sampler.js';
 import { db, uid, getSetting, setSetting } from '../db.js';
@@ -2582,6 +2583,9 @@ function wirePanels() {
     cats.append(b);
   }
   $('#cnOpenGallery').addEventListener('click', () => openNewScore());
+  // ---- arranging: from Instruments
+  $('#cpArrangeBtn').addEventListener('click', () => { D.showPanel('cparrange'); renderArrange(); });
+  $('#arrGo').addEventListener('click', () => makeArrangement());
   // closing the instrument list while choosing for a new score goes back to the new score
   $('#panel-cpinst [data-close]').addEventListener('click', () => { if (C.addFor === 'new') { $('#newScore').hidden = false; renderNew(); } });
   $('#nsCancel').addEventListener('click', () => { $('#newScore').hidden = true; });
@@ -2617,6 +2621,7 @@ function wirePanels() {
     if (p === 'cpmix') renderMixer();
     if (p === 'cplayout') renderLayout();
     if (p === 'cpexport') renderExport();
+    if (p === 'cparrange') renderArrange();
     if (p === 'cpcapture') { /* fresh each time */ }
   });
   // ---- layout
@@ -2867,6 +2872,51 @@ function renderInstPanel() {
     });
     grid.append(b);
   }
+}
+const tr = (x) => (globalThis.__tr ? globalThis.__tr(x) : x);
+// ---- Arrange: the score written again for another ensemble, as a new score
+let arrPick = 'stringquartet';
+function renderArrange() {
+  if (!C.score) return;
+  const box = $('#arrList'); box.textContent = '';
+  const groups = [...new Set(ARRANGE_FOR.map((e) => e.group))];
+  for (const g of groups) {
+    const head = el('div', 'ctl-head'); head.append(el('span', '', g)); box.append(head);
+    const grid = el('div', 'cp-arrgrid');
+    for (const e of ARRANGE_FOR.filter((x) => x.group === g)) {
+      const b = el('button', e.id === arrPick ? 'on' : '');
+      // (what each instrument is, in order: "Violin, Violin, Viola, Violoncello")
+      const cnt = new Map(); for (const i of e.insts) cnt.set(i, (cnt.get(i) || 0) + 1);
+      b.append(el('b', '', e.name), el('span', '', [...cnt].map(([i, n]) => (n > 1 ? n + ' × ' : '') + tr(INST[i].name)).join(', ')));
+      b.addEventListener('click', () => { arrPick = e.id; $$('#arrList button').forEach((x) => x.classList.toggle('on', x === b)); });
+      grid.append(b);
+    }
+    box.append(grid);
+  }
+  const sel = $('#arrTune'); sel.textContent = '';
+  sel.append(Object.assign(el('option', '', 'Found automatically'), { value: '' }));
+  C.score.parts.forEach((p, i) => { if (INST[p.inst] && !INST[p.inst].unpitched) sel.append(Object.assign(el('option', '', p.name), { value: String(i) })); });
+}
+async function makeArrangement() {
+  if (!C.score) return;
+  const ens = ARRANGE_FOR.find((e) => e.id === arrPick) || ARRANGE_FOR[0];
+  let score;
+  try { score = arrangeScore(C.score, { ensemble: ens.id, melodyPart: $('#arrTune').value === '' ? null : +$('#arrTune').value }); }
+  catch (err) { console.error(err); D.toast(err.message || 'This score could not be arranged.', 3500); return; }
+  score.layout.staffMm = defaultStaffSize(score.parts.reduce((a, p) => a + p.staves.length, 0));
+  try { flushLayoutNames(); } catch {}
+  await save(true).catch(() => {});
+  D.hidePanel();
+  await openScoreObject(score);
+  D.toast(`Arranged for ${ens.name}. The original score is kept in your library.`, 4000);
+}
+// a score made here (an arrangement) kept with the others and opened
+async function openScoreObject(score) {
+  const fileId = uid(), id = uid();
+  await db.put('files', { id: fileId, kind: 'comp', data: score });
+  await db.put('scores', { id, fileId, kind: 'comp', title: score.title, composer: score.composer, pages: 1, added: Date.now(), opened: Date.now(), lastPage: 0, seconds: 0, thumb: null });
+  await openComposition(id);
+  saveSoon(true);
 }
 function renderMixer() {
   if (!C.score) return;
