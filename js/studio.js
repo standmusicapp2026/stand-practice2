@@ -1294,7 +1294,7 @@ async function autoSync(o, { from = 0 } = {}) {
     // behind the soloist as well as alone, and for the piano itself
     let sal = null;
     if ((globalThis.__salFollow ?? 1) && globalThis.__studioHow !== 'notes') {
-      sal = await followSalience(L, A, B, (f) => busy('Following your playing…', (globalThis.__useAI ?? 1) ? 'The AI is listening to the recording.' : 'Listening to the recording.', f * 0.85), () => cancelled);
+      sal = await followSalience(L, A, B, (f) => busy('Following your playing…', 'Listening to the recording.', f * 0.85), () => cancelled);
       if (cancelled) return;
       try { window.__studioPickInfo = { chosen: sal ? 'pitches' : null, good: sal && +sal.good.toFixed(3), cost: sal && +sal.cost.toFixed(3), shift: sal && sal.shift }; } catch {}
     }
@@ -1399,7 +1399,7 @@ async function realign(o) {
   const L = o.layout, nb = L.bars.length, A = ST.P.trim.a, B = ST.P.trim.b;
   const anchors = o.anchors.map((a) => ({ ...a }));
   const tag = $('#stBarNow'); const was = tag ? tag.textContent : '';
-  if (tag) tag.textContent = 'The AI is lining up the other bars…';
+  if (tag) tag.textContent = 'Lining up the other bars…';
   try {
     const sal = await followSalience(L, A, B, null, () => false, { anchors, shift: o.syncInfo && o.syncInfo.shift });
     // (a newer pin while it listened: that one wins, the work starts again)
@@ -1416,7 +1416,7 @@ async function realign(o) {
     o.synced = 'auto';
     saveSoon(); renderTimeline(); frame(); if (ST.tab === 'timing') renderSide();
   } catch (err) { console.warn('realign', err); }
-  finally { ST.realigning = false; if (tag && tag.textContent === 'The AI is lining up the other bars…') tag.textContent = was; updateHead(); }
+  finally { ST.realigning = false; if (tag && tag.textContent === 'Lining up the other bars…') tag.textContent = was; updateHead(); }
 }
 // The bar times found, put on the line: the last bar's end, the bars kept (from a bar), the line's
 // movement inside each bar.
@@ -1450,8 +1450,8 @@ function finishSync(o, L, from, A, B, fitT, byBar, best) {
     // (the AI's message by how sure it is of each bar: how many notes matched says little when a
     // piano plays with the soloist, and bars that are right were called into doubt)
     const nChk = o.conf ? placesToCheck(o).length : -1;
-    if (best.how === 'ai' && nChk >= 0) D.toast(!nChk ? 'The AI lined up the score with your playing: it is sure of every bar.' : nChk === 1 ? 'The AI lined up the score with your playing. 1 place to check: marked in amber.' : `The AI lined up the score with your playing. ${nChk} places to check: marked in amber and red.`, 4600);
-    else D.toast(best.how === 'ai' ? (best.good > 0.55 ? `The AI lined up the score with your playing (${Math.round(best.good * 100)}% of the notes heard).` : 'The AI lined it up as well as it could. Check the bars on the timeline, or use Tap along.')
+    if (best.how === 'ai' && nChk >= 0) D.toast(!nChk ? 'The score is lined up with your playing: every bar is sure.' : nChk === 1 ? 'The score is lined up with your playing. 1 place to check: marked in amber.' : `The score is lined up with your playing. ${nChk} places to check: marked in amber and red.`, 4600);
+    else D.toast(best.how === 'ai' ? (best.good > 0.55 ? `The score is lined up with your playing (${Math.round(best.good * 100)}% of the notes heard).` : 'Lined up as well as possible. Check the bars on the timeline, or use Tap along.')
       : best.good > 0.55 ? `Lined up with your playing (${Math.round(best.good * 100)}% of the notes matched).` : 'Lined up as well as possible. Check the bars on the timeline, or use Tap along.', 4200);
   } catch (err) { console.error(err); busy(null); D.toast('Following the playing did not work here. Use Tap along.'); }
 }
@@ -3755,7 +3755,7 @@ function renderTimingTab(side) {
   const part = subPick(side, 'timing', [['follow', 'Follow'], ['tap', 'Tap along'], ['bar', 'Bar times']], o.synced === 'even' ? 'follow' : 'bar');
   const show = (k) => !part || part === k;
   side.append(el('p', 'st-sync-state ' + (o.synced === 'auto' && o.syncInfo && (o.syncInfo.how === 'ai' && o.conf ? !barsToCheck(o).length : o.syncInfo.good > 0.55) ? 'good' : o.synced === 'even' ? 'warn' : ''),
-    o.synced === 'auto' && o.conf && o.syncInfo && o.syncInfo.how === 'ai' ? (() => { const pl = placesToCheck(o).length; return !pl ? 'Follows your playing: the AI is sure of every bar.' : pl === 1 ? 'Follows your playing: 1 place to check.' : `Follows your playing: ${pl} places to check.`; })() :
+    o.synced === 'auto' && o.conf && o.syncInfo && o.syncInfo.how === 'ai' ? (() => { const pl = placesToCheck(o).length; return !pl ? 'Follows your playing: every bar is sure.' : pl === 1 ? 'Follows your playing: 1 place to check.' : `Follows your playing: ${pl} places to check.`; })() :
     o.synced === 'auto' ? `Follows your playing${o.syncInfo ? ` (${Math.round(o.syncInfo.good * 100)}% of notes matched)` : ''}.` : o.synced === 'tap' ? 'Set by your taps.' : o.synced === 'hand' ? 'Adjusted by hand.' : 'Spread evenly for now. Line it up with your playing:'));
   // following the playing (from the start, or from the bar at the red line: the bars before stay)
   const fol = sec('Follow my playing');
@@ -3772,7 +3772,7 @@ function renderTimingTab(side) {
   const chk = barsToCheck(o);
   if (o.conf && (o.synced === 'auto' || o.synced === 'hand')) {
     const box = el('div', 'st-check');
-    if (!chk.length) box.append(el('span', 'hint', 'The AI is sure of every bar.'));
+    if (!chk.length) box.append(el('span', 'hint', 'Every bar is sure.'));
     else {
       const pl = placesToCheck(o);
       box.append(el('span', '', pl.length === 1 ? '1 place to check' : `${pl.length} places to check`));
@@ -3781,7 +3781,7 @@ function renderTimingTab(side) {
       box.append(go);
     }
     fol.append(box);
-    fol.append(el('p', 'hint', 'Amber and red bars: the AI is not sure of them. Look at the first bar of each place: if it starts in the wrong place, put it right (drag its start, or the buttons below) and the AI lines up the rest around it.'));
+    fol.append(el('p', 'hint', 'Amber and red bars may be off. Look at the first bar of each place: if it starts in the wrong place, put it right (drag its start, or the buttons below) and the rest lines up around it.'));
   }
   if (show('follow')) side.append(fol);
   // tapping along, from the bar chosen (at first, the first bar with notes: the rests before are counted for you)
