@@ -4,6 +4,14 @@
 // Units: points on an A4 page (595 x 842).
 
 export const PAGE_W = 595, PAGE_H = 842;
+// Pages for sharing, in the shapes Instagram shows (height for each unit of width), and the size in
+// pixels a picture of one is made at: a square post, a portrait post (4:5) and a story (9:16).
+export const PAGE_SHAPES = {
+  sq: { label: 'Square post', ratio: 1, px: [1080, 1080], tag: '1:1' },
+  post: { label: 'Portrait post', ratio: 1.25, px: [1080, 1350], tag: '4:5' },
+  story: { label: 'Story', ratio: 16 / 9, px: [1080, 1920], tag: '9:16' },
+};
+export const shapeOf = (file, pi) => (file && file.pagesShape && PAGE_SHAPES[file.pagesShape[pi]] ? file.pagesShape[pi] : '');
 const MM = 2.8346;
 
 // ---------- the kinds of paper ----------
@@ -90,11 +98,13 @@ function layoutSystems(t, staffMm, first, header = true) {
 // One page of paper. `pi` counts paper pages from 0 (the cover is not counted).
 // (the page's number alone, in its corner: for a page drawn from the paper kept before)
 export function drawNotebookNumber(ctx, file, pi, w, h) {
-  const o = nbOpts(file); if (!(o.numbers && pi > 0) || w > h * 1.05) return;
+  const o = nbOpts(file); if (!(o.numbers && pi > 0) || w > h * 1.05 || shapeOf(file, pi)) return;
   const k = w / PAGE_W, left = 15 * MM, right = PAGE_W - 15 * MM;
   ctx.save(); ctx.scale(k, k); ctx.fillStyle = '#6b6f78'; ctx.font = '9px "Iowan Old Style", Georgia, serif'; ctx.textAlign = pi % 2 ? 'right' : 'left'; ctx.fillText(String(pi + 1), pi % 2 ? right : left, PAGE_H - 8 * MM); ctx.restore();
 }
 export function drawNotebookPage(ctx, file, pi, w, h, noNumber = false) {
+  // (a page for sharing has no number: it is a picture of its own)
+  if (shapeOf(file, pi)) noNumber = true;
   // a page can have its own paper (pages added later)
   if (file.pagesTpl && file.pagesTpl[pi]) file = { ...file, template: file.pagesTpl[pi] };
   const t = PAPER_TYPES[file.template] || PAPER_TYPES.treble;
