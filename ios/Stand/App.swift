@@ -527,7 +527,14 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             switch body["cmd"] as? String {
             case "open":
                 face.stop()
-                video.open(front: body["front"] as? Bool ?? true, in: view)
+                video.open(front: body["front"] as? Bool ?? true, shape: body["shape"] as? String, in: view)
+            case "preview":
+                // (the Record panel's picture: the same camera that records, where the panel shows it)
+                if let r = body["rect"] as? [Double], r.count == 4 {
+                    face.stop()
+                    video.preview(front: body["front"] as? Bool ?? true, rect: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]), in: view)
+                }
+            case "unpreview": video.unpreview()
             case "record": video.record()
             case "stop": video.stop()
             case "close": video.close()
@@ -1137,7 +1144,27 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
     }
 
-    func open(front: Bool, in host: UIView) {
+    // (the shape the video is cut to when it is not the iPad's own way round: "portrait" or "landscape")
+    private var shape: String?
+    // (where the Record panel shows the camera, before anything is recorded; nil: the small floating picture)
+    private var panel: CGRect?
+
+    func preview(front: Bool, rect: CGRect, in host: UIView) {
+        if output.isRecording { return }
+        panel = rect
+        if session.isRunning && self.front == front && self.host === host && !output.isRecording { showPreview(); return }
+        open(front: front, shape: nil, in: host, keepPanel: true)
+    }
+
+    func unpreview() {
+        guard panel != nil else { return }
+        panel = nil
+        if !output.isRecording { close() }
+    }
+
+    func open(front: Bool, shape: String? = nil, in host: UIView, keepPanel: Bool = false) {
+        if !keepPanel { panel = nil }
+        self.shape = shape
         self.front = front
         self.host = host
         AVCaptureDevice.requestAccess(for: .video) { video in
@@ -1188,7 +1215,9 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
     }
 
     func record() {
+        let o = currentOrientation
         queue.async {
+            if let c = self.output.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = o }
             // (no active picture connection: startRecording would throw and close Stand)
             guard self.session.isRunning, !self.output.isRecording, self.output.connection(with: .video)?.isActive == true else {
                 self.emit(["type": "error", "reason": "record", "message": "The camera is not ready."]); return
@@ -1226,6 +1255,48 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         DispatchQueue.main.async { self.close() }
         guard ok else { emit(["type": "error", "reason": "record", "message": error?.localizedDescription ?? ""]); return }
         emit(["type": "saving"])
+        // upright or wide, as chosen in the Record panel, whichever way the iPad was held: cut from the middle
+        if let want = shape {
+            cut(url, to: want) { out in
+                if let out = out { try? FileManager.default.removeItem(at: url); self.finish(out) } else { self.finish(url) }
+            }
+            return
+        }
+        finish(url)
+    }
+
+    private func cut(_ url: URL, to want: String, done: @escaping (URL?) -> Void) {
+        let asset = AVURLAsset(url: url)
+        guard let track = asset.tracks(withMediaType: .video).first else { done(nil); return }
+        let t = track.preferredTransform
+        let box = CGRect(origin: .zero, size: track.naturalSize).applying(t)
+        let W = abs(box.width), H = abs(box.height)
+        let wide = want == "landscape"
+        if (W > H) == wide || W < 2 || H < 2 { done(nil); return }
+        var cw = W, ch = H
+        if wide { ch = W * 9 / 16 } else { cw = H * 9 / 16 }
+        cw = floor(min(cw, W) / 2) * 2; ch = floor(min(ch, H) / 2) * 2
+        let comp = AVMutableVideoComposition()
+        comp.renderSize = CGSize(width: cw, height: ch)
+        comp.frameDuration = CMTime(value: 1, timescale: 30)
+        let ins = AVMutableVideoCompositionInstruction()
+        ins.timeRange = CMTimeRange(start: .zero, duration: asset.duration)
+        let li = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+        // (the picture turned as the camera recorded it, brought to the corner, then its middle taken)
+        let tr = t.concatenating(CGAffineTransform(translationX: -box.minX - (W - cw) / 2, y: -box.minY - (H - ch) / 2))
+        li.setTransform(tr, at: .zero)
+        ins.layerInstructions = [li]
+        comp.instructions = [ins]
+        guard let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { done(nil); return }
+        let out = url.deletingPathExtension().appendingPathExtension("cut").appendingPathExtension("mov")
+        try? FileManager.default.removeItem(at: out)
+        ex.outputURL = out
+        ex.outputFileType = .mov
+        ex.videoComposition = comp
+        ex.exportAsynchronously { done(ex.status == .completed ? out : nil) }
+    }
+
+    private func finish(_ url: URL) {
         let videoPath = "/__incoming/" + url.lastPathComponent
         let mirror = front
         // The sound as its own file, so the page can draw the waveform and slow it down.
@@ -1247,6 +1318,19 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
     private func showPreview() {
         guard let host = host else { return }
         preview?.removeFromSuperview()
+        if let r = panel {
+            // the Record panel's picture: exactly where the panel keeps its place for it
+            let v = PreviewView(frame: r)
+            v.previewLayer.session = session
+            v.previewLayer.videoGravity = .resizeAspectFill
+            v.layer.cornerRadius = 16
+            v.layer.masksToBounds = true
+            v.isUserInteractionEnabled = false
+            host.addSubview(v)
+            preview = v
+            orientationChanged()
+            return
+        }
         let landscape = host.bounds.width > host.bounds.height
         let w: CGFloat = landscape ? 220 : 168, h: CGFloat = landscape ? 165 : 224
         let v = PreviewView(frame: CGRect(x: host.bounds.width - w - 20, y: host.bounds.height - h - 110, width: w, height: h))
