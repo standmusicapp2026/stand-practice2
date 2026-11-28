@@ -2241,6 +2241,8 @@ async function layout(fade) {
     idx.forEach((i, k) => {
       const b = made[k];
       const art = canvases[k]; art.className = 'art';
+      // (a page drawn earlier for a half-page turn keeps where it was put there: put back, or it shows shifted up by half)
+      for (const pr of ['top', 'left', 'inset', 'width', 'height', 'bottom', 'right']) art.style[pr] = '';
       if (!quick[k]) proms[k].then((sharp) => {
         const e = V.pages.find((x) => x.art === art);
         if (!sharp || !e || token !== layoutToken) return;
