@@ -109,6 +109,16 @@
 .cp-parts li .fam { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .cp-fams { flex-wrap: wrap; }
 .cp-fams button { flex: 1 1 auto; font-size: 13px; padding: 0 8px; }
+.cp-arrlist { display: flex; flex-direction: column; gap: 6px; }
+.cp-arrlist .ctl-head { margin-top: 6px; }
+.cp-arrgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.cp-arrgrid button { min-height: 52px; border-radius: 11px; background: var(--sunk); text-align: left; padding: 6px 12px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.cp-arrgrid button b { font-size: 14px; font-weight: 600; }
+.cp-arrgrid button span { font-size: 12px; color: var(--muted); }
+.cp-arrgrid button.on { background: var(--accent); color: var(--accent-ink); }
+.cp-arrgrid button.on span { color: var(--accent-ink); opacity: .85; }
+#panel-cparrange .cp-arrfoot { position: sticky; bottom: -22px; margin: 4px -18px -22px; padding: 10px 18px 18px; background: var(--surface-solid); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; z-index: 1; }
+#panel-cpinst #cpArrangeBtn { margin-bottom: 4px; }
 .cp-instgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .cp-instgrid button { min-height: 42px; border-radius: 11px; background: var(--sunk); text-align: left; padding: 0 12px; font-size: 14px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .cp-instgrid button svg { width: 16px; height: 16px; color: var(--accent-text); flex: none; }

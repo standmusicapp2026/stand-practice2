@@ -6,7 +6,7 @@
 import { INST, PAGE_SIZES } from './instruments.js';
 import { chordShape } from './chordshapes.js';
 import { hasTab, tabTuning, tabPlan } from './tab.js';
-import { voiceView, hasVoice2, hasVoice, VOICES, voiceKey,
+import { voiceView, hasVoice2, hasVoice, VOICES, voiceKey, voiceBarsOf,
   WHOLE, barTicks, barNumber, timeAt, keyAt, tempoAt, clefAt, clefEnd, ticksOf, CLEFS, keyAlter, keySteps, midiOf, toWritten, writtenKey, staffInfo, isEmptyStaff, lyricOf, versesOf, instAt, figRows,
 } from './model.js';
 
@@ -67,7 +67,10 @@ export function gm(g) {
 }
 export function clearMetrics() { metricCache.clear(); }
 
-const DYN_LETTERS = (d) => d.split('').map((c) => GL.dyn[c]).join('');
+// (the composed SMuFL dynamics, spaced as engravers space them: "sfz" built from single letters
+// leaves a gap after the f)
+const DYN_COMPOSED = { pppp: '\uE529', ppp: '\uE52A', pp: '\uE52B', mp: '\uE52C', mf: '\uE52D', ff: '\uE52F', fff: '\uE530', ffff: '\uE531', fp: '\uE534', fz: '\uE535', sf: '\uE536', sfp: '\uE537', sfz: '\uE539', sffz: '\uE53B', rfz: '\uE53D' };
+const DYN_LETTERS = (d) => DYN_COMPOSED[d] || d.split('').map((c) => GL.dyn[c]).join('');
 export const DYNAMICS = ['pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'ffff', 'sfz', 'sf', 'sffz', 'fz', 'sfp', 'fp', 'rfz'];
 
 // ---------- spacing ----------
@@ -218,7 +221,7 @@ export function layoutScore(score, opts = {}) {
     while (gi < groups.length) {
       const g = groups[gi];
       const c = cols[g.m];
-      const w = g.multi ? 14 : c.ideal + (c.ms.start === 'repeat' ? 2 : 0) + (c.clefChange && list.length ? 2.8 : 0) + (c.keyChange && list.length ? keyWidth(c.ms.key) + 1 : 0) + (c.ikw && list.length ? c.ikw : 0) + (c.timeChange && list.length ? timeWidth(c.time) : 0);
+      const w = g.multi ? 14 : c.ideal + (c.ms.start === 'repeat' ? 2 : 0) + (c.clefChange && list.length ? 3.2 : 0) + (c.keyChange && list.length ? keyWidth(c.ms.key) + 1 : 0) + (c.ikw && list.length ? c.ikw : 0) + (c.timeChange && list.length ? timeWidth(c.time) : 0);
       if (list.length && used + w * 0.86 > avail) break;
       list.push({ ...g, w });
       used += w;
@@ -239,14 +242,25 @@ export function layoutScore(score, opts = {}) {
       last.groups.unshift(g); last.used += g.w;
     }
   }
+  // a line that is followed by a new key or time: the new one shown at its end too, after the
+  // barline (a courtesy key or time signature), so the player sees it coming
+  for (const [si, sy] of systems.entries()) {
+    const nx = systems[si + 1]; if (!nx || !nx.groups.length || !sy.groups.length) continue;
+    const c = cols[nx.groups[0].m]; let w = 0;
+    if (c.keyChange) w += keyWidth(c.ms.key || keyAt(score, c.m - 1)) + 1.2;
+    if (c.timeChange && !c.ms.timeHide) w += timeWidth(c.time) + 0.6;
+    // (and a new clef: small, before the last barline of this line)
+    if (c.clefChange) w += 2.6;
+    if (w) sy.courtesy = { m: c.m, key: c.keyChange, time: c.timeChange && !c.ms.timeHide, clef: !!c.clefChange, w };
+  }
   // justify each system
   for (const [si, sy] of systems.entries()) {
-    const fixed = sy.head;
-    const flex = sy.used - fixed;
+    const fixed = sy.head + (sy.courtesy ? sy.courtesy.w : 0);
+    const flex = sy.used - sy.head;
     const last = si === systems.length - 1;
     const want = sy.avail - fixed;
     const k = (last || sy.brk) && sy.used / sy.avail < 0.62 ? 1 : want / flex;
-    let x = margin.l + sy.indent + fixed;
+    let x = margin.l + sy.indent + sy.head;
     sy.x0 = margin.l + sy.indent; sy.x1 = (last || sy.brk) && k === 1 ? x + flex : W - margin.r;
     sy.measures = sy.groups.map((g) => {
       const w = g.w * k;
@@ -299,6 +313,9 @@ export function layoutScore(score, opts = {}) {
     const a = plan[i - 1].ext, b = plan[i].ext;
     sysGap = Math.max(sysGap, Math.min(a[a.length - 1].below + b[0].above + 1, sysBase + GROW), a[a.length - 1].lyrB ? a[a.length - 1].lyrB + 1.6 + Math.min(b[0].above, 2.5) : 0);
   }
+  // (a line whose marks above would otherwise reach into the line before gets the room it needs, as
+  // an engraver opens up that one gap; a distance you chose stays exact)
+  const gapBefore = plan.map((q, i) => { if (!i || userSys) return sysGap; const a = plan[i - 1].ext, b = q.ext; return Math.max(sysGap, a[a.length - 1].below + b[0].above + 0.6); });
   let pageNext = false;
   for (const [si, sy] of systems.entries()) {
     const { shown, ext } = plan[si];
@@ -309,7 +326,7 @@ export function layoutScore(score, opts = {}) {
     const above = Math.max(2.5, ext[0].above + (sy.measures.some((mm) => score.measures[mm.m].tempo || score.measures[mm.m].text || score.measures[mm.m].rehearsal) ? 3 : 0.5));
     const below = Math.max(2, ext[ext.length - 1].below);
     const firstOnPage = !page.systems.length;
-    const topHere = firstOnPage ? y + above : y + sysGap;
+    const topHere = firstOnPage ? y + above : y + gapBefore[si];
     // (one more system fits when the gaps of this page close up a little, never below the least an
     // engraver allows: the page is then spread to its foot below)
     const sysMin = Math.max(6, sysGap * 0.72);
@@ -364,7 +381,7 @@ function staffExtent(score, s, sy, concert) {
       if (ev.chord) above = Math.max(above, (ev.txt ? 5.2 : 3.4) + (score.layout && score.layout.chordDiagrams && chordShape(ev.chord) ? 5.0 : 0));
       if (ev.fig) figN = Math.max(figN, figRows(ev.fig).length);
       if (ev.lyric || ev.lyricV) { hasLyr = true; nVerse = Math.max(nVerse, versesOf(ev)); }
-      if (!ev.notes) continue;
+      if (!ev.notes || ev.xs) continue;   // (a cross-staff note takes room on the other staff, between the two)
       for (const n0 of ev.notes) {
         const n = concert ? n0 : toWritten(n0, instOfS(s, m));
         const p = n.s - ott - CLEFS[clef].bottom;
@@ -395,7 +412,8 @@ function staffExtent(score, s, sy, concert) {
     if (sp.kind === 'hairpin') { below = Math.max(below, 3.2); hasDyn = true; }
     if (sp.kind === 'slur') { above = Math.max(above + 1.0, 1.4); below = Math.max(below + 0.8, 1.2); }
   }
-  for (let m = mA; m <= mB; m++) { const ms = score.measures[m]; if (ms && (ms.mark || ms.jump)) above = Math.max(above, 3.2); }
+  // (a segno, coda or D.S. goes over everything else in its bar: room on top of the rest)
+  { let mk = false; for (let m = mA; m <= mB; m++) { const ms = score.measures[m]; if (ms && (ms.mark || ms.jump)) mk = true; } if (mk) above = Math.max(above + 2.4, 3.2); }
   if (!s.si && s.part && s.part.instCh) for (let m = mA; m <= mB; m++) if (s.part.instCh[m] !== undefined) above = Math.max(above, 3.0);
   // figured bass under the notes (dynamics and lyrics go under it)
   if (figN) { const fb = Math.max(2.4, notesBelow + 1.6) + figN * FIG_LINE + 0.4; below = Math.max(below, fb); notesBelow = Math.max(notesBelow, fb - 0.6); }
@@ -424,7 +442,9 @@ export function drawPage(ctx, lay, pageIndex, opts = {}) {
   if (pageIndex === 0) drawTitle(ctx, lay);
   else text(ctx, String(pageIndex + 1), lay.W - lay.margin.r, lay.margin.t * 0.6, 1.5, TEXT_FONT, '', 'right');
   if (lay.partIndex !== undefined && pageIndex > 0) text(ctx, score.parts[lay.partIndex].name, lay.margin.l, lay.margin.t * 0.6, 1.4, TEXT_FONT, 'italic');
-  for (const sys of page.systems) drawSystem(ctx, lay, sys, hit, opts);
+  // (each line knows where the one above it ends, so nothing of it is taken for this line's own)
+  let prevSys = null;
+  for (const sys of page.systems) { sys.prevBot = prevSys ? staffBot(prevSys.staves[prevSys.staves.length - 1]) + (prevSys.below || 0) : -Infinity; drawSystem(ctx, lay, sys, hit, opts); prevSys = sys; }
   ctx.restore();
   return hit;
 }
@@ -551,7 +571,27 @@ function drawSystem(ctx, lay, sys, hit, opts) {
     }
   }
   drawSpans(ctx, lay, sys, hitStaves);
-  drawMarks(ctx, lay, sys, hitStaves);
+  const sky = (xa, xb) => skyTop(hit, hitStaves[0], sys, xa, xb);
+  drawMarks(ctx, lay, sys, hitStaves, sky);
+  for (const f of sys.late || []) f(sky);
+  sys.late = null;
+  // the courtesy key or time at the end of the line
+  if (sys.courtesy) {
+    const cm = sys.courtesy.m, endX = sys.measures[sys.measures.length - 1].x1 + (sys.courtesy.clef ? 2.6 : 0);
+    let cx = endX + 0.8;
+    if (!sys.courtesy.key && !sys.courtesy.time) cx = Infinity;
+    if (sys.courtesy.key && cx < Infinity) {
+      const key = keyAt(score, cm), prevKey = keyAt(score, cm - 1);
+      for (const s of staves) {
+        if (s.tab) continue;
+        const clef = clefAt(s.st, cm);
+        if (key === 0) keyPositions(lay.concert ? prevKey : writtenKey(prevKey, instOfS(s, cm - 1)), clef).forEach((kp, i) => glyph(ctx, GL.acc[0], cx + i * 1.0, yOf(s.y, kp.p)));
+        else drawKey(ctx, lay.concert ? key : writtenKey(key, instOfS(s, cm)), clef, cx, s.y);
+      }
+      cx += keyWidth(key || prevKey) + 0.6;
+    }
+    if (sys.courtesy.time && cx < Infinity) for (const s of staves) drawTime(ctx, timeAt(score, cm), cx, s.tab ? (s.y + staffBot(s)) / 2 - 2 : s.y, score.measures[cm].timeSym);
+  }
   // the barline at the end of the line
 }
 
@@ -796,17 +836,27 @@ function drawSlurOrHairpin(ctx, lay, sys, hs, sp, startsHere, endsHere, contentX
 }
 // segno and coda signs, D.C. / D.S. / To Coda / Fine
 const JUMP_TEXT = { dc: 'D.C.', dcfine: 'D.C. al Fine', dccoda: 'D.C. al Coda', ds: 'D.S.', dsfine: 'D.S. al Fine', dscoda: 'D.S. al Coda', tocoda: 'To Coda', fine: 'Fine' };
-function drawMarks(ctx, lay, sys, hitStaves) {
+// The highest point of what is drawn over the top staff between xa and xb (note heads, stems,
+// marks, fingering, lines), so words and signs that go above it all sit just over it.
+function skyTop(hit, hs, sys, xa, xb) {
+  if (!hit || !hs) return hs ? hs.y : 0;
+  let top = hs.y; const yMin = Math.max(hs.y - (sys.above || 6) + 0.3, sys.prevBot ?? -Infinity);
+  for (const list of [hit.marks, hit.spans, hit.sky]) for (const b of list || []) if (b.x1 > xa && b.x0 < xb && b.y0 >= yMin && b.y0 < hs.y + 4) top = Math.min(top, b.y0);
+  for (const hm of hs.measures) for (const q of hm.events || []) if (q.x + HEAD_W > xa && q.x < xb) for (const n of q.notes) top = Math.min(top, n.y - (q.up ? STEM_LEN + 0.3 : 0.7));
+  return top;
+}
+function drawMarks(ctx, lay, sys, hitStaves, sky) {
   const score = lay.score, hs = hitStaves[0]; if (!hs) return;
   for (const mm of hs.measures) {
     const ms = score.measures[mm.m]; if (!ms) continue;
     let top = hs.y - 2.4;
     for (const q of mm.events || []) for (const n of q.notes) top = Math.min(top, n.y - (q.up ? STEM_LEN + 1.0 : 2.0));
-    if (ms.mark === 'segno' || ms.mark === 'coda') { CUR_MARK = { id: 'mk' + mm.m, kind: 'mmark', name: ms.mark, m: mm.m }; glyph(ctx, ms.mark === 'segno' ? GL.segno : GL.coda, mm.x0 + 0.4, top - 0.4, 3.2); CUR_MARK = null; }
+    if (ms.mark === 'segno' || ms.mark === 'coda') { const g = ms.mark === 'segno' ? GL.segno : GL.coda, gw = (gm(g).r || 2.4) * 0.8; const y = Math.min(top - 0.4, sky ? sky(mm.x0, mm.x0 + 0.4 + gw) - 0.5 : Infinity); CUR_MARK = { id: 'mk' + mm.m, kind: 'mmark', name: ms.mark, m: mm.m }; glyph(ctx, g, mm.x0 + 0.4, y, 3.2); CUR_MARK = null; }
     if (ms.jump) {
       const t = JUMP_TEXT[ms.jump] || ms.jump;
       const w = textWidth(ctx, t, 1.9, TEXT_FONT, 'italic');
       const x = mm.x1 - w - 0.4;
+      top = Math.min(top, sky ? sky(x - 3, x + w + 0.3) - 0.4 : Infinity);
       text(ctx, t, x, top - 0.3, 1.9, TEXT_FONT, 'italic'); hitBox({ id: 'jp' + mm.m, kind: 'jump', name: ms.jump, m: mm.m }, x - 0.3, x + w + 0.3, top - 2.2, top + 0.4);
       if (ms.jump === 'tocoda') { const cm = gm(GL.coda); glyph(ctx, GL.coda, x - (cm.r || 2) * 0.65 - 0.6, top - 0.15, 2.6); }
     }
@@ -865,6 +915,19 @@ export function drawTime(ctx, time, x, sy, sym) {
 
 // positions on the staff: 0 = bottom line, 8 = top line
 const yOf = (sy, p) => sy + 4 - p / 2;
+// notes of the instrument's other staff written on this one in bar m (cross-staff)
+function crossedInto(sys, s, m) {
+  for (const dir of [-1, 1]) { const q = crossStaff(sys, s, dir); if (!q) continue; for (const [, bars] of voiceBarsOf(q.st)) if ((bars[m] || []).some((ev) => ev.xs === -dir && ev.notes)) return true; }
+  return false;
+}
+// the staff a cross-staff note is written on: the next (1) or previous (-1) staff of the same
+// instrument in this system, or none
+function crossStaff(sys, s, dir) {
+  if (!sys || !s.part || !dir) return null;
+  const i = sys.staves.findIndex((q) => q.st === s.st || q.st === (s.st.base || s.st));
+  const q = sys.staves[i + dir];
+  return q && q.part === s.part && !q.tab ? q : null;
+}
 
 function drawMeasure(ctx, lay, sys, mm, mi, hitStaves, hit, opts) {
   const score = lay.score;
@@ -878,8 +941,9 @@ function drawMeasure(ctx, lay, sys, mm, mi, hitStaves, hit, opts) {
   if (isFirst) cx = sys.x0 + sys.head - 0.4; else {
     // a change of clef: a smaller clef before the key and time
     let clefMoved = false;
-    for (const s of sys.staves) { if (s.tab) continue; const c2 = clefAt(s.st, m); if (m > 0 && c2 !== clefEnd(s.st, m - 1)) { CUR_MARK = { id: s.st.id + '@' + m, kind: 'clef', name: c2, m, st: s.st.id }; drawClef(ctx, c2, cx + 0.5, s.y, 3); CUR_MARK = null; clefMoved = true; } }
-    if (clefMoved) cx += 2.8;
+    // (before the barline, as engravers place it: the bar before draws its barline after it)
+    for (const s of sys.staves) { if (s.tab) continue; const c2 = clefAt(s.st, m); if (m > 0 && c2 !== clefEnd(s.st, m - 1)) { CUR_MARK = { id: s.st.id + '@' + m, kind: 'clef', name: c2, m, st: s.st.id }; drawClef(ctx, c2, cx + 0.15, s.y, 3); CUR_MARK = null; clefMoved = true; } }
+    if (clefMoved) cx += 3.2;
     const key = keyAt(score, m), prevKey = keyAt(score, m - 1);
     if (ms.key !== undefined && ms.key !== null && key !== prevKey && m > 0) {
       CUR_MARK = { id: 'key' + m, kind: 'key', name: String(key), m };
@@ -911,15 +975,26 @@ function drawMeasure(ctx, lay, sys, mm, mi, hitStaves, hit, opts) {
   const contentX0 = cx + 1.3 + (ms.start === 'repeat' ? 2 : 0);
   // ---- barline at the end of the bar
   const top = sys.staves[0].y, bot = staffBot(sys.staves[sys.staves.length - 1]);
-  const bx = mm.x1;
-  drawBarline(ctx, ms.bar || (lastInSys && mm.end === score.measures.length - 1 ? 'final' : 'single'), bx, sys.staves, lay);
+  // (a clef change at the start of the next bar, or at the start of the next line, stands before
+  // this barline)
+  const clefNext = (m2) => sys.staves.some((s) => !s.tab && m2 < score.measures.length && clefAt(s.st, m2) !== clefEnd(s.st, m2 - 1));
+  const nxMm = sys.measures[mi + 1];
+  const shiftBar = (nxMm && clefNext(nxMm.m)) || (lastInSys && sys.courtesy && sys.courtesy.clef) ? 2.6 : 0;
+  if (lastInSys && sys.courtesy && sys.courtesy.clef) for (const s of sys.staves) { if (s.tab) continue; const c2 = clefAt(s.st, sys.courtesy.m); if (c2 !== clefEnd(s.st, sys.courtesy.m - 1)) drawClef(ctx, c2, mm.x1 + 0.15, s.y, 3); }
+  const bx = mm.x1 + shiftBar;
+  // (a key change is announced by a double barline, as engravers write it)
+  const endM = mm.end ?? m, nextMs = score.measures[endM + 1];
+  const keyNext = nextMs && nextMs.key !== undefined && nextMs.key !== null && nextMs.key !== keyAt(score, endM);
+  drawBarline(ctx, ms.bar || (lastInSys && mm.end === score.measures.length - 1 ? 'final' : keyNext ? 'double' : 'single'), bx, sys.staves, lay);
   if (ms.bar && ms.bar !== 'single' && !(ms.bar === 'final' && m === score.measures.length - 1)) hitBox({ id: 'bar' + m, kind: 'barline', name: ms.bar, m }, bx - 2.4, bx + 0.25, top, bot);
-  if (ms.start === 'repeat') { const rx = isFirst ? sys.x0 + sys.head - 1.2 : mm.x0; drawRepeatStart(ctx, rx, sys.staves); hitBox({ id: 'rs' + m, kind: 'repstart', name: 'repeat', m }, rx - 0.2, rx + 2.4, top, bot); }
+  if (ms.start === 'repeat') { const rx = isFirst ? sys.x0 + sys.head - 0.2 : mm.x0 + (!isFirst && clefNext(m) ? 2.6 : 0); drawRepeatStart(ctx, rx, sys.staves); hitBox({ id: 'rs' + m, kind: 'repstart', name: 'repeat', m }, rx - 0.2, rx + 2.4, top, bot); }
   { const BN = (lay.opts && lay.opts.barNums) || 'system', n = barNumber(score, m);
     if (!isFirst && n > 0 && (BN === 'every' || (BN === 'five' && n % 5 === 0)) && !ms.rehearsal) text(ctx, String(n), mm.x0 + 0.2, top - 1.6, 1.3, TEXT_FONT, 'italic'); }
   // ---- above the bar: tempo, rehearsal marks, text
-  if (ms.tempo && (ms.tempo.text || (ms.tempo.bpm && ms.tempo.show !== false))) { const tx = isFirst ? sys.x0 + sys.head : contentX0 - 0.8, ty = top - Math.max(3.2, sys.above - 0.6); const tw = drawTempo(ctx, ms.tempo, tx, ty); hitBox({ id: 'tempo' + m, kind: 'tempo', name: ms.tempo.text || String(ms.tempo.bpm), m }, tx - 0.2, tx + Math.max(2, tw || 6), ty - 2.2, ty + 0.6); }
-  if (ms.rehearsal) { const tx = mm.x0 + 0.2, ty = top - Math.max(3.5, sys.above - 0.6); const w = textWidth(ctx, ms.rehearsal, 2.1, TEXT_FONT, '700'); ctx.lineWidth = 0.15; ctx.strokeRect(tx - 0.4, ty - 2, w + 0.8, 2.5); text(ctx, ms.rehearsal, tx, ty, 2.1, TEXT_FONT, '700'); hitBox({ id: 'reh' + m, kind: 'rehearsal', name: ms.rehearsal, m }, tx - 0.5, tx + w + 0.5, ty - 2.1, ty + 0.6); }
+  // (drawn once the notes are: just above whatever is under them, never up in the line above)
+  const late = sys.late || (sys.late = []);
+  if (ms.tempo && (ms.tempo.text || (ms.tempo.bpm && ms.tempo.show !== false))) late.push((sky) => { const tx = isFirst ? sys.x0 + sys.head : contentX0 - 0.8; const tw0 = textWidth(ctx, (ms.tempo.text || '') + ' (♩ = 000)', 1.9, TEXT_FONT, '700'); const ty = Math.min(top - 3.2, sky(tx - 0.2, tx + Math.max(2, tw0)) - 0.9); const tw = drawTempo(ctx, ms.tempo, tx, ty); hitBox({ id: 'tempo' + m, kind: 'tempo', name: ms.tempo.text || String(ms.tempo.bpm), m }, tx - 0.2, tx + Math.max(2, tw || 6), ty - 2.2, ty + 0.6); });
+  if (ms.rehearsal) late.push((sky) => { const tx = mm.x0 + 0.2; const w = textWidth(ctx, ms.rehearsal, 2.1, TEXT_FONT, '700'); const ty = Math.min(top - 3.5, sky(tx - 0.5, tx + w + 0.5) - 1.0); ctx.lineWidth = 0.15; ctx.strokeRect(tx - 0.4, ty - 2, w + 0.8, 2.5); text(ctx, ms.rehearsal, tx, ty, 2.1, TEXT_FONT, '700'); hitBox({ id: 'reh' + m, kind: 'rehearsal', name: ms.rehearsal, m }, tx - 0.5, tx + w + 0.5, ty - 2.1, ty + 0.6); });
 
   // ---- multi-bar rest
   if (mm.multi) {
@@ -1058,10 +1133,15 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
       const accW = ev.notes && ev.notes.some((n) => n.a) ? 1.1 : 0;
       CUR_MARK = { id: ev.id, kind: 'evclef', name: ev.clef, m, st: s.st.id }; drawClef(ctx, ev.clef, x - accW - 2.9, s.y, 3); CUR_MARK = null;
     }
+    // a note written on the other staff of the instrument (cross-staff: a piano's hands sharing a
+    // passage): placed by that staff's clef, counted from this staff, stem towards this one
+    const xst = ev.xs && ev.notes ? crossStaff(sys, s, ev.xs) : null;
+    if (xst) e.cross = { y: xst.y, dp: 2 * (xst.y - s.y) };
     if (ev.notes) {
+      const xb = xst ? CLEFS[clefAt(xst.st, m)].bottom : bottom;
       const ns = ev.notes.map((n0) => {
         const n = lay.concert ? n0 : toWritten(n0, sI);
-        return { ...n, p: sI.unpitched ? 4 : n.s - bottom - ott, src: n0 };
+        return { ...n, p: sI.unpitched ? 4 : n.s - xb - (xst ? 0 : ott) - (xst ? e.cross.dp : 0), src: n0 };
       }).sort((a, b) => a.p - b.p);
       e.notes = ns;
     }
@@ -1086,6 +1166,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     const avg = (e.notes[0].p + e.notes[e.notes.length - 1].p) / 2;
     e.up = e.ev.stem ? e.ev.stem === 'up' : percUp || avg < 4;
   }
+  for (const e of evs) if (e.cross && e.notes.length) e.up = e.cross.dp > 0;
   if (opts.voiceDir) for (const e of evs) { e.up = opts.voiceDir === 'up'; e.restDy = (opts.voiceDir === 'up' ? -2 : 2) * ((opts.voiceNo || 1) > 2 ? 2 : 1); }
   if (opts.voice2) {
     // a second-voice note a step from (or on) a first-voice note at the same moment moves aside
@@ -1103,7 +1184,12 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     // a stem turned by hand turns the whole beamed group
     const forced = g.find((e) => e.ev.stem);
     if (forced) up = forced.ev.stem === 'up';
+    // (a group reaching onto the other staff: stems towards the beam between the staves)
+    const xc = g.find((e) => e.cross); if (xc && !forced) up = xc.cross.dp > 0;
     for (const e of g) { e.up = up; e.beamed = g; }
+    // (notes of both staves in one group: the beam between the staves, each stem reaching it from
+    // its own side — a "kneed" beam, as piano music has it)
+    if (xc && !forced && g.some((e) => !e.cross && e.notes.length)) { g.kneed = xc.cross.dp > 0 ? 1 : -1; for (const e of g) e.up = e.cross ? g.kneed > 0 : g.kneed < 0; }
   }
   // draw events
   const color = (e) => (sel.has(e.ev.id) ? (opts.selInk || '#2b6fd6') : (opts.playing && opts.playing.has(e.ev.id) ? (opts.playInk || '#1e8e55') : null));
@@ -1112,7 +1198,8 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     if (c) { ctx.save(); ctx.fillStyle = c; ctx.strokeStyle = c; }
     sized(e.ev);
     // (on a one-line staff a whole-bar rest hangs from its line)
-    if (e.ev.rest) drawRest(ctx, e, s.y + (e.restDy || 0) / 2 + (linesOf(s) === 1 && (e.ev.full || e.ev.t === 1) ? 1 : 0), time);
+    if (e.ev.rest && e.ev.full && !opts.voice2 && crossedInto(sys, s, m)) { /* the other hand's notes are written here: no rest under them */ }
+    else if (e.ev.rest) drawRest(ctx, e, s.y + (e.restDy || 0) / 2 + (linesOf(s) === 1 && (e.ev.full || e.ev.t === 1) ? 1 : 0), time);
     else {
       // notes the instrument cannot play are shown in red while writing (never in print)
       if (opts.ranges && sI && sI.range && !sI.unpitched) { const [lo, hi] = sI.range; e.outOf = new Set(e.notes.filter((n) => { const md = midiOf(n.src.s, n.src.a); return md < lo || md > hi; }).map((n) => n)); }
@@ -1216,6 +1303,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
         const word = String(ev.str), sw = textWidth(ctx, word, 1.5, TEXT_FONT, '600');
         text(ctx, word, e.x + HEAD_W / 2 - sw / 2, yS, 1.5, TEXT_FONT, '600');
       }
+      if (CUR_HIT) (CUR_HIT.sky = CUR_HIT.sky || []).push({ x0: e.x - 0.6, x1: e.x + HEAD_W + 0.6, y0: yS - 1.6, y1: yS + 0.3 });
     }
     if (ev.txt && !ev.txtBelow) {
       const ty = s.y - Math.max(1.6, highestAbove(e, s.y) + 1.2) - (ev.fing ? 1.5 * String(ev.fing).split(/[\s,]+/).filter(Boolean).length : 0) - (ev.str ? 1.6 : 0);
@@ -1398,8 +1486,10 @@ function drawChord(ctx, e, sy, accFor) {
   const ps = e.notes.map((n) => n.p);
   const lo = Math.min(...ps), hi = Math.max(...ps);
   ctx.lineWidth = 0.16;
-  for (let p = -2; p >= lo; p -= 2) line(ctx, e.x - 0.4, yOf(sy, p), e.x + hw + 0.4, yOf(sy, p), 0.16);
-  for (let p = 10; p <= hi; p += 2) line(ctx, e.x - 0.4, yOf(sy, p), e.x + hw + 0.4, yOf(sy, p), 0.16);
+  // (a cross-staff note: the ledger lines of the staff it is written on)
+  const lsy = e.cross ? e.cross.y : sy, ldp = e.cross ? e.cross.dp : 0;
+  for (let p = -2; p >= lo + ldp; p -= 2) line(ctx, e.x - 0.4, yOf(lsy, p), e.x + hw + 0.4, yOf(lsy, p), 0.16);
+  for (let p = 10; p <= hi + ldp; p += 2) line(ctx, e.x - 0.4, yOf(lsy, p), e.x + hw + 0.4, yOf(lsy, p), 0.16);
   // accidentals (columns from the right when they would collide)
   let accCol = [];
   e.notes.forEach((n, i) => {
@@ -1434,6 +1524,8 @@ function drawChord(ctx, e, sy, accFor) {
   });
 }
 function stemEnds(e, sy) {
+  // (a cross-staff note: a stem of normal length from where it is written)
+  if (e.cross) { const ex = { ...e, cross: null, notes: e.notes.map((n) => ({ ...n, p: n.p + e.cross.dp })) }; return stemEnds(ex, e.cross.y); }
   const lo = e.notes[0].p, hi = e.notes[e.notes.length - 1].p;
   if (e.up) {
     const x = e.x + HEAD_W - STEM_T / 2;
@@ -1474,7 +1566,31 @@ function drawTrem(ctx, e, sy) {
   const mid = st.y0 + (tip - st.y0) * 0.55;
   glyph(ctx, tg, st.x - w / 2 - m.l, mid + (m.a - m.d) / 2);
 }
+function drawKneedBeam(ctx, g, sy, sel, opts) {
+  const ends = g.map((e) => ({ e, ...stemEnds(e, sy) }));
+  const d = g.kneed;   // 1: the other staff is below
+  // the beam halfway between the last head of this staff and the first of the other, never closer
+  // than a short stem to either
+  const homeY = ends.filter((q) => !q.e.cross).map((q) => (d > 0 ? Math.max(...q.e.notes.map((n) => yOf(sy, n.p))) : Math.min(...q.e.notes.map((n) => yOf(sy, n.p)))));
+  const crossY = ends.filter((q) => q.e.cross).map((q) => (d > 0 ? Math.min(...q.e.notes.map((n) => yOf(sy, n.p))) : Math.max(...q.e.notes.map((n) => yOf(sy, n.p)))));
+  const a = d > 0 ? Math.max(...homeY) + 2.5 : Math.min(...homeY) - 2.5, b = d > 0 ? Math.min(...crossY) - 2.5 : Math.max(...crossY) + 2.5;
+  const y = (d > 0 ? a <= b : a >= b) ? (a + b) / 2 : (d > 0 ? Math.max(a, b) : Math.min(a, b));
+  const thick = 0.5 * BEAM_K, gap = 0.75 * BEAM_K;
+  for (const q of ends) {
+    q.e.stemTip = y; q.e.stemX = q.x;
+    const c = sel.has(q.e.ev.id) ? (opts.selInk || '#2b6fd6') : null;
+    if (c) { ctx.save(); ctx.strokeStyle = c; }
+    line(ctx, q.x, q.y0, q.x, y + (q.e.up ? -thick / 2 : thick / 2) * 0, STEM_T);
+    if (c) ctx.restore();
+  }
+  const first = ends[0], last = ends[ends.length - 1];
+  const bar = (xa, xb, lvl) => { const yy = y - thick / 2 + d * lvl * gap; ctx.fillRect(xa, yy, xb - xa, thick); };
+  bar(first.x - STEM_T / 2, last.x + STEM_T / 2, 0);
+  const levels = (e) => Math.max(1, Math.log2(e.ev.t) - 2), maxL = Math.max(...g.map(levels));
+  for (let lvl = 1; lvl < maxL; lvl++) { let i = 0; while (i < ends.length) { if (levels(ends[i].e) <= lvl) { i++; continue; } let j = i; while (j + 1 < ends.length && levels(ends[j + 1].e) > lvl) j++; if (j > i) bar(ends[i].x - STEM_T / 2, ends[j].x + STEM_T / 2, lvl); else bar(i === 0 ? ends[i].x : ends[i].x - 1.1, i === 0 ? ends[i].x + 1.1 : ends[i].x, lvl); i = j + 1; } }
+}
 function drawBeam(ctx, g, sy, sel, opts) {
+  if (g.kneed) { drawKneedBeam(ctx, g, sy, sel, opts); return; }
   const ends = g.map((e) => ({ e, ...stemEnds(e, sy) }));
   const up = g[0].up;
   const first = ends[0], last = ends[ends.length - 1];

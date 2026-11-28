@@ -1561,10 +1561,24 @@
 <aside class="panel wide" id="panel-cpinst" hidden aria-label="Instruments">
   <div class="panel-head"><h2>Instruments</h2><button class="icon-btn small" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
   <div class="panel-body">
+    <button class="rec-choice wide-choice" id="cpArrangeBtn"><svg><use href="#i-instruments"/></svg><b>Arrange for another ensemble</b><span>String quartet, three cellos, cello and piano, wind quintet… A new score; this one stays as it is.</span></button>
     <ul class="cp-parts" id="cpParts"></ul>
     <div class="ctl-head"><span>Add</span></div>
     <div class="seg full cp-fams" id="cpFams"></div>
     <div class="cp-instgrid" id="cpInstGrid"></div>
+  </div>
+</aside>
+
+<aside class="panel wide" id="panel-cparrange" hidden aria-label="Arrange">
+  <div class="panel-head"><h2>Arrange</h2><button class="icon-btn small" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div class="panel-body">
+    <p class="hint">Choose who plays it. The tune goes to the first instrument, the bass to the lowest, and the others fill in the harmony, each in a range it plays well. The arrangement opens as a new score you can change.</p>
+    <div class="cp-arrlist" id="arrList"></div>
+    <div class="cp-arrfoot">
+      <label class="field"><span>The tune</span><select id="arrTune"></select></label>
+      <label class="field"><span>Arranger (optional)</span><input id="arrBy" autocomplete="off" placeholder="arr. Name"></label>
+      <button class="btn primary" id="arrGo"><span>Make the arrangement</span></button>
+    </div>
   </div>
 </aside>
 
