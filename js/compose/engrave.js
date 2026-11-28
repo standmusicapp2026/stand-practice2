@@ -221,7 +221,7 @@ export function layoutScore(score, opts = {}) {
     while (gi < groups.length) {
       const g = groups[gi];
       const c = cols[g.m];
-      const w = g.multi ? 14 : c.ideal + (c.ms.start === 'repeat' ? 2 : 0) + (c.clefChange && list.length ? 2.8 : 0) + (c.keyChange && list.length ? keyWidth(c.ms.key) + 1 : 0) + (c.ikw && list.length ? c.ikw : 0) + (c.timeChange && list.length ? timeWidth(c.time) : 0);
+      const w = g.multi ? 14 : c.ideal + (c.ms.start === 'repeat' ? 2 : 0) + (c.clefChange && list.length ? 3.2 : 0) + (c.keyChange && list.length ? keyWidth(c.ms.key) + 1 : 0) + (c.ikw && list.length ? c.ikw : 0) + (c.timeChange && list.length ? timeWidth(c.time) : 0);
       if (list.length && used + w * 0.86 > avail) break;
       list.push({ ...g, w });
       used += w;
@@ -249,7 +249,9 @@ export function layoutScore(score, opts = {}) {
     const c = cols[nx.groups[0].m]; let w = 0;
     if (c.keyChange) w += keyWidth(c.ms.key || keyAt(score, c.m - 1)) + 1.2;
     if (c.timeChange && !c.ms.timeHide) w += timeWidth(c.time) + 0.6;
-    if (w) sy.courtesy = { m: c.m, key: c.keyChange, time: c.timeChange && !c.ms.timeHide, w };
+    // (and a new clef: small, before the last barline of this line)
+    if (c.clefChange) w += 2.6;
+    if (w) sy.courtesy = { m: c.m, key: c.keyChange, time: c.timeChange && !c.ms.timeHide, clef: !!c.clefChange, w };
   }
   // justify each system
   for (const [si, sy] of systems.entries()) {
@@ -311,6 +313,9 @@ export function layoutScore(score, opts = {}) {
     const a = plan[i - 1].ext, b = plan[i].ext;
     sysGap = Math.max(sysGap, Math.min(a[a.length - 1].below + b[0].above + 1, sysBase + GROW), a[a.length - 1].lyrB ? a[a.length - 1].lyrB + 1.6 + Math.min(b[0].above, 2.5) : 0);
   }
+  // (a line whose marks above would otherwise reach into the line before gets the room it needs, as
+  // an engraver opens up that one gap; a distance you chose stays exact)
+  const gapBefore = plan.map((q, i) => { if (!i || userSys) return sysGap; const a = plan[i - 1].ext, b = q.ext; return Math.max(sysGap, a[a.length - 1].below + b[0].above + 0.6); });
   let pageNext = false;
   for (const [si, sy] of systems.entries()) {
     const { shown, ext } = plan[si];
@@ -321,7 +326,7 @@ export function layoutScore(score, opts = {}) {
     const above = Math.max(2.5, ext[0].above + (sy.measures.some((mm) => score.measures[mm.m].tempo || score.measures[mm.m].text || score.measures[mm.m].rehearsal) ? 3 : 0.5));
     const below = Math.max(2, ext[ext.length - 1].below);
     const firstOnPage = !page.systems.length;
-    const topHere = firstOnPage ? y + above : y + sysGap;
+    const topHere = firstOnPage ? y + above : y + gapBefore[si];
     // (one more system fits when the gaps of this page close up a little, never below the least an
     // engraver allows: the page is then spread to its foot below)
     const sysMin = Math.max(6, sysGap * 0.72);
@@ -407,7 +412,8 @@ function staffExtent(score, s, sy, concert) {
     if (sp.kind === 'hairpin') { below = Math.max(below, 3.2); hasDyn = true; }
     if (sp.kind === 'slur') { above = Math.max(above + 1.0, 1.4); below = Math.max(below + 0.8, 1.2); }
   }
-  for (let m = mA; m <= mB; m++) { const ms = score.measures[m]; if (ms && (ms.mark || ms.jump)) above = Math.max(above, 3.2); }
+  // (a segno, coda or D.S. goes over everything else in its bar: room on top of the rest)
+  { let mk = false; for (let m = mA; m <= mB; m++) { const ms = score.measures[m]; if (ms && (ms.mark || ms.jump)) mk = true; } if (mk) above = Math.max(above + 2.4, 3.2); }
   if (!s.si && s.part && s.part.instCh) for (let m = mA; m <= mB; m++) if (s.part.instCh[m] !== undefined) above = Math.max(above, 3.0);
   // figured bass under the notes (dynamics and lyrics go under it)
   if (figN) { const fb = Math.max(2.4, notesBelow + 1.6) + figN * FIG_LINE + 0.4; below = Math.max(below, fb); notesBelow = Math.max(notesBelow, fb - 0.6); }
@@ -436,7 +442,9 @@ export function drawPage(ctx, lay, pageIndex, opts = {}) {
   if (pageIndex === 0) drawTitle(ctx, lay);
   else text(ctx, String(pageIndex + 1), lay.W - lay.margin.r, lay.margin.t * 0.6, 1.5, TEXT_FONT, '', 'right');
   if (lay.partIndex !== undefined && pageIndex > 0) text(ctx, score.parts[lay.partIndex].name, lay.margin.l, lay.margin.t * 0.6, 1.4, TEXT_FONT, 'italic');
-  for (const sys of page.systems) drawSystem(ctx, lay, sys, hit, opts);
+  // (each line knows where the one above it ends, so nothing of it is taken for this line's own)
+  let prevSys = null;
+  for (const sys of page.systems) { sys.prevBot = prevSys ? staffBot(prevSys.staves[prevSys.staves.length - 1]) + (prevSys.below || 0) : -Infinity; drawSystem(ctx, lay, sys, hit, opts); prevSys = sys; }
   ctx.restore();
   return hit;
 }
@@ -569,9 +577,10 @@ function drawSystem(ctx, lay, sys, hit, opts) {
   sys.late = null;
   // the courtesy key or time at the end of the line
   if (sys.courtesy) {
-    const cm = sys.courtesy.m, endX = sys.measures[sys.measures.length - 1].x1;
+    const cm = sys.courtesy.m, endX = sys.measures[sys.measures.length - 1].x1 + (sys.courtesy.clef ? 2.6 : 0);
     let cx = endX + 0.8;
-    if (sys.courtesy.key) {
+    if (!sys.courtesy.key && !sys.courtesy.time) cx = Infinity;
+    if (sys.courtesy.key && cx < Infinity) {
       const key = keyAt(score, cm), prevKey = keyAt(score, cm - 1);
       for (const s of staves) {
         if (s.tab) continue;
@@ -581,7 +590,7 @@ function drawSystem(ctx, lay, sys, hit, opts) {
       }
       cx += keyWidth(key || prevKey) + 0.6;
     }
-    if (sys.courtesy.time) for (const s of staves) drawTime(ctx, timeAt(score, cm), cx, s.tab ? (s.y + staffBot(s)) / 2 - 2 : s.y, score.measures[cm].timeSym);
+    if (sys.courtesy.time && cx < Infinity) for (const s of staves) drawTime(ctx, timeAt(score, cm), cx, s.tab ? (s.y + staffBot(s)) / 2 - 2 : s.y, score.measures[cm].timeSym);
   }
   // the barline at the end of the line
 }
@@ -831,7 +840,7 @@ const JUMP_TEXT = { dc: 'D.C.', dcfine: 'D.C. al Fine', dccoda: 'D.C. al Coda', 
 // marks, fingering, lines), so words and signs that go above it all sit just over it.
 function skyTop(hit, hs, sys, xa, xb) {
   if (!hit || !hs) return hs ? hs.y : 0;
-  let top = hs.y; const yMin = hs.y - (sys.above || 6) + 0.3;
+  let top = hs.y; const yMin = Math.max(hs.y - (sys.above || 6) + 0.3, sys.prevBot ?? -Infinity);
   for (const list of [hit.marks, hit.spans, hit.sky]) for (const b of list || []) if (b.x1 > xa && b.x0 < xb && b.y0 >= yMin && b.y0 < hs.y + 4) top = Math.min(top, b.y0);
   for (const hm of hs.measures) for (const q of hm.events || []) if (q.x + HEAD_W > xa && q.x < xb) for (const n of q.notes) top = Math.min(top, n.y - (q.up ? STEM_LEN + 0.3 : 0.7));
   return top;
@@ -919,8 +928,9 @@ function drawMeasure(ctx, lay, sys, mm, mi, hitStaves, hit, opts) {
   if (isFirst) cx = sys.x0 + sys.head - 0.4; else {
     // a change of clef: a smaller clef before the key and time
     let clefMoved = false;
-    for (const s of sys.staves) { if (s.tab) continue; const c2 = clefAt(s.st, m); if (m > 0 && c2 !== clefEnd(s.st, m - 1)) { CUR_MARK = { id: s.st.id + '@' + m, kind: 'clef', name: c2, m, st: s.st.id }; drawClef(ctx, c2, cx + 0.5, s.y, 3); CUR_MARK = null; clefMoved = true; } }
-    if (clefMoved) cx += 2.8;
+    // (before the barline, as engravers place it: the bar before draws its barline after it)
+    for (const s of sys.staves) { if (s.tab) continue; const c2 = clefAt(s.st, m); if (m > 0 && c2 !== clefEnd(s.st, m - 1)) { CUR_MARK = { id: s.st.id + '@' + m, kind: 'clef', name: c2, m, st: s.st.id }; drawClef(ctx, c2, cx + 0.15, s.y, 3); CUR_MARK = null; clefMoved = true; } }
+    if (clefMoved) cx += 3.2;
     const key = keyAt(score, m), prevKey = keyAt(score, m - 1);
     if (ms.key !== undefined && ms.key !== null && key !== prevKey && m > 0) {
       CUR_MARK = { id: 'key' + m, kind: 'key', name: String(key), m };
@@ -952,10 +962,16 @@ function drawMeasure(ctx, lay, sys, mm, mi, hitStaves, hit, opts) {
   const contentX0 = cx + 1.3 + (ms.start === 'repeat' ? 2 : 0);
   // ---- barline at the end of the bar
   const top = sys.staves[0].y, bot = staffBot(sys.staves[sys.staves.length - 1]);
-  const bx = mm.x1;
+  // (a clef change at the start of the next bar, or at the start of the next line, stands before
+  // this barline)
+  const clefNext = (m2) => sys.staves.some((s) => !s.tab && m2 < score.measures.length && clefAt(s.st, m2) !== clefEnd(s.st, m2 - 1));
+  const nxMm = sys.measures[mi + 1];
+  const shiftBar = (nxMm && clefNext(nxMm.m)) || (lastInSys && sys.courtesy && sys.courtesy.clef) ? 2.6 : 0;
+  if (lastInSys && sys.courtesy && sys.courtesy.clef) for (const s of sys.staves) { if (s.tab) continue; const c2 = clefAt(s.st, sys.courtesy.m); if (c2 !== clefEnd(s.st, sys.courtesy.m - 1)) drawClef(ctx, c2, mm.x1 + 0.15, s.y, 3); }
+  const bx = mm.x1 + shiftBar;
   drawBarline(ctx, ms.bar || (lastInSys && mm.end === score.measures.length - 1 ? 'final' : 'single'), bx, sys.staves, lay);
   if (ms.bar && ms.bar !== 'single' && !(ms.bar === 'final' && m === score.measures.length - 1)) hitBox({ id: 'bar' + m, kind: 'barline', name: ms.bar, m }, bx - 2.4, bx + 0.25, top, bot);
-  if (ms.start === 'repeat') { const rx = isFirst ? sys.x0 + sys.head - 0.2 : mm.x0; drawRepeatStart(ctx, rx, sys.staves); hitBox({ id: 'rs' + m, kind: 'repstart', name: 'repeat', m }, rx - 0.2, rx + 2.4, top, bot); }
+  if (ms.start === 'repeat') { const rx = isFirst ? sys.x0 + sys.head - 0.2 : mm.x0 + (!isFirst && clefNext(m) ? 2.6 : 0); drawRepeatStart(ctx, rx, sys.staves); hitBox({ id: 'rs' + m, kind: 'repstart', name: 'repeat', m }, rx - 0.2, rx + 2.4, top, bot); }
   { const BN = (lay.opts && lay.opts.barNums) || 'system', n = barNumber(score, m);
     if (!isFirst && n > 0 && (BN === 'every' || (BN === 'five' && n % 5 === 0)) && !ms.rehearsal) text(ctx, String(n), mm.x0 + 0.2, top - 1.6, 1.3, TEXT_FONT, 'italic'); }
   // ---- above the bar: tempo, rehearsal marks, text
