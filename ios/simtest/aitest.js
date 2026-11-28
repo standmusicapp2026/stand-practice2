@@ -14,6 +14,14 @@ async function step(name, fn, ms = 120000) {
 }
 (async () => {
   await sleep(4000);
+  // every picture the page shows is inside the app (the welcome's pictures were once left out of it)
+  await step('Pictures: every one on the page is in the app', async () => {
+    const srcs = [...new Set([...document.querySelectorAll('img[src]')].map((i) => i.getAttribute('src')).filter((u) => u && !/^(data|blob|https?):/.test(u)))];
+    const bad = [];
+    for (const u of srcs) { try { const r = await fetch(u); if (!r.ok || !(await r.blob()).size) bad.push(u); } catch { bad.push(u); } }
+    if (bad.length) throw new Error('missing: ' + bad.join(', '));
+    return srcs.length + ' pictures';
+  }, 30000);
   // The Record panel's camera inside the real app (WKWebView): it must open with its microphone
   // even while the sound is set to play only (it was refused: "AudioSession category is not compatible")
   await step('Record: the camera opens in the app', async () => {
