@@ -67,7 +67,10 @@ export function gm(g) {
 }
 export function clearMetrics() { metricCache.clear(); }
 
-const DYN_LETTERS = (d) => d.split('').map((c) => GL.dyn[c]).join('');
+// (the composed SMuFL dynamics, spaced as engravers space them: "sfz" built from single letters
+// leaves a gap after the f)
+const DYN_COMPOSED = { pppp: '\uE529', ppp: '\uE52A', pp: '\uE52B', mp: '\uE52C', mf: '\uE52D', ff: '\uE52F', fff: '\uE530', ffff: '\uE531', fp: '\uE534', fz: '\uE535', sf: '\uE536', sfp: '\uE537', sfz: '\uE539', sffz: '\uE53B', rfz: '\uE53D' };
+const DYN_LETTERS = (d) => DYN_COMPOSED[d] || d.split('').map((c) => GL.dyn[c]).join('');
 export const DYNAMICS = ['pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'ffff', 'sfz', 'sf', 'sffz', 'fz', 'sfp', 'fp', 'rfz'];
 
 // ---------- spacing ----------
@@ -239,14 +242,23 @@ export function layoutScore(score, opts = {}) {
       last.groups.unshift(g); last.used += g.w;
     }
   }
+  // a line that is followed by a new key or time: the new one shown at its end too, after the
+  // barline (a courtesy key or time signature), so the player sees it coming
+  for (const [si, sy] of systems.entries()) {
+    const nx = systems[si + 1]; if (!nx || !nx.groups.length || !sy.groups.length) continue;
+    const c = cols[nx.groups[0].m]; let w = 0;
+    if (c.keyChange) w += keyWidth(c.ms.key || keyAt(score, c.m - 1)) + 1.2;
+    if (c.timeChange && !c.ms.timeHide) w += timeWidth(c.time) + 0.6;
+    if (w) sy.courtesy = { m: c.m, key: c.keyChange, time: c.timeChange && !c.ms.timeHide, w };
+  }
   // justify each system
   for (const [si, sy] of systems.entries()) {
-    const fixed = sy.head;
-    const flex = sy.used - fixed;
+    const fixed = sy.head + (sy.courtesy ? sy.courtesy.w : 0);
+    const flex = sy.used - sy.head;
     const last = si === systems.length - 1;
     const want = sy.avail - fixed;
     const k = (last || sy.brk) && sy.used / sy.avail < 0.62 ? 1 : want / flex;
-    let x = margin.l + sy.indent + fixed;
+    let x = margin.l + sy.indent + sy.head;
     sy.x0 = margin.l + sy.indent; sy.x1 = (last || sy.brk) && k === 1 ? x + flex : W - margin.r;
     sy.measures = sy.groups.map((g) => {
       const w = g.w * k;
@@ -551,7 +563,26 @@ function drawSystem(ctx, lay, sys, hit, opts) {
     }
   }
   drawSpans(ctx, lay, sys, hitStaves);
-  drawMarks(ctx, lay, sys, hitStaves);
+  const sky = (xa, xb) => skyTop(hit, hitStaves[0], sys, xa, xb);
+  drawMarks(ctx, lay, sys, hitStaves, sky);
+  for (const f of sys.late || []) f(sky);
+  sys.late = null;
+  // the courtesy key or time at the end of the line
+  if (sys.courtesy) {
+    const cm = sys.courtesy.m, endX = sys.measures[sys.measures.length - 1].x1;
+    let cx = endX + 0.8;
+    if (sys.courtesy.key) {
+      const key = keyAt(score, cm), prevKey = keyAt(score, cm - 1);
+      for (const s of staves) {
+        if (s.tab) continue;
+        const clef = clefAt(s.st, cm);
+        if (key === 0) keyPositions(lay.concert ? prevKey : writtenKey(prevKey, instOfS(s, cm - 1)), clef).forEach((kp, i) => glyph(ctx, GL.acc[0], cx + i * 1.0, yOf(s.y, kp.p)));
+        else drawKey(ctx, lay.concert ? key : writtenKey(key, instOfS(s, cm)), clef, cx, s.y);
+      }
+      cx += keyWidth(key || prevKey) + 0.6;
+    }
+    if (sys.courtesy.time) for (const s of staves) drawTime(ctx, timeAt(score, cm), cx, s.tab ? (s.y + staffBot(s)) / 2 - 2 : s.y, score.measures[cm].timeSym);
+  }
   // the barline at the end of the line
 }
 
@@ -796,17 +827,27 @@ function drawSlurOrHairpin(ctx, lay, sys, hs, sp, startsHere, endsHere, contentX
 }
 // segno and coda signs, D.C. / D.S. / To Coda / Fine
 const JUMP_TEXT = { dc: 'D.C.', dcfine: 'D.C. al Fine', dccoda: 'D.C. al Coda', ds: 'D.S.', dsfine: 'D.S. al Fine', dscoda: 'D.S. al Coda', tocoda: 'To Coda', fine: 'Fine' };
-function drawMarks(ctx, lay, sys, hitStaves) {
+// The highest point of what is drawn over the top staff between xa and xb (note heads, stems,
+// marks, fingering, lines), so words and signs that go above it all sit just over it.
+function skyTop(hit, hs, sys, xa, xb) {
+  if (!hit || !hs) return hs ? hs.y : 0;
+  let top = hs.y; const yMin = hs.y - (sys.above || 6) + 0.3;
+  for (const list of [hit.marks, hit.spans, hit.sky]) for (const b of list || []) if (b.x1 > xa && b.x0 < xb && b.y0 >= yMin && b.y0 < hs.y + 4) top = Math.min(top, b.y0);
+  for (const hm of hs.measures) for (const q of hm.events || []) if (q.x + HEAD_W > xa && q.x < xb) for (const n of q.notes) top = Math.min(top, n.y - (q.up ? STEM_LEN + 0.3 : 0.7));
+  return top;
+}
+function drawMarks(ctx, lay, sys, hitStaves, sky) {
   const score = lay.score, hs = hitStaves[0]; if (!hs) return;
   for (const mm of hs.measures) {
     const ms = score.measures[mm.m]; if (!ms) continue;
     let top = hs.y - 2.4;
     for (const q of mm.events || []) for (const n of q.notes) top = Math.min(top, n.y - (q.up ? STEM_LEN + 1.0 : 2.0));
-    if (ms.mark === 'segno' || ms.mark === 'coda') { CUR_MARK = { id: 'mk' + mm.m, kind: 'mmark', name: ms.mark, m: mm.m }; glyph(ctx, ms.mark === 'segno' ? GL.segno : GL.coda, mm.x0 + 0.4, top - 0.4, 3.2); CUR_MARK = null; }
+    if (ms.mark === 'segno' || ms.mark === 'coda') { const g = ms.mark === 'segno' ? GL.segno : GL.coda, gw = (gm(g).r || 2.4) * 0.8; const y = Math.min(top - 0.4, sky ? sky(mm.x0, mm.x0 + 0.4 + gw) - 0.5 : Infinity); CUR_MARK = { id: 'mk' + mm.m, kind: 'mmark', name: ms.mark, m: mm.m }; glyph(ctx, g, mm.x0 + 0.4, y, 3.2); CUR_MARK = null; }
     if (ms.jump) {
       const t = JUMP_TEXT[ms.jump] || ms.jump;
       const w = textWidth(ctx, t, 1.9, TEXT_FONT, 'italic');
       const x = mm.x1 - w - 0.4;
+      top = Math.min(top, sky ? sky(x - 3, x + w + 0.3) - 0.4 : Infinity);
       text(ctx, t, x, top - 0.3, 1.9, TEXT_FONT, 'italic'); hitBox({ id: 'jp' + mm.m, kind: 'jump', name: ms.jump, m: mm.m }, x - 0.3, x + w + 0.3, top - 2.2, top + 0.4);
       if (ms.jump === 'tocoda') { const cm = gm(GL.coda); glyph(ctx, GL.coda, x - (cm.r || 2) * 0.65 - 0.6, top - 0.15, 2.6); }
     }
@@ -914,12 +955,14 @@ function drawMeasure(ctx, lay, sys, mm, mi, hitStaves, hit, opts) {
   const bx = mm.x1;
   drawBarline(ctx, ms.bar || (lastInSys && mm.end === score.measures.length - 1 ? 'final' : 'single'), bx, sys.staves, lay);
   if (ms.bar && ms.bar !== 'single' && !(ms.bar === 'final' && m === score.measures.length - 1)) hitBox({ id: 'bar' + m, kind: 'barline', name: ms.bar, m }, bx - 2.4, bx + 0.25, top, bot);
-  if (ms.start === 'repeat') { const rx = isFirst ? sys.x0 + sys.head - 1.2 : mm.x0; drawRepeatStart(ctx, rx, sys.staves); hitBox({ id: 'rs' + m, kind: 'repstart', name: 'repeat', m }, rx - 0.2, rx + 2.4, top, bot); }
+  if (ms.start === 'repeat') { const rx = isFirst ? sys.x0 + sys.head - 0.2 : mm.x0; drawRepeatStart(ctx, rx, sys.staves); hitBox({ id: 'rs' + m, kind: 'repstart', name: 'repeat', m }, rx - 0.2, rx + 2.4, top, bot); }
   { const BN = (lay.opts && lay.opts.barNums) || 'system', n = barNumber(score, m);
     if (!isFirst && n > 0 && (BN === 'every' || (BN === 'five' && n % 5 === 0)) && !ms.rehearsal) text(ctx, String(n), mm.x0 + 0.2, top - 1.6, 1.3, TEXT_FONT, 'italic'); }
   // ---- above the bar: tempo, rehearsal marks, text
-  if (ms.tempo && (ms.tempo.text || (ms.tempo.bpm && ms.tempo.show !== false))) { const tx = isFirst ? sys.x0 + sys.head : contentX0 - 0.8, ty = top - Math.max(3.2, sys.above - 0.6); const tw = drawTempo(ctx, ms.tempo, tx, ty); hitBox({ id: 'tempo' + m, kind: 'tempo', name: ms.tempo.text || String(ms.tempo.bpm), m }, tx - 0.2, tx + Math.max(2, tw || 6), ty - 2.2, ty + 0.6); }
-  if (ms.rehearsal) { const tx = mm.x0 + 0.2, ty = top - Math.max(3.5, sys.above - 0.6); const w = textWidth(ctx, ms.rehearsal, 2.1, TEXT_FONT, '700'); ctx.lineWidth = 0.15; ctx.strokeRect(tx - 0.4, ty - 2, w + 0.8, 2.5); text(ctx, ms.rehearsal, tx, ty, 2.1, TEXT_FONT, '700'); hitBox({ id: 'reh' + m, kind: 'rehearsal', name: ms.rehearsal, m }, tx - 0.5, tx + w + 0.5, ty - 2.1, ty + 0.6); }
+  // (drawn once the notes are: just above whatever is under them, never up in the line above)
+  const late = sys.late || (sys.late = []);
+  if (ms.tempo && (ms.tempo.text || (ms.tempo.bpm && ms.tempo.show !== false))) late.push((sky) => { const tx = isFirst ? sys.x0 + sys.head : contentX0 - 0.8; const tw0 = textWidth(ctx, (ms.tempo.text || '') + ' (♩ = 000)', 1.9, TEXT_FONT, '700'); const ty = Math.min(top - 3.2, sky(tx - 0.2, tx + Math.max(2, tw0)) - 0.9); const tw = drawTempo(ctx, ms.tempo, tx, ty); hitBox({ id: 'tempo' + m, kind: 'tempo', name: ms.tempo.text || String(ms.tempo.bpm), m }, tx - 0.2, tx + Math.max(2, tw || 6), ty - 2.2, ty + 0.6); });
+  if (ms.rehearsal) late.push((sky) => { const tx = mm.x0 + 0.2; const w = textWidth(ctx, ms.rehearsal, 2.1, TEXT_FONT, '700'); const ty = Math.min(top - 3.5, sky(tx - 0.5, tx + w + 0.5) - 1.0); ctx.lineWidth = 0.15; ctx.strokeRect(tx - 0.4, ty - 2, w + 0.8, 2.5); text(ctx, ms.rehearsal, tx, ty, 2.1, TEXT_FONT, '700'); hitBox({ id: 'reh' + m, kind: 'rehearsal', name: ms.rehearsal, m }, tx - 0.5, tx + w + 0.5, ty - 2.1, ty + 0.6); });
 
   // ---- multi-bar rest
   if (mm.multi) {
@@ -1216,6 +1259,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
         const word = String(ev.str), sw = textWidth(ctx, word, 1.5, TEXT_FONT, '600');
         text(ctx, word, e.x + HEAD_W / 2 - sw / 2, yS, 1.5, TEXT_FONT, '600');
       }
+      if (CUR_HIT) (CUR_HIT.sky = CUR_HIT.sky || []).push({ x0: e.x - 0.6, x1: e.x + HEAD_W + 0.6, y0: yS - 1.6, y1: yS + 0.3 });
     }
     if (ev.txt && !ev.txtBelow) {
       const ty = s.y - Math.max(1.6, highestAbove(e, s.y) + 1.2) - (ev.fing ? 1.5 * String(ev.fing).split(/[\s,]+/).filter(Boolean).length : 0) - (ev.str ? 1.6 : 0);
