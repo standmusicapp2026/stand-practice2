@@ -519,6 +519,8 @@ function guessInst(name, program, clefs, sure) {
   return best;
 }
 export function fromMusicXML(xmlText) {
+  // (the spaces between tags are only layout: without them a big score parses in half the time)
+  if (xmlText.length > 200000) xmlText = xmlText.replace(/>\s+</g, '><');
   let doc = new DOMParser().parseFromString(xmlText, 'application/xml');
   if (doc.querySelector('parsererror')) {
     // (a stray character before the start, a stray "&", a DTD with its own names: tried once more without them)
@@ -789,7 +791,8 @@ export function fromMusicXML(xmlText) {
           // the duration in the file decides when the note type does not match it (or there is none):
           // the value that has that length, a note of a tuplet, or, when nothing has it, tied notes
           let drop = false, split = false;
-          if (!ev.full && dur > 0 && !isChord && Math.abs(evTicks(ev) - dur) > 2) {
+          // (a written type a little off its duration — files that round their durations — keeps its type)
+          if (!ev.full && dur > 0 && !isChord && Math.abs(evTicks(ev) - dur) > 2 && !(type && Math.abs(evTicks(ev) - dur) <= evTicks(ev) * 0.1)) {
             const v = valueFor(dur) || valueFor(dur + 1) || valueFor(dur - 1) || valueFor(dur + 2) || valueFor(dur - 2);
             // (the file's own tuplet, when it is the one found)
             if (v && !(v.tup && ev.tup && v.tup.n === ev.tup.n && v.tup.m === ev.tup.m && v.t === ev.t)) { ev.t = v.t; ev.dots = v.dots; if (v.tup) ev.tup = v.tup; else delete ev.tup; }
@@ -1007,5 +1010,27 @@ export function fromMusicXML(xmlText) {
     if (order.every((v, i) => v === i + 1)) continue;
     for (const ev of evs) { const ls = order.map((v) => lyricOf(ev, v)); delete ev.lyric; delete ev.lyricV; ls.forEach((l, i) => { if (l) setLyric(ev, i + 1, l); }); }
   }
+  repairImported(score);
   return migrateScore(score);
+}
+// Bars of a file that still do not add up (odd tuplets of one note, parts in another metre): a
+// tuplet group that is not whole becomes the nearest plain value, so its note is kept, and the bar
+// is fitted to the time.
+function repairImported(score) {
+  const plain = (ticks) => { let best = null; for (const t of [1, 2, 4, 8, 16, 32, 64]) for (const d of [0, 1, 2]) { const v = (1920 / t) * (2 - Math.pow(0.5, d)); if (!Number.isInteger(v)) continue; if (!best || Math.abs(v - ticks) < Math.abs(best.v - ticks)) best = { t, d, v }; } return best; };
+  for (const st of M0.allStaves(score)) for (const key of ['bars', 'v2', 'v3', 'v4']) {
+    const bars = st[key]; if (!bars) continue;
+    bars.forEach((bar, m) => {
+      if (!bar) return;
+      const time = M0.timeAt(score, m), total = M0.barTicks(time);
+      if (bar.reduce((a, e) => a + M0.ticksOf(e, time), 0) === total) return;
+      for (let i = 0; i < bar.length;) {
+        const e = bar[i]; if (!e.tup) { i++; continue; }
+        let j = i + 1; while (j < bar.length && bar[j].tup && bar[j].tup.n === e.tup.n && bar[j].tup.i !== 0) j++;
+        if (j - i !== e.tup.n) for (let k = i; k < j; k++) { const q = bar[k], v = plain(M0.evTicks(q)); delete q.tup; if (v) { q.t = v.t; q.dots = v.d; } }
+        i = j;
+      }
+      bars[m] = M0.fitBar(bar, time);
+    });
+  }
 }
