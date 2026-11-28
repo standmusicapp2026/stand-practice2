@@ -568,11 +568,28 @@ function alongEdges(dk, sm, W, H, gF, sig, spF, grain) {
 
   return sm;
 }
-// (the largest value within r pixels, each way: rows then columns)
+// (the largest value within r pixels, each way: rows then columns — van Herk / Gil-Werman, a few
+// steps a pixel whatever the reach)
+function maxLine(src, out, n, off, step, r, g, h) {
+  const w = 2 * r + 1;
+  for (let b0 = 0; b0 < n; b0 += w) {
+    const b1 = Math.min(n, b0 + w);
+    let m = -Infinity; for (let i = b0; i < b1; i++) { const v = src[off + i * step]; if (v > m) m = v; g[i] = m; }
+    m = -Infinity; for (let i = b1 - 1; i >= b0; i--) { const v = src[off + i * step]; if (v > m) m = v; h[i] = m; }
+  }
+  for (let i = 0; i < n; i++) {
+    const lo = i - r, hi = i + r;
+    if (lo >= 0 && hi < n) { out[off + i * step] = Math.max(h[lo], g[hi]); continue; }
+    // (near the ends the reach is cut short: looked at directly)
+    let m = -Infinity; for (let q = Math.max(0, lo); q <= Math.min(n - 1, hi); q++) { const v = src[off + q * step]; if (v > m) m = v; }
+    out[off + i * step] = m;
+  }
+}
 function maxFilter(src, W, H, r) {
   const t = new Float32Array(src.length), out = new Float32Array(src.length);
-  for (let y = 0; y < H; y++) { const o = y * W; for (let x = 0; x < W; x++) { let m = 0; const a = Math.max(0, x - r), b = Math.min(W - 1, x + r); for (let q = a; q <= b; q++) if (src[o + q] > m) m = src[o + q]; t[o + x] = m; } }
-  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) { let m = 0; const a = Math.max(0, y - r), b = Math.min(H - 1, y + r); for (let q = a; q <= b; q++) if (t[q * W + x] > m) m = t[q * W + x]; out[y * W + x] = m; }
+  const L = Math.max(W, H), g = new Float32Array(L), h = new Float32Array(L);
+  for (let y = 0; y < H; y++) maxLine(src, t, W, y * W, 1, r, g, h);
+  for (let x = 0; x < W; x++) maxLine(t, out, H, x, W, r, g, h);
   return out;
 }
 // (a soft blur of about a given width: three box blurs each way)
@@ -584,7 +601,7 @@ function gblur(src, W, H, sig) {
   return out;
 }
 function cleanStrip(st, sp0, top0 = null) {
-  const T0 = performance.now();
+  const T0 = performance.now(), __TM = (globalThis.__cleanT = []);
   const src = st.canvas, W0 = src.width, H0 = src.height, k0 = st.k || 1;
   const sp = sp0 * k0;
   // (the scan's dot, on the line as it is)
@@ -625,6 +642,7 @@ function cleanStrip(st, sp0, top0 = null) {
   { const hs = new Uint32Array(256); let n = 0; for (let i = 0; i < N; i += 3) { const v = Math.round(dk[i] * 255); if (v > 40) { hs[v]++; n++; } }
     let k = 255, acc = 0; const want = Math.max(1, n * 0.08); while (k > 40 && acc + hs[k] < want) acc += hs[k--];
     const top = Math.max(0.25, k / 255); for (let i = 0; i < N; i++) dk[i] = Math.min(1, dk[i] / top); }
+  __TM.push(['norm', Math.round(performance.now() - T0)]);
   // (the ink as printed, kept: the line cleaned below is checked against it, and never loses what is there)
   const dkN = new Float32Array(dk);
   // how soft the picture is: across the edges of its ink, how far from paper to ink (a fine print or a
@@ -632,24 +650,28 @@ function cleanStrip(st, sp0, top0 = null) {
   let soft = 0;
   { // (measured on the edges of solid ink only — a note's head, a beam — where the picture goes from
     // paper all the way to ink: a thin line's edge never reaches full ink and would look softer than it is)
-    const R = Math.max(2, Math.round(0.3 * spF)), pk = maxFilter(dkN, W, H, R), inv = new Float32Array(N);
-    for (let i = 0; i < N; i++) inv[i] = 1 - dkN[i];
-    const lw = maxFilter(inv, W, H, R);
+    // (on a stretch of the line in the middle: plenty of edges, a fraction of the work)
+    const Wm = Math.min(W, Math.max(800, Math.round(spF * 90))), x0m = Math.max(0, Math.round((W - Wm) / 2)), Nm = Wm * H, sub = new Float32Array(Nm);
+    for (let y = 0; y < H; y++) sub.set(dkN.subarray(y * W + x0m, y * W + x0m + Wm), y * Wm);
+    const R = Math.max(2, Math.round(0.3 * spF)), pk = maxFilter(sub, Wm, H, R), inv = new Float32Array(Nm);
+    for (let i = 0; i < Nm; i++) inv[i] = 1 - sub[i];
+    const lw = maxFilter(inv, Wm, H, R);
     const ws = [];
-    for (let y = 2; y < H - 2; y += 2) for (let x = 2; x < W - 2; x += 2) {
-      const i = y * W + x, v = dkN[i]; if (v < 0.4 || v > 0.6 || pk[i] < 0.85 || lw[i] < 0.9) continue;
-      const gx = (dkN[i + 1] - dkN[i - 1]) / 2, gy = (dkN[i + W] - dkN[i - W]) / 2, gm = Math.hypot(gx, gy);
+    for (let y = 2; y < H - 2; y += 2) for (let x = 2; x < Wm - 2; x += 2) {
+      const i = y * Wm + x, v = sub[i]; if (v < 0.4 || v > 0.6 || pk[i] < 0.85 || lw[i] < 0.9) continue;
+      const gx = (sub[i + 1] - sub[i - 1]) / 2, gy = (sub[i + Wm] - sub[i - Wm]) / 2, gm = Math.hypot(gx, gy);
       if (gm < 0.01) continue;
       ws.push(Math.min(40, 0.5 / gm / 1.35));
     }
     // (the blur's width, as a bell curve's: the middle of what was measured)
     if (ws.length > 100) { ws.sort((p2, q2) => p2 - q2); soft = ws[ws.length >> 1]; } }
   st.soft = soft;
+  __TM.push(['soft', Math.round(performance.now() - T0)]);
   // a soft picture made sharp before its outline is decided: the blur measured above undone a few rounds
   // (Richardson-Lucy), so a stem crossing a staff line stays a stem and a note's head keeps its shape
   const isSoft = (globalThis.__deblur ?? 1) && soft > Math.max(1.5, 1.1 * f);
   if (isSoft) {
-    const sigB = Math.min(0.2 * spF, 0.85 * soft), it = 10, eps = 1e-3;
+    const sigB = Math.min(0.2 * spF, 0.85 * soft), it = 6, eps = 1e-3;
     const obs = new Float32Array(N); for (let i = 0; i < N; i++) obs[i] = dk[i] + eps;
     let est = new Float32Array(obs);
     for (let r = 0; r < it; r++) {
@@ -661,6 +683,7 @@ function cleanStrip(st, sp0, top0 = null) {
     for (let i = 0; i < N; i++) dk[i] = Math.min(1, Math.max(0, est[i] - eps));
   }
   const dkD = isSoft ? new Float32Array(dk) : null;
+  __TM.push(['rl', Math.round(performance.now() - T0)]);
   // the staff's five lines: each at its own height and thickness as measured on the line (before any
   // smoothing), and where along the line the staff is printed (most of its lines there, close by)
   const ls = []; let t0 = 0, cnt = null, need = 99;
@@ -723,6 +746,7 @@ function cleanStrip(st, sp0, top0 = null) {
       }
     }
   }
+  __TM.push(['staff', Math.round(performance.now() - T0)]);
   // the outline smoothed: about as wide as the scan's own dots, or a touch for a fine print (still sharp
   // at the size it is shown)
   // (the scan's own squares count only as far as the scan is made of squares: a soft photo's
@@ -750,6 +774,7 @@ function cleanStrip(st, sp0, top0 = null) {
       sm = out;
     }
   }
+  __TM.push(['along', Math.round(performance.now() - T0)]);
   // the thin strokes kept: a stem or a ledger line printed a hair wide (a pixel of a small scan) fades
   // to grey in the smoothing and would fall away with the paper. Where the ink as printed runs on in a
   // thin line for most of a space, that line is kept, as wide as printed.
@@ -788,6 +813,7 @@ function cleanStrip(st, sp0, top0 = null) {
       for (let x2 = 0; x2 < W; x2++) { const i = y * W + x2; if (thinH(i) && hrun[i] >= minRun * 0.8 && sm[i] < 0.6) sm[i] = Math.max(sm[i], 0.5 + 0.5 * Math.min(1, dk[i] / 0.6)); }
     }
   }
+  __TM.push(['thin', Math.round(performance.now() - T0)]);
   dk = sm;
   // the staff lines drawn again, straight and even, where the page has them (as thick as printed, but
   // never heavier than a fifth of a space)
@@ -802,6 +828,7 @@ function cleanStrip(st, sp0, top0 = null) {
       }
     }
   }
+  __TM.push(['redraw', Math.round(performance.now() - T0)]);
   // solid ink, white paper, a narrow smooth edge (about a pixel and a half of the line as drawn). A thin
   // stroke (a slur's end, a hairline of a digit or a letter) is fainter than a wide one once smoothed: it is
   // judged by its own darkness nearby, at half of it, so it keeps its printed width instead of breaking up.
@@ -813,6 +840,7 @@ function cleanStrip(st, sp0, top0 = null) {
     let a = (dk[i] - (mid - half)) / (2 * half); a = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
     A[i] = peak && peak[i] < 0.28 ? 0 : a;
   }
+  __TM.push(['peak', Math.round(performance.now() - T0)]);
   // checked against the page as printed: no ink lost, none made up. If the cleaning went wrong here
   // (an unusual page), the line is shown as printed, only made clean and sharp — never worse.
   let lost = 0, made = 0, inkN = 0;
@@ -846,7 +874,9 @@ function cleanStrip(st, sp0, top0 = null) {
       }
     }
   }
+  __TM.push(['check', Math.round(performance.now() - T0)]);
   for (let i = 0, j = 0; i < N; i++, j += 4) { const v = 255 - A[i] * (255 - 18); d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = 255; }
+  __TM.push(['out', Math.round(performance.now() - T0)]);
   g.putImageData(id, 0, 0);
   src.width = src.height = 0;
   st.canvas = c; st.k = k0 * f; st.grain = grain;
