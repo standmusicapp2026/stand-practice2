@@ -98,7 +98,7 @@ function layout(m) {
       return { ...p, s: one ? 4 : diat(p.L, p.o) - clef.bottom, show };
     });
     for (const p of ps) state.set(p.L + '/' + p.o, p.a);
-    ev.push({ kind: 'note', d, dot: n.dot, lab: n.lab, beam: n.b, stem: n.stem, heads });
+    ev.push({ kind: 'note', d, dot: n.dot, lab: n.lab, beam: n.b, stem: n.stem, heads, tu: n.tu, tie: n.tie });
   }
   // (the notes inside a beamed group, which get their stems from the beam)
   let inB = false;
@@ -294,9 +294,19 @@ function layout(m) {
           if (j > 0) i = j;
         }
         ext(by + 1, by - 1);
+        // a tuplet: its number over (or under) the middle of the beam
+        if (grp[0].tu) { const mx = (xa + xb) / 2, ty = up ? by + BEAM_T + 1.5 : by - 1.9; P({ k: 't', txt: String(grp[0].tu), x: mx, y: ty, s: 1.9, al: 'center', it: 1 }); ext(ty + 1.5, ty - 0.5); }
         grp = null;
       } else if (e.beam === ']') grp = null;
     }
+    // ties: a thin curve from a note to the next, on the side away from its stem
+    { const notes = ln.filter((e) => e.kind === 'note');
+      notes.forEach((e, i) => {
+        const nx = notes[i + 1]; if (!e.tie || !nx) return;
+        const h = e.hs[0], under = e.d === 'w' ? h.s >= 4 : e.up;
+        const y = h.s / 2 + (under ? -0.75 : 0.75), x1 = e.hx + e.headW + 0.15, x2 = nx.hx - 0.15;
+        P({ k: 'c', x1, x2, y, up: under ? 0 : 1 }); ext(y - 1, y + 1);
+      }); }
     // words under the notes, all on one line below the lowest thing
     const labs = sys.cols.filter((c) => c.lab);
     if (labs.length) {
@@ -315,6 +325,7 @@ function layout(m) {
     for (const o of sys.ops) {
       if (o.k === 'l') ops.push({ ...o, y1: base - o.y1, y2: base - o.y2 });
       else if (o.k === 'r') ops.push({ ...o, y: base - o.y });
+      else if (o.k === 'c') ops.push({ ...o, y: base - o.y });
       else ops.push({ ...o, y: base - o.y });
     }
     sys.base = base; sys.y0 = Y; Y = base - sys.bot + 0.6; sys.y1 = Y;
@@ -341,6 +352,11 @@ export function drawMusic(ctx, m, w, h, col) {
       else ctx.fillRect(o.x1 * k - t / 2, Math.min(o.y1, o.y2) * k, t, Math.abs(o.y2 - o.y1) * k);
     } else if (o.k === 'r') ctx.fillRect(o.x * k, o.y * k, o.w * k, o.h * k);
     else if (o.k === 'g') { ctx.font = font; ctx.textAlign = o.al || 'left'; ctx.fillText(o.c, o.x * k, o.y * k); }
+    else if (o.k === 'c') {
+      // (a tie: a crescent, thin at the ends, thicker in the middle)
+      const x1 = o.x1 * k, x2 = o.x2 * k, y = o.y * k, d = (o.up ? -1 : 1) * Math.min(1.6, 0.5 + (o.x2 - o.x1) * 0.12) * k, t = 0.22 * k;
+      ctx.beginPath(); ctx.moveTo(x1, y); ctx.quadraticCurveTo((x1 + x2) / 2, y + d * 1.6, x2, y); ctx.quadraticCurveTo((x1 + x2) / 2, y + d * 1.6 - (o.up ? -t : t), x1, y); ctx.fill();
+    }
     else if (o.k === 't') { ctx.font = `${o.it ? 'italic ' : ''}${o.s * k}px ${TEXT}`; ctx.textAlign = o.al || 'left'; ctx.fillText(o.txt, o.x * k, o.y * k); }
   }
   ctx.restore();
