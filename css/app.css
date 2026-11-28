@@ -1483,6 +1483,10 @@ body.lib-dragging .card:not(.folder) { opacity: .55; }
 .ap-papers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .ap-papers button { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 4px; border-radius: 10px; font: 600 11.5px var(--font); color: var(--muted); }
 .ap-papers canvas { width: 100%; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.ap-shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: end; }
+.ap-shapes button { display: flex; flex-direction: column; gap: 3px; align-items: center; padding: 6px 4px; border-radius: 10px; font: 600 11.5px var(--font); color: var(--text); text-align: center; }
+.ap-shapes small { font: 500 10px var(--font); color: var(--muted); }
+.ap-shapes .ap-shape { display: block; width: 44%; background: var(--surface, #fff); border-radius: 3px; box-shadow: 0 1px 4px rgba(0,0,0,.22); margin-bottom: 4px; }
 
 /* ---- writing bar 2.9: pen colour dot, three quick sizes, palette sets ---- */
 .pen-dot { position: absolute; right: 6px; bottom: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--c, #16181d); box-shadow: 0 0 0 1.5px var(--surface-solid); }
@@ -2314,6 +2318,9 @@ body.phone .stat b { font-size: 22px; }
 .lg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 22px 18px; align-items: start; }
 .lg-card { position: relative; display: flex; flex-direction: column; gap: 8px; cursor: pointer; background: none !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; min-width: 0; }
 .lg-card.land { grid-column: span 2; }
+.lg-fmt { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.lg-fmt button { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line, rgba(0,0,0,.12)); background: var(--surface-solid); font: 600 13px var(--font); color: var(--text); }
+.lg-fmt button.on { background: var(--accent); color: var(--accent-ink, #fff); border-color: var(--accent); }
 .lg-card canvas { width: 100%; aspect-ratio: 400 / 566; border-radius: 6px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 6px 18px rgba(0,0,0,.12); transition: transform .18s ease, box-shadow .18s ease; }
 .lg-card.land canvas { aspect-ratio: 566 / 400; }
 .lg-card:active canvas { transform: scale(.98); }

@@ -458,18 +458,19 @@ function lookCanvas(s, p) {
 // blur a canvas in place, by r (a part of its width): the browser's own blur where it has one, else made
 // small step by step and grown back (smooth, with no hard blocks); the edges stay filled
 function blurInto(c, bl) {
-  const W = c.width, H = c.height, r = Math.max(1, bl * W);
-  const t = document.createElement('canvas'); t.width = W; t.height = H;
-  const g = t.getContext('2d'); g.imageSmoothingQuality = 'high';
-  if (filterWorks()) { g.filter = `blur(${r.toFixed(1)}px)`; g.drawImage(c, -r * 2, -r * 2, W + r * 4, H + r * 4); g.filter = 'none'; }
-  else {
-    let src = c, w = W, h = H; const steps = [];
-    while (w / 2 >= Math.max(4, W / (r * 1.2))) { const n = document.createElement('canvas'); n.width = Math.max(2, Math.round(w / 2)); n.height = Math.max(2, Math.round(h / 2)); const ng = n.getContext('2d'); ng.imageSmoothingQuality = 'high'; ng.drawImage(src, 0, 0, n.width, n.height); steps.push(n); src = n; w = n.width; h = n.height; }
-    g.drawImage(src, 0, 0, W, H);
-    for (const n of steps) { n.width = n.height = 0; }
-  }
-  const cg = c.getContext('2d'); cg.clearRect(0, 0, W, H); cg.drawImage(t, 0, 0); t.width = t.height = 0;
+  // (made small step by step and grown back step by step: smooth, and the same in every browser —
+  // WebKit takes a canvas filter without drawing it, so the browser's own blur is not relied on)
+  const W = c.width, H = c.height, r = Math.max(1, bl * W), goal = Math.max(6, Math.round(W / (r * 1.8)));
+  const steps = []; let src = c, w = W, h = H;
+  while (w / 2 >= goal) { const n = document.createElement('canvas'); n.width = Math.max(2, Math.round(w / 2)); n.height = Math.max(2, Math.round(h / 2)); const ng = n.getContext('2d'); ng.imageSmoothingQuality = 'high'; ng.drawImage(src, 0, 0, n.width, n.height); steps.push(n); src = n; w = n.width; h = n.height; }
+  // (a last soft pass: the smallest picture spread a little over itself, so no blocks show)
+  if (steps.length) { const s = steps[steps.length - 1], g0 = s.getContext('2d'), k = document.createElement('canvas'); k.width = s.width; k.height = s.height; const kg = k.getContext('2d'); kg.drawImage(s, 0, 0); g0.globalAlpha = 0.5; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g0.drawImage(k, dx, dy); g0.globalAlpha = 1; k.width = k.height = 0; }
+  for (let i = steps.length - 2; i >= 0; i--) { const t = steps[i], tg = t.getContext('2d'); tg.imageSmoothingQuality = 'high'; tg.clearRect(0, 0, t.width, t.height); tg.drawImage(src, 0, 0, t.width, t.height); src = t; }
+  const cg = c.getContext('2d'); cg.imageSmoothingQuality = 'high'; cg.clearRect(0, 0, W, H); cg.drawImage(src, 0, 0, W, H);
+  for (const n of steps) { n.width = n.height = 0; }
 }
+// (tests: a picture known by an id without being stored, for drawing layouts with a photo in them)
+export function testPicture(id, img) { pics.set(id, { img, ready: true }); }
 export function picSize(id) { const p = pics.get(id); return p && p.ready ? [p.img.naturalWidth, p.img.naturalHeight] : null; }
 
 // An empty photo place (from a layout, waiting for its photo): a quiet, even tone, as a studio backdrop
@@ -489,7 +490,7 @@ function drawPhotoPlace(ctx, s, w, h, m) {
   if (s.pv || m < 44) return;
   // the sign, in a deeper (or, on a dark place, lighter) tone of the place itself (s.hy: where it sits
   // up or down, a part of the place's height, when words are set over the middle of a big photo)
-  if (s.hy != null) ctx.translate(0, (s.hy - 0.5) * h);
+  if (s.hy != null || s.hx != null) ctx.translate(((s.hx ?? 0.5) - 0.5) * w, ((s.hy ?? 0.5) - 0.5) * h);
   const col = dark ? lighten(base, 0.5) : darken(base, 0.42);
   const fs = Math.max(8, Math.min(15, m * 0.045)), word = (globalThis.__tr ? globalThis.__tr('Add photo') : 'Add photo').toUpperCase();
   const ic = Math.max(14, Math.min(34, m * 0.11));
