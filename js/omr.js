@@ -1579,9 +1579,11 @@ function readStaff(s, ctx, header) {
   // the curl of a flag read as a head: it sits on another note's stem, between that head and the
   if (TR && typeof heads !== 'undefined') trk(683, heads);
   // stem's end, with its 'stem' the other way (two voices cross the other way round)
+  // (how far an upright stroke runs on from a place, one way: a chord's stem, past its heads)
+  const stemOn = (x, y, dir) => { const xi = Math.round(x); let n = 0, gap = 0; for (let yy = Math.round(y); yy >= 0 && yy < h && gap <= 2; yy += dir) { if (C[yy * w + xi] || C[yy * w + xi - 1] || C[yy * w + xi + 1]) { n += 1 + gap; gap = 0; } else gap++; } return n; };
   heads = heads.filter((hd) => !heads.some((q) => {
     // a hollow 'head' in the curl of a flag: at the end of another note's stem, to its right
-    if (q !== hd && q.stem && hd.hollow && !((globalThis.__curlHalf ?? 1) && q.hollow && !q.beams) && hd.cx > q.stem.x - sp * 0.2 && hd.cx < q.stem.x + sp * 1.4 && Math.abs(hd.cy - q.stem.end) < sp * 2.8 && Math.abs(hd.cy - q.cy) > sp * 1.5 && (!hd.stem || Math.abs(hd.stem.x - q.stem.x) < sp * 0.3)) return true;
+    if (q !== hd && q.stem && hd.hollow && !((globalThis.__curlHalf ?? 1) && q.hollow && !q.beams) && !((globalThis.__curlChord ?? 1) && q.hollow && stemOn(q.stem.x, hd.cy, q.cy < hd.cy ? 1 : -1) >= sp * 1.5) && hd.cx > q.stem.x - sp * 0.2 && hd.cx < q.stem.x + sp * 1.4 && Math.abs(hd.cy - q.stem.end) < sp * 2.8 && Math.abs(hd.cy - q.cy) > sp * 1.5 && (!hd.stem || Math.abs(hd.stem.x - q.stem.x) < sp * 0.3)) return true;
     if (q === hd || !q.stem || hd.hollow || Math.abs(hd.cx - q.cx) > sp * 0.75) return false;
     const between = q.stem.up ? hd.cy < q.cy - sp * 0.6 && hd.cy > q.stem.end - sp * 0.3 : hd.cy > q.cy + sp * 0.6 && hd.cy < q.stem.end + sp * 0.3;
     if (!between) return false;
@@ -1772,7 +1774,7 @@ function readStaff(s, ctx, header) {
     for (const hd of heads) {
       if (globalThis.__accWin && Math.abs(hd.cx - globalThis.__accWin[0]) < sp * 3 && Math.abs(hd.cy - globalThis.__accWin[1]) < sp * (globalThis.__accWinY ?? 3)) globalThis.__accWin.push(['HEAD', Math.round(hd.cx), Math.round(hd.cy), Math.round(hd.left), hd.acc, hd.stem ? [Math.round(hd.stem.x), Math.round(hd.stem.top), Math.round(hd.stem.bot), hd.stem.up] : null, Math.round(hd.right ?? -1)]);
       if (hd.acc !== undefined || hd.left < startX) continue;
-      let bestK = null;
+      let bestK = null, anySharp = null;
       // (a chord whose other note already has its sign: this note's may stand a column further left)
       const reach = (globalThis.__chordCol ?? 1) && heads.some((q) => q !== hd && q.acc != null && Math.abs(q.cx - hd.cx) < sp * 1.0 && Math.abs(q.cy - hd.cy) > sp * 1.2 && Math.abs(q.cy - hd.cy) < sp * 4) ? 1.2 : 0;
       for (const [cls, W, up, dn] of [['sharp', 1.05, 1.6, 1.6], ...(globalThis.__wideSharp ?? 1 ? [['sharp', 1.25, 1.9, 1.9]] : []), ['natural', 0.8, 1.6, 1.6], ['natural', 0.8, 2.0, 2.0], ['flat', 1.0, 2.15, 0.8], ...(globalThis.__tallFlat ?? 1 ? [['flat', 1.0, 2.7, 0.8]] : [])]) {
@@ -1814,6 +1816,7 @@ function readStaff(s, ctx, header) {
           // (a beamed note has no flag: there, only a box reaching up or down to its beam)
           if (cls === 'flat' && heads.some((q) => { if (q === hd || !q.stem || !q.beams || q.cx >= hd.cx || x0 < q.stem.x - 2 || x0 - q.stem.x >= sp * 1.2) return false; const r = q.bg != null && (globalThis.__bgFlag ?? 1) ? (globalThis.__bgR ?? 0.6) : 2.5; return q.stem.up ? y0 < q.stem.top + sp * r : y1 > q.stem.bot - sp * r; })) continue;
           let k = classify(ids ? shapeOf(C, w, x0, y0, x1, y1, sp, labC, ids) : shapeOf(C, w, x0, y0, x1, y1, sp), ['sharp', 'natural', 'flat', 'r4', 'r8', 'r16', 'd4', 'd1']);
+          if (!loose && !cutK && k.cls === 'sharp' && (!anySharp || k.d < anySharp.d)) anySharp = { cls: 'sharp', d: k.d, x0, x1, y0, y1 };
           if (globalThis.__accWin && Math.abs(hd.cx - globalThis.__accWin[0]) < sp && Math.abs(hd.cy - globalThis.__accWin[1]) < sp * 2) globalThis.__accWin.push([cls, x, k.cls, +k.d.toFixed(3), +((y1 - y0) / sp).toFixed(2), x0, x1, y0, y1]);
           // (a slur crossing the top of a flat's stem, or the top of a sharp — its box then cut at the
           // window's top: the sign is the box without the slur's band on top)
@@ -1856,6 +1859,10 @@ function readStaff(s, ctx, header) {
         }
       }
       if (globalThis.__accWin && Math.abs(hd.cx - globalThis.__accWin[0]) < sp && Math.abs(hd.cy - globalThis.__accWin[1]) < sp * 2) globalThis.__accWin.push(['BEST', bestK && bestK.cls, bestK && bestK.d]);
+      // (a sharp squeezed between the note before and this one: a window a natural's width takes its
+      // left half, which looks like a natural; the sharp's own box, as read from another window, is
+      // the better likeness)
+      if ((globalThis.__natVsSharp ?? 1) && bestK && bestK.cls === 'natural' && anySharp && anySharp.d < bestK.d - 0.02 && Math.min(anySharp.x1, bestK.x1) - Math.max(anySharp.x0, bestK.x0) >= (bestK.x1 - bestK.x0) * 0.6 && Math.abs((anySharp.y0 + anySharp.y1) - (bestK.y0 + bestK.y1)) < sp * 0.5) bestK = anySharp;
       if (!bestK) continue;
       // centred on this note (a flat's bowl on it)
       const want = bestK.cls === 'flat' ? bestK.y1 - sp * 0.55 : (bestK.y0 + bestK.y1) / 2;
@@ -3232,6 +3239,16 @@ function readHeader(s, comps, ctx, prev, heads) {
         if (globalThis.__keyLog) globalThis.__keyLog.push({ y: Math.round(s.top), a, p, cur: Math.round(cur), firstNote: Math.round(firstNote), k: k && { d: +k.d.toFixed(3), x0: k.x0, x1: k.x1, m: +(k.margin || 0).toFixed(2), loose: !!k.loose } });
         if (k && k.x1 > repX) break;
         if (!k || !(k.d <= 0.38 || (k.d <= 0.48 && k.margin >= 0.1 && (!cnt || k.d <= firstD + 0.06)))) break;
+        // (in a clear print, a sign of the key stands before the line's first note, never over it — unless
+        // clearly the sign: a sign of the key itself may have been taken for the first note)
+        if ((globalThis.__keyBeforeNote ?? 1) && !(ctx.soft > 1.7) && k.d > 0.25 && k.x0 > firstNote - sp * 0.3) break;
+        // (in a clear print, only loosely the key's sign and more like another sign: the accidental of the
+        // first note. A photo's key signs are often only loosely like themselves)
+        if ((globalThis.__keyOther ?? 1) && !(ctx.soft > 1.7) && k.d > 0.38 && k.x1 > k.x0) {
+          const yA = Math.round(s.top - sp * 2), yB = Math.round(s.bottom + sp * 2);
+          let y0b = Infinity, y1b = -1; for (let y = Math.max(0, yA); y <= Math.min(ctx.h - 1, yB); y++) for (let x = Math.round(k.x0); x <= Math.round(k.x1); x++) if (C[y * w + x]) { if (y < y0b) y0b = y; if (y > y1b) y1b = y; break; }
+          if (y1b > y0b) { const ko = classify(shapeOf(C, w, k.x0, y0b, k.x1, y1b, sp), ['sharp', 'flat', 'natural']); if (ko.cls !== (a > 0 ? 'sharp' : 'flat')) break; }
+        }
         // (one beside the other, not on top of each other)
         if (cnt >= 1 && k.x0 - prevX < sp * 0.6) break;
         // (nor far after the one before: the signs of a key stand close, a space or so apart — what
