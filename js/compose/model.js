@@ -448,6 +448,8 @@ export function addBars(score, n, at = score.measures.length) {
   }
   // clef changes stay on their bars
   for (const st of allStaves(score)) if (st.clefs) { const c = {}; for (const [k, v] of Object.entries(st.clefs)) c[+k >= at && +k > 0 ? +k + n : +k] = v; st.clefs = c; }
+  // (a part's own line and page breaks too)
+  for (const p of score.parts) if (p.layout && p.layout.brk) { const c = {}; for (const [k, v] of Object.entries(p.layout.brk)) c[+k >= at ? +k + n : +k] = v; p.layout.brk = c; }
   // lines (slurs, hairpins, endings, 8va…) stay on their notes
   for (const sp of score.spans || []) { if (sp.a.m >= at) sp.a = { ...sp.a, m: sp.a.m + n }; if (sp.b.m >= at) sp.b = { ...sp.b, m: sp.b.m + n }; }
   // the final barline moves to the new end
@@ -471,6 +473,7 @@ export function deleteBars(score, from, n) {
   const keepTime = timeAt(score, to).slice(), keepKey = keyAt(score, to), keepTempo = tempoAt(score, to);
   const keepClef = new Map(allStaves(score).map((st) => [st, clefAt(st, to)]));
   score.measures.splice(from, n);
+  for (const p of score.parts) if (p.layout && p.layout.brk) { const c = {}; for (const [k, v] of Object.entries(p.layout.brk)) { const b = +k; if (b < from) c[b] = v; else if (b > to) c[b - n] = v; } p.layout.brk = c; }
   for (const st of allStaves(score)) {
     st.bars.splice(from, n); for (const v of VOICES) if (st[voiceKey(v)]) st[voiceKey(v)].splice(from, n);
     if (st.clefs) {
