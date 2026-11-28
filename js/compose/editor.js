@@ -189,9 +189,8 @@ function pruneSel() { for (const id of [...C.sel]) if (!M.findEvent(C.score, id)
 // =====================================================================
 function pxPerSp() {
   const cw = $('#cpScroll').clientWidth;
-  // the page sits beside the open palette whenever that leaves it a readable width (an iPad in
-  // portrait too), so the palette never covers the start of the lines; folded, the page is full width
-  const wide = (cw >= 1050 || cw - 380 >= 600) && !$('#cpPal').classList.contains('folded');
+  // on a wide screen the page sits beside the palette
+  const wide = cw >= 1050 && !$('#cpPal').classList.contains('folded');
   $('#compose').classList.toggle('cp-wide', wide);
   $('#compose').classList.toggle('pal-right', !!(C.palAnchor && C.palAnchor.side === 'right'));
   const avail = wide ? Math.min(cw - 380, 1000) : Math.min(cw - 48, 1100);
