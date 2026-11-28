@@ -144,7 +144,8 @@ html:not([lang="en"]) .btn svg { flex: none; }
 }
 .tile svg { width: 26px; height: 26px; color: var(--accent-text); }
 .tile { min-width: 0; }
-.tile > span { max-width: 100%; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
+.tile > span { max-width: 100%; overflow-wrap: normal; word-break: keep-all; hyphens: manual; -webkit-hyphens: manual; }
+/* (a narrow iPad: the words a little smaller, never cut in the middle — "Metrono-me") */
 .tile.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .tile .rec-dot { width: 22px; height: 22px; border-radius: 50%; background: var(--rec); margin: 2px; box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 3.5px var(--rec); }   /* (the ring, as on the score's Record) */
 .tile .rec-dot { flex: none; }
@@ -2847,3 +2848,7 @@ body.phone .rec-pill { max-width: calc(100vw - 16px - env(safe-area-inset-left, 
 body.phone .rec-pill canvas { flex: 1 1 120px; width: auto; min-width: 24px; }
 body.phone .rec-pill > :not(canvas) { flex-shrink: 0; }
 @media (max-width: 400px) { body.phone .rec-pill .rm-unit { display: none; } body.phone .rec-pill { gap: 8px; } }
+/* (a narrow iPad: the home screen's tool names a little smaller, never cut in the middle — "Metrono-me") */
+@media (max-width: 820px) { body:not(.phone) .tile { font-size: 11px; letter-spacing: -0.015em; padding-left: 3px; padding-right: 3px; } }
+@media (max-width: 760px) { body:not(.phone) .tile { font-size: 10.5px; letter-spacing: -0.02em; } }
+@media (max-width: 820px) { body:not(.phone) .tile > span { overflow: hidden; } }
