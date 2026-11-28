@@ -11318,6 +11318,24 @@ async function recPreview(on = true) {
     if (v.srcObject !== host.stream) { v.srcObject = host.stream; v.play().catch(() => {}); }
     return;
   }
+  // the iPad app: the picture is the iPad's own camera, the one that records — turned the right way
+  // whichever way the iPad is held (the web camera's picture came sideways on some iPads)
+  if (canNativeVideo() && !PHONE) {
+    const wantN = on && openPanel === 'record' && S.cam !== 'iphone' && !recState;
+    box.hidden = !wantN;
+    if (!wantN) { if (NV.preview) { NV.preview = false; NATIVE.standVideo.postMessage({ cmd: 'unpreview' }); } return; }
+    v.srcObject = null; v.classList.add('native');
+    $$('#vidShape button').forEach((x) => x.classList.toggle('on', x.dataset.s === vidShape()));
+    box.classList.toggle('wide', vidShape() === 'landscape');
+    const place = () => {
+      if (openPanel !== 'record' || box.hidden || recState) return;
+      const r = v.getBoundingClientRect(); if (r.width < 10) return;
+      NV.preview = true;
+      NATIVE.standVideo.postMessage({ cmd: 'preview', front: S.cam === 'user', rect: [r.left, r.top, r.width, r.height] });
+    };
+    place(); clearTimeout(recPreview.pt); recPreview.pt = setTimeout(place, 380);
+    return;
+  }
   const want = on && openPanel === 'record' && S.cam !== 'iphone' && !recState && !!(navigator.mediaDevices && window.MediaRecorder);
   box.hidden = !want;
   const err = $('#recCamErr'); if (err) err.hidden = true;
@@ -11337,6 +11355,9 @@ async function recPreview(on = true) {
     try { NATIVE && NATIVE.standDiag && NATIVE.standDiag.postMessage({ op: 'log', text: 'record preview: ' + ((e && (e.name + ' ' + e.message)) || e) }); } catch {}
   }
 }
+// (the iPad's own camera picture sits over the panel: it follows the panel when the iPad turns or the panel scrolls)
+window.addEventListener('resize', () => { if (openPanel === 'record' && NV.preview) { clearTimeout(recPreview.rt); recPreview.rt = setTimeout(() => recPreview(), 250); } });
+$('#panel-record .panel-body')?.addEventListener('scroll', () => { if (openPanel === 'record' && NV.preview) recPreview(); }, { passive: true });
 $$('#vidShape button').forEach((b) => b.addEventListener('click', () => {
   if (S.cam === 'iphone') { S.iphShape = b.dataset.s; saveSettings(); host.set({ shape: b.dataset.s }); recPreview(); return; }
   S.vidShape = b.dataset.s; saveSettings(); recPreview();
@@ -11561,7 +11582,7 @@ async function saveOrphanVideo(ev) {
 }
 async function startNativeVideo() {
   const ready = nvWait(['ready', 'error'], 10000);
-  NATIVE.standVideo.postMessage({ cmd: 'open', front: S.cam === 'user' });
+  NATIVE.standVideo.postMessage({ cmd: 'open', front: S.cam === 'user', shape: S.vidShape && S.vidShape !== devShape() ? S.vidShape : null });
   const ev = await ready;
   if (ev.type !== 'ready') {
     NATIVE.standVideo.postMessage({ cmd: 'close' });
@@ -11641,7 +11662,7 @@ async function startRecording(kind) {
   S.lastRecKind = kind; saveSettings();
   if (kind === 'video' && S.cam === 'iphone' && !PHONE) return startIphoneVideo();
   const landscape = devShape() === 'landscape', otherShape = !!S.vidShape && S.vidShape !== devShape() && !!window.MediaRecorder;
-  if (kind === 'video' && canNativeVideo() && !PHONE && !otherShape && !(landscape && window.MediaRecorder && navigator.mediaDevices)) { if (vrec.stream && !vrec.recording) vrec.close(); recState = { kind: 'video', native: true, opening: true }; sendFace(); recState = null; return startNativeVideo(); }
+  if (kind === 'video' && canNativeVideo() && !PHONE) { if (vrec.stream && !vrec.recording) vrec.close(); recState = { kind: 'video', native: true, opening: true }; sendFace(); recState = null; return startNativeVideo(); }
   if (kind === 'video') { recState = { kind: 'video', opening: true }; sendFace(); recState = null; }
   const ctx = getCtx();
   let meterSrc = null;
@@ -11995,9 +12016,9 @@ async function selectTake(id) {
       if (!tried) { tried = true; if (videoURL) URL.revokeObjectURL(videoURL); videoURL = URL.createObjectURL(vf.data); video.src = videoURL; video.load(); return; }
       toast('This video could not be played on this iPad. Try Share to open it in Photos.', 4500);
     };
-    // (played back as the camera saw it, never as a mirror: a video turned the wrong way round looked odd —
-    // the mirror is only for the live picture while recording)
-    $('#videoWrap').hidden = false; $('#videoWrap').classList.toggle('mirror', !!t.mirror && (globalThis.__playMirror ?? false));
+    // (a video from the front camera is played back as it was seen while recording — as in a mirror,
+    // as the iPhone's camera does — never turned the other way round once it stops)
+    $('#videoWrap').hidden = false; $('#videoWrap').classList.toggle('mirror', !!t.mirror && (globalThis.__playMirror ?? true));
     if (!t.pcm) nativeVideo = true;
   } else $('#videoWrap').hidden = true;
   if (!nativeVideo) {
@@ -12078,9 +12099,9 @@ async function cutTake(mode) {
       let blob = null, keptMirror = false;
       try {
         const vf = await db.get('files', 'video:' + t.id);
-        if (vf && vf.data) { setPct(0.3); blob = await cutVideoNative(vf.data, segs, t.mime); keptMirror = !!blob && !!t.mirror && (globalThis.__playMirror ?? false); }
+        if (vf && vf.data) { setPct(0.3); blob = await cutVideoNative(vf.data, segs, t.mime); keptMirror = !!blob && !!t.mirror && (globalThis.__playMirror ?? true); }
       } catch (e) { nlog('cut (iOS): ' + (e && e.message)); blob = null; }
-      if (!blob) blob = await renderVideoCut({ url: videoURL, mirror: !!t.mirror && (globalThis.__playMirror ?? false), segs, pcm, sr: t.sr, onProgress: setPct });
+      if (!blob) blob = await renderVideoCut({ url: videoURL, mirror: !!t.mirror && (globalThis.__playMirror ?? true), segs, pcm, sr: t.sr, onProgress: setPct });
       setPct(1);
       take = { ...take, mime: blob.type, mirror: keptMirror, pcm: true, thumb: await videoThumb(blob) };
       await db.put('files', { id: 'video:' + id, data: blob });
