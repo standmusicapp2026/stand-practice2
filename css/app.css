@@ -45,6 +45,18 @@
 }
 
 @font-face { font-family: "Bravura"; src: url("../vendor/fonts/bravura.woff2") format("woff2"); font-display: block; }
+/* Editorial typefaces for the layouts (SIL Open Font License, see vendor/fonts/OFL): the same on the
+   iPad and everywhere else, latin letters only (others fall back to the iPad's own fonts) */
+@font-face { font-family: "Anton"; src: url("../vendor/fonts/anton-400.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Playfair Display"; src: url("../vendor/fonts/playfair-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Playfair Display"; src: url("../vendor/fonts/playfair-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Playfair Display"; src: url("../vendor/fonts/playfair-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Playfair Display"; src: url("../vendor/fonts/playfair-700-italic.woff2") format("woff2"); font-weight: 700; font-style: italic; font-display: swap; }
+@font-face { font-family: "Cormorant Garamond"; src: url("../vendor/fonts/cormorant-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Cormorant Garamond"; src: url("../vendor/fonts/cormorant-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Cormorant Garamond"; src: url("../vendor/fonts/cormorant-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("../vendor/fonts/inter-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("../vendor/fonts/inter-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 /* Black accent (light / dark), chosen in Settings */
 :root[data-accent="black"] { --accent: #17181C; --accent-ink: #FFFFFF; --accent-text: #17181C; --accent-soft: rgba(23, 24, 28, 0.08); }
 @media (prefers-color-scheme: dark) {
