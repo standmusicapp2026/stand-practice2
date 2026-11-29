@@ -2764,8 +2764,22 @@ function wirePanels() {
   $('#capLib').addEventListener('click', () => startCapture('library'));
   $('#capPhoto').addEventListener('click', () => $('#capFile').click());
   $('#capFile').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) startCapture('file', f); });
-  $('#capPaste').addEventListener('click', () => {
-    if (!C.capture) return; const clip = captureClip(); C.clip = clip;
+  $('#capPaste').addEventListener('click', async () => {
+    if (!C.capture) return;
+    if ($('#capInto').value === NEW_SCORE) {
+      // a score of its own: the instrument the music is for, its time, its key, named after the piece
+      // it was read from; the music pasted from bar 1 with its own clef, key and time
+      const cap = C.capture, canvas = C.captureCanvas, src = C.captureSource || {};
+      D.hidePanel();
+      const inst = captureInst(cap);
+      const n = captureBars();
+      await createComposition({ insts: [inst], time: cap.time || [4, 4], bars: Math.max(4, n), key: capOutKey(), title: src.title || (src.file ? String(src.file).replace(/\.[a-z0-9]+$/i, '') : 'Untitled') });
+      C.capture = cap; C.captureCanvas = canvas;
+      pasteCapture(M.allStaves(C.score)[0], 0);
+      relayout();
+      return;
+    }
+    const clip = captureClip(); C.clip = clip;
     const st = M.allStaves(C.score).find((x) => x.id === $('#capInto').value) || C.score.parts[0].staves[0];
     const m = clamp((+$('#capBar').value || 1) - 1, 0, C.score.measures.length);
     D.hidePanel();
@@ -2779,7 +2793,7 @@ function wirePanels() {
     C.sel.clear(); C.selBars = { st, stId: st.id, from: m, to: Math.min(C.score.measures.length - 1, m + Math.max(0, captureBars() - 1)), staffK: 0 };
     relayout(); syncSelBar();
   });
-  $('#capInto').addEventListener('change', () => { $('#capBar').value = nextFreeBar($('#capInto').value) + 1; });
+  $('#capInto').addEventListener('change', () => syncCapBar());
   $('#capStaff').addEventListener('change', async () => {
     if (!C.captureCanvas) return;
     $('#capInfo').textContent = 'Reading…';
@@ -3228,6 +3242,7 @@ function placeCaptureTexts(res, answers) {
 async function startCapture(src, file) {
   D.hidePanel();
   const region = await D.pickRegion(src, file, { title: 'Choose the lines to write out' });
+  C.captureSource = region && region.source ? region.source : null;
   if (!region) return;
   D.showPanel('cpcapture');
   $('#capResult').hidden = false; $('#capInfo').textContent = 'Reading…';
@@ -3399,8 +3414,9 @@ function pasteCapture(st, m) {
       st.bars[mm] = M.restBar(tm);
       if (evs.length === 1 && evs[0].full) return;
       const sum = evs.reduce((a, e) => a + M.evTicks(e), 0);
-      // a short first bar is an upbeat: it ends with the bar
-      let pos = i === 0 && sum < total ? total - sum : 0;
+      // a short first bar is an upbeat: it ends with the bar (and so does a short bar just after a
+      // double barline or a repeat: a variation's upbeat)
+      let pos = (i === 0 || (cap.partial && cap.partial[i] === 'start')) && sum < total ? total - sum : 0;
       for (const ev of evs) {
         if (ev.full) continue;
         const len = M.evTicks(ev);
@@ -3482,14 +3498,34 @@ function nextFreeBar(stId) {
   return m + 1;
 }
 function captureBars() { let n = C.capture.bars.length; while (n > 1 && C.capture.bars[n - 1].every((x) => x.rest)) n--; return n; }
+// The instrument the captured music is most likely for, by the clef it begins in
+function captureInst(cap) {
+  const c = (cap && (cap.clef0 || cap.clef)) || 'treble';
+  return c === 'bass' || c === 'tenor' ? 'cello' : c === 'alto' ? 'viola' : c === 'treble8' ? 'guitar' : 'violin';
+}
 function fillCaptureTargets() {
   const sel = $('#capInto'); sel.textContent = '';
+  // (a new score of its own, first: the music captured from another piece goes into the score open in
+  // Compose only when asked — a cello part read from a sonata went into the flute of the score that
+  // happened to be open, after its own bars, in its key and time)
+  const nw = el('option', '', tr('New score')); nw.value = NEW_SCORE; sel.append(nw);
   for (const p of C.score.parts) p.staves.forEach((st, i) => { const o = el('option', '', p.staves.length > 1 ? `${p.name} (${i === 0 ? 'upper' : 'lower'})` : p.name); o.value = st.id; sel.append(o); });
   const f = selEvents()[0];
-  const st = C.selBars ? C.selBars.st : f ? f.st : C.score.parts[0].staves[0];
-  sel.value = st.id;
+  const hasMusic = M.allStaves(C.score).some((x) => x.bars.some((b) => b.some((e) => !e.rest)));
+  let st = C.selBars ? C.selBars.st : f ? f.st : null;
+  // (an empty score: the staff of the instrument the music is for, when the score has one)
+  if (!st && !hasMusic) { const want = captureInst(C.capture); const p = C.score.parts.find((q) => q.inst === want); st = p ? p.staves[0] : C.score.parts[0].staves[0]; }
+  sel.value = st ? st.id : NEW_SCORE;
+  syncCapBar();
+}
+const NEW_SCORE = '__new';
+function syncCapBar() {
+  const v = $('#capInto').value, f = selEvents()[0];
+  $('#capBar').disabled = v === NEW_SCORE;
   $('#capBar').max = C.score.measures.length + 1;
-  $('#capBar').value = (C.selBars ? C.selBars.from : f ? f.m : nextFreeBar(st.id)) + 1;
+  if (v === NEW_SCORE) { $('#capBar').value = 1; return; }
+  const st = M.allStaves(C.score).find((x) => x.id === v);
+  $('#capBar').value = (C.selBars && C.selBars.st === st ? C.selBars.from : f && f.st === st ? f.m : nextFreeBar(v)) + 1;
 }
 function captureClip() {
   // the notes from the picture as one run of events (for Copy, or pasting into the score's own bars)
