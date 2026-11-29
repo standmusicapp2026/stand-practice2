@@ -2336,6 +2336,12 @@ body.phone .stat b { font-size: 22px; }
 #lgPrevC.land { height: auto; width: min(56vw, 760px); aspect-ratio: 1414 / 1000; }
 .lg-prev-side { width: 240px; display: flex; flex-direction: column; gap: 12px; }
 .lg-prev-side b { font: 700 22px var(--font); }
+.lg-prev-pages { display: flex; flex-wrap: wrap; gap: 8px; }
+.lg-prev-pages canvas { width: 52px; height: auto; border-radius: 3px; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.18); outline: 2px solid transparent; outline-offset: 2px; }
+.lg-prev-pages canvas.on { outline-color: var(--accent); }
+/* a set of pages: a small stack behind the first, and how many */
+.lg-pages { position: absolute; top: 8px; left: 8px; min-width: 26px; height: 22px; padding: 0 7px; border-radius: 11px; display: flex; align-items: center; justify-content: center; gap: 3px; font: 700 12px var(--font); color: #fff; background: rgba(20,22,28,.72); pointer-events: none; }
+.lg-pages::before { content: ''; width: 9px; height: 11px; border: 1.5px solid currentColor; border-radius: 2px; box-shadow: 2px -2px 0 -0.5px rgba(20,22,28,.72), 2px -2px 0 1px currentColor; }
 body.phone .lg-head { padding: 8px 14px 8px 8px; flex-wrap: wrap; }
 body.phone #lgSearch { width: 100%; max-width: none; order: 3; }
 body.phone .lg-ht small { display: none; }
@@ -2348,6 +2354,9 @@ body.phone .lg-theme { margin: -12px -14px 14px; padding: 10px 14px; }
 body.phone .lg-lab { width: 52px; }
 body.phone .lg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
 body.phone .lg-prev-card { flex-direction: column; padding: 14px; gap: 14px; }
+body.phone #lgPrevC { height: min(46vh, 520px); width: auto; max-width: 100%; }
+body.phone #lgPrevC.land { height: auto; width: 100%; }
+body.phone .lg-prev-pages canvas { width: 40px; }
 body.phone #lgPrevC { height: min(58vh, 560px); }
 body.phone #lgPrevC.land { width: 86vw; }
 body.phone .lg-prev-side { width: 100%; }

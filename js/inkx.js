@@ -677,7 +677,9 @@ function wordCanvas(s, p, w, h, k) {
   const fitWord = (bandH, top) => {
     let px = bandH; g.font = `${bold} ${px}px ${css}`;
     let m = g.measureText(word); px *= Math.min(6, (Wc * 0.96) / Math.max(1, m.width)); g.font = `${bold} ${px}px ${css}`; m = g.measureText(word);
-    const asc = m.actualBoundingBoxAscent || px * 0.72, desc = m.actualBoundingBoxDescent || 0, th = Math.max(1, asc + desc);
+    let asc = m.actualBoundingBoxAscent || px * 0.72, desc = m.actualBoundingBoxDescent || 0, th = Math.max(1, asc + desc);
+    // (a narrow word, one tall letter: as big as the height allows, never cut off at the top or bottom)
+    if (bandH / th < 0.9) { px *= bandH / th / 0.9; g.font = `${bold} ${px}px ${css}`; m = g.measureText(word); asc = m.actualBoundingBoxAscent || px * 0.72; desc = m.actualBoundingBoxDescent || 0; th = Math.max(1, asc + desc); }
     const sy = Math.max(0.6, Math.min(2.2, bandH / th)), hh = th * sy;
     g.save(); g.translate(Wc / 2, top + (bandH - hh) / 2); g.scale(1, sy); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(word, 0, asc); g.restore();
   };
@@ -1219,7 +1221,16 @@ export const BACKGROUNDS = [
   ['#ffffff', ''], ['#fbf6ea', ''], ['#fdeef0', ''], ['#eaf4ec', ''], ['#e9f0fb', ''], ['#f1ecfa', ''], ['#fff6d6', ''], ['#1d2233', ''],
   ['#fde2e4', '#e2ece9'], ['#fff1c1', '#ffd6e0'], ['#d6e8ff', '#e9ddff'], ['#e3f2e1', '#fdf6e3'], ['#0f2027', '#2c5364'], ['#ffecd2', '#fcb69f'],
 ];
-export const BG_PATTERNS = [['', 'Plain'], ['dots', 'Dots'], ['grid', 'Grid'], ['lines', 'Lines'], ['stripes', 'Stripes'], ['staves', 'Staves']];
+export const BG_PATTERNS = [['', 'Plain'], ['dots', 'Dots'], ['grid', 'Grid'], ['lines', 'Lines'], ['stripes', 'Stripes'], ['staves', 'Staves'], ['grain', 'Paper grain']];
+// a fine grain, as on printed paper (the same every time; one small tile, repeated)
+const grainTiles = {};
+function grainTile(dark) {
+  if (grainTiles[dark]) return grainTiles[dark];
+  const c = document.createElement('canvas'); c.width = c.height = 160; const g = c.getContext('2d'), d = g.createImageData(160, 160), a = d.data;
+  let sd = 11; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < a.length; i += 4) { const v = r(), lt = dark ? v > 0.5 : v > 0.62; a[i] = a[i + 1] = a[i + 2] = lt ? 255 : 0; a[i + 3] = Math.round((dark ? 6 : 5) + r() * (dark ? 12 : 11)); }
+  g.putImageData(d, 0, 0); grainTiles[dark] = c; return c;
+}
 export function drawBackground(ctx, s, W, H) {
   if (s.c2) { const g = ctx.createLinearGradient(0, 0, W * 0.4, H); g.addColorStop(0, s.c); g.addColorStop(1, s.c2); ctx.fillStyle = g; } else ctx.fillStyle = s.c;
   ctx.globalAlpha = s.a ?? 1; ctx.fillRect(0, 0, W, H);
@@ -1230,6 +1241,7 @@ export function drawBackground(ctx, s, W, H) {
   else if (s.pat === 'grid') { ctx.lineWidth = Math.max(1, W / 1400); for (let x = step; x < W; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); } for (let y = step; y < H; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); } }
   else if (s.pat === 'lines') { ctx.lineWidth = Math.max(1, W / 1200); for (let y = step * 3; y < H - step; y += step * 1.2) { ctx.beginPath(); ctx.moveTo(W * 0.06, y); ctx.lineTo(W * 0.94, y); ctx.stroke(); } }
   else if (s.pat === 'stripes') { ctx.lineWidth = step * 0.5; for (let x = -H; x < W; x += step * 1.6) { ctx.beginPath(); ctx.moveTo(x, H); ctx.lineTo(x + H, 0); ctx.stroke(); } }
+  else if (s.pat === 'grain') { const P = ctx.createPattern(grainTile(dark ? 1 : 0), 'repeat'); if (P) { ctx.save(); ctx.fillStyle = P; ctx.fillRect(0, 0, W, H); ctx.restore(); } }
   else if (s.pat === 'staves') { ctx.lineWidth = Math.max(1, W / 1100); const sp = W / 110; for (let y = H * 0.1; y < H * 0.92; y += sp * 11) for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.moveTo(W * 0.07, y + k * sp); ctx.lineTo(W * 0.93, y + k * sp); ctx.stroke(); } }
 }
 

@@ -20,6 +20,7 @@ import { ELEMENTS, ELEMENT_CATS, elementAspect } from './elements.js';
 import { snapMove, guidesFor, distribute } from './guides.js';
 import { engrave } from './engrave.js';
 import { editorialLayouts, rhythmLayouts, socialLayouts, editorialMore, wash, WASH_KEYS } from './edlayouts.js';
+import { editorialPlus } from './edlayouts2.js';
 import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
 import { PracticeHost, fetchPractice, hasKnownIpad, askIpad } from './sync.js';
 import { initPhoneScores } from './phonescores.js';
@@ -6633,16 +6634,23 @@ LAYOUTS.unshift(...socialLayouts({ tbD, box, rule }), ...editorialLayouts({ tbP,
 { const more = editorialMore({ tbP, box, rule, vrule }), keys = new Set(more.map((L) => L.k));
   for (let i = LAYOUTS.length - 1; i >= 0; i--) if (keys.has(LAYOUTS[i].k)) LAYOUTS.splice(i, 1);
   const at = LAYOUTS.findIndex((L) => !L.shape && !/^ed-/.test(L.k)); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...more); }
+// (the newest editorial pages and sets of pages first in each section)
+LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
 // (the older practice and teaching sheets in the editorial look)
 for (const L of LAYOUTS) if (WASH_KEYS.includes(L.k)) { const make0 = L.make; L.make = () => wash(make0(), (o) => (L.land ? measureTextBox(o, 1414, 1000) : measureTextBox(o))); }
 { const at = LAYOUTS.findIndex((L) => L.k === 'g-rhythm'); LAYOUTS.splice(at + 1, 0, ...rhythmLayouts({ tbP, box, rule, musAt })); }
 function tb(style, x, y, txt, extra = {}) { return measureTextBox({ ...tbFromStyle(style, x, y, txt), ...extra, x, y }); }
-const LAYOUT_CATS = [['concert', 'Concerts'], ['career', 'Career'], ['practice', 'Practice'], ['teach', 'Teaching'], ['games', 'Games and cards'], ['theory', 'Music theory'], ['ensemble', 'Ensembles and gigs'], ['social', 'For sharing']];
+const LAYOUT_CATS = [['concert', 'Concerts'], ['career', 'Career'], ['practice', 'Practice'], ['teach', 'Teaching'], ['theory', 'Music theory'], ['books', 'Books'], ['games', 'Games and cards'], ['social', 'For sharing']];
+// Each layout in one section. (The rehearsal and gig sheets of the old "Ensembles" section are with
+// the concerts; the lesson flyer and the teaching week with teaching. The ids stay as they were.)
+const CAT_MOVE = { lessons: 'teach', students: 'teach', 'e-camp': 'teach', cover: 'social' };
+for (const L of LAYOUTS) L.cat = CAT_MOVE[L.k] || (L.cat === 'ensemble' ? 'concert' : L.cat) || 'practice';
+const layCatOf = (L) => L.cat;
 // Every layout in other colours: the same design, its paper, ink and accent moved together to another
 // family (or turned to dark paper). nh/ns: the hue and strength the neutral colours (paper, ink,
 // rules) take; ah/as: the hue and strength of the accents; inv: light ink on dark paper.
 const LAY_PALS = [
-  { k: 'cream', label: 'Cream & gold', sw: ['#fbf8f2', '#8a6a3a'] },
+  { k: 'cream', label: 'Standard', sw: ['#fbf8f2', '#8a6a3a'] },
   { k: 'ivory', label: 'Ivory & black', nh: 40, ns: 0.05, ah: 30, as: 0.06, sw: ['#faf9f6', '#1d1d1f'] },
   { k: 'night', label: 'Night', inv: 1, nh: 225, ns: 0.2, ah: 40, as: 0.55, sw: ['#151a26', '#c9a96a'] },
   { k: 'noir', label: 'Black & white', inv: 1, nh: 0, ns: 0, ah: 0, as: 0, sw: ['#111111', '#f2f2f2'] },
@@ -6676,7 +6684,7 @@ function palColour(c, P) {
   if (a === null) return hex;
   const [r, g, b] = hexRgb(hex).map((x) => Math.round(x * 255)); return `rgba(${r},${g},${b},${a})`;
 }
-const PAL_KEYS = ['f', 'c', 'c2', 'lc', 'bg', 'g2', 'sc', 'oc', 'hc', 'ol'];
+const PAL_KEYS = ['f', 'c', 'c2', 'lc', 'bg', 'g2', 'sc', 'oc', 'hc', 'ol', 'fc'];
 // The type of a layout, in families that go together (as a design app's themes): headings and text
 // set in one pair of typefaces. "As designed" leaves each layout as it was drawn.
 const LAY_FONTS = [
@@ -6719,7 +6727,7 @@ function inPalette(items, k = layPal) {
   // (and words over a photo filling the page stay light)
   const fullPhoto = items.some((x) => x.t === 'img' && x.w >= 0.95 && x.h >= 0.95);
   const P = { ...P0, keepDark: paper < 0.4 || fullPhoto };
-  const out = items.map((it) => { const o = { ...it }; for (const key of PAL_KEYS) if (typeof o[key] === 'string') o[key] = palColour(o[key], P); return o; });
+  const out = items.map((it) => { const o = { ...it }; for (const key of PAL_KEYS) if (typeof o[key] === 'string') o[key] = palColour(o[key], P); if (o.pop && typeof o.pop.bg === 'string') o.pop = { ...o.pop, bg: palColour(o.pop.bg, P) }; return o; });
   if (!bg && P.inv) out.unshift({ t: 'bg', c: palColour('#ffffff', P), c2: '', pat: '', a: 1 });
   return out;
 }
@@ -6749,22 +6757,27 @@ let layCat = 'concert';
   g.before(all, pals, pn);
   for (const L of LAYOUTS) {
     const b = el('button', 'ins-layout' + (L.land ? ' land' : '')); const c = el('canvas'); [c.width, c.height] = laySize(L, 283); if (L.shape) c.style.aspectRatio = c.width + ' / ' + c.height; b.append(c, el('span', '', L.label));
-    b.dataset.cat = L.cat || 'practice'; b.hidden = b.dataset.cat !== layCat;
+    b.dataset.cat = layCatOf(L); b.hidden = b.dataset.cat !== layCat;
     b.addEventListener('click', () => useLayout(L));
     g.append(b);
   }
 })();
 // a layout put to use: in a notebook a new page of its own (sideways when the layout is); elsewhere,
 // on the page shown — in the colours and type chosen
+// (a set of pages — a programme, a press kit, a chapter — has its further pages in L.more)
+const layPages = (L) => [L.make(), ...(L.more ? L.more() : [])];
+const layCount = (L) => (L.more ? 1 + (L.n || L.more().length) : 1);
 async function useLayout(L) {
+  const pageItems = (raw) => { const its = inFonts(inPalette(raw), layFont, layDims(L)); return [...its.filter((x) => x.t === 'bg').map((x) => ({ c2: '', pat: '', ...x })), ...its.filter((x) => x.t !== 'bg')]; };
   const items = inFonts(inPalette(L.make()), layFont, layDims(L));
   const bg = items.filter((x) => x.t === 'bg'), rest = items.filter((x) => x.t !== 'bg');
   closeInkPops(); clearSelection();
   try { const r = JSON.parse(localStorage.getItem('standLayRecent') || '[]').filter((k) => k !== L.k); r.unshift(L.k); localStorage.setItem('standLayRecent', JSON.stringify(r.slice(0, 12))); } catch {}
   if (NBK()) {
-    await addPaperPage('plain', { land: !!L.land, shape: L.shape || '', items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], quiet: true });
+    const more = L.more ? L.more().map(pageItems) : [];
+    await addPaperPage('plain', { land: !!L.land, shape: L.shape || '', items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], more, quiet: true });
     if (!V.inking) setInking(true);
-    inkHint(tr(L.label) + ': ' + tr('a new page. Tap anything to change it.'), 2800);
+    inkHint(tr(L.label) + ': ' + (more.length ? tr('new pages. Tap anything to change it.') : tr('a new page. Tap anything to change it.')), 2800);
     return;
   }
   addItems(rest, false);
@@ -6774,9 +6787,10 @@ async function useLayout(L) {
 // ---------- the gallery: every layout, big, in sections; its colours and its type for all of them ----------
 const LG = { cat: 'all', q: '', built: false, io: null, fmt: '' };
 const lgGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || d); } catch { return JSON.parse(d); } };
-function drawLayoutInto(c, L) {
+function drawLayoutInto(c, L) { drawPageInto(c, L.make(), L); }
+function drawPageInto(c, raw, L = LG.prev) {
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  for (const it0 of inFonts(inPalette(L.make()), layFont, layDims(L))) {
+  for (const it0 of inFonts(inPalette(raw), layFont, layDims(L))) {
     // (an empty photo place: its soft picture, without the "Add photo" sign)
     const it = it0.t === 'img' && !it0.id && it0.mask !== 'bloom' && it0.mask !== 'word' ? { ...it0, pv: 1 } : it0;
     drawItem(g, it, c.width, c.height, false);
@@ -6786,7 +6800,7 @@ function drawLayoutInto(c, L) {
 function lgList() {
   const fav = new Set(lgGet('standLayFav', '[]')), rec = lgGet('standLayRecent', '[]');
   const q = LG.q.trim().toLowerCase();
-  let list = LG.cat === 'fav' ? LAYOUTS.filter((L) => fav.has(L.k)) : LG.cat === 'recent' ? rec.map((k) => LAYOUTS.find((L) => L.k === k)).filter(Boolean) : LG.cat === 'all' ? LAYOUTS : LAYOUTS.filter((L) => (L.cat || 'practice') === LG.cat);
+  let list = LG.cat === 'fav' ? LAYOUTS.filter((L) => fav.has(L.k)) : LG.cat === 'recent' ? rec.map((k) => LAYOUTS.find((L) => L.k === k)).filter(Boolean) : LG.cat === 'all' ? LAYOUTS : LAYOUTS.filter((L) => layCatOf(L) === LG.cat);
   if (q) list = LAYOUTS.filter((L) => (tr(L.label) + ' ' + L.label + ' ' + (L.cat || '')).toLowerCase().includes(q));
   // (for sharing: one shape at a time, when asked: square, portrait post, story, or the A4 pages)
   if (LG.cat === 'social' && !q && LG.fmt) list = list.filter((L) => (L.shape || 'a4') === LG.fmt);
@@ -6813,7 +6827,8 @@ function lgRender() {
     const star = el('button', 'lg-star' + (fav.has(L.k) ? ' on' : '')); star.setAttribute('aria-label', 'Favourite');
     star.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"/></svg>';
     star.addEventListener('click', (e) => { e.stopPropagation(); const f = new Set(lgGet('standLayFav', '[]')); if (f.has(L.k)) f.delete(L.k); else f.add(L.k); try { localStorage.setItem('standLayFav', JSON.stringify([...f])); } catch {} star.classList.toggle('on', f.has(L.k)); lgCounts(); if (LG.cat === 'fav') lgRender(); });
-    const cap = el('div', 'lg-cap'); cap.append(el('b', '', L.label), el('small', '', (LAYOUT_CATS.find(([id]) => id === (L.cat || 'practice')) || ['', ''])[1] + (layTag(L) ? ' · ' + tr(layTag(L).split(' · ')[0]) + (L.shape ? ' · ' + PAGE_SHAPES[L.shape].tag : '') : '')));
+    const cap = el('div', 'lg-cap'); cap.append(el('b', '', L.label), el('small', '', tr((LAYOUT_CATS.find(([id]) => id === layCatOf(L)) || ['', ''])[1]) + (L.more ? ' · ' + layCount(L) + ' ' + tr('pages') : '') + (layTag(L) ? ' · ' + tr(layTag(L).split(' · ')[0]) + (L.shape ? ' · ' + PAGE_SHAPES[L.shape].tag : '') : '')));
+    if (L.more) { const n = el('span', 'lg-pages', String(layCount(L))); n.setAttribute('aria-hidden', 'true'); card.append(n); }
     card.append(c, star, cap);
     card.addEventListener('click', () => lgPreview(L));
     grid.append(card); LG.io.observe(c);
@@ -6823,7 +6838,7 @@ function lgRender() {
 function lgCounts() {
   const fav = lgGet('standLayFav', '[]'), rec = lgGet('standLayRecent', '[]');
   const n = { all: LAYOUTS.length, fav: fav.length, recent: rec.length };
-  for (const [id] of LAYOUT_CATS) n[id] = LAYOUTS.filter((L) => (L.cat || 'practice') === id).length;
+  for (const [id] of LAYOUT_CATS) n[id] = LAYOUTS.filter((L) => layCatOf(L) === id).length;
   $$('#lgCats button').forEach((b) => { const i = b.querySelector('i'); if (i) i.textContent = n[b.dataset.cat] ?? ''; });
 }
 function lgThemeChanged() {
@@ -6842,7 +6857,18 @@ function lgPreview(L) {
   const c = $('#lgPrevC'); [c.width, c.height] = layDims(L); c.classList.toggle('land', !!L.land); c.style.aspectRatio = L.shape ? c.width + ' / ' + c.height : '';
   $('#lgPrevName').textContent = L.label; $('#lgPrev').hidden = false;
   loadMusicFont().then(() => drawLayoutInto(c, L));
-  $('#lgUse').textContent = NBK() ? tr('Add as a new page') : tr('Put it on this page');
+  // the pages of a set, small, under its name: tap one to see it big
+  const ps = $('#lgPrevPages'); ps.textContent = ''; ps.hidden = !L.more;
+  if (L.more) {
+    const all = layPages(L);
+    all.forEach((items, i) => {
+      const k = el('canvas', i ? '' : 'on'); [k.width, k.height] = laySize(L, 150); k.setAttribute('aria-label', tr('Page') + ' ' + (i + 1));
+      loadMusicFont().then(() => drawPageInto(k, items));
+      k.addEventListener('click', () => { $$('#lgPrevPages canvas').forEach((x) => x.classList.toggle('on', x === k)); drawPageInto(c, items); });
+      ps.append(k);
+    });
+  }
+  $('#lgUse').textContent = NBK() ? (L.more ? tr('Add the pages') + ' (' + layCount(L) + ')' : tr('Add as a new page')) : tr('Put it on this page');
   translatePage();
 }
 function buildLayGallery() {
@@ -6852,7 +6878,7 @@ function buildLayGallery() {
     <div class="lg-body"><nav class="lg-cats" id="lgCats"></nav><div class="lg-main" id="lgMain">
       <div class="lg-theme"><div class="lg-row"><span class="lg-lab">Colours</span><div class="lg-pals" id="lgPals"></div></div><div class="lg-row"><span class="lg-lab">Type</span><div class="lg-fonts" id="lgFonts"></div></div></div>
       <div class="lg-fmt" id="lgFmt" hidden></div><div class="lg-grid" id="lgGrid"></div><p class="hint lg-empty" id="lgEmpty" hidden></p></div></div>
-    <div class="lg-prev" id="lgPrev" hidden><div class="lg-prev-card"><canvas id="lgPrevC"></canvas><div class="lg-prev-side"><b id="lgPrevName"></b><p class="hint">Everything on it can be changed: tap a word to write your own, a photo place to choose a photo.</p><button class="btn primary" id="lgUse">Add as a new page</button><button class="btn" id="lgPrevClose">Back to the layouts</button></div></div></div>`;
+    <div class="lg-prev" id="lgPrev" hidden><div class="lg-prev-card"><canvas id="lgPrevC"></canvas><div class="lg-prev-side"><b id="lgPrevName"></b><div class="lg-prev-pages" id="lgPrevPages" hidden></div><p class="hint">Everything on it can be changed: tap a word to write your own, a photo place to choose a photo.</p><button class="btn primary" id="lgUse">Add as a new page</button><button class="btn" id="lgPrevClose">Back to the layouts</button></div></div></div>`;
   document.body.append(g);
   const cats = $('#lgCats');
   for (const [id, label, icon] of [['all', 'All layouts', '◻︎'], ...LAYOUT_CATS.map(([a, b]) => [a, b]), ['fav', 'Favourites'], ['recent', 'Recent']]) {
@@ -6890,10 +6916,10 @@ globalThis.__layouts = LAYOUTS; globalThis.__inPalette = inPalette; globalThis._
 globalThis.__layDraw = async (c, k, pal = 'cream', font = 'design') => { await loadMusicFont(); const L = LAYOUTS.find((x) => x.k === k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); for (const it of inFonts(inPalette(L.make(), pal), font, layDims(L))) drawItem(g, it, c.width, c.height, false); };
 // (tests: a layout drawn with one photo put in every photo place, the way choosing it for each would:
 // its crop to fill the place, the place's look, linked places sharing it)
-globalThis.__layDrawFilled = async (c, k, url, pal = 'cream', font = 'design') => {
+globalThis.__layDrawFilled = async (c, k, url, pal = 'cream', font = 'design', pg = 0) => {
   await loadMusicFont(); const L = LAYOUTS.find((x) => x.k === k);
   const img = new Image(); await new Promise((r) => { img.onload = r; img.onerror = r; img.src = url; }); testPicture('test-photo', img);
-  const PS = [c.width, c.height]; let items = inFonts(inPalette(L.make(), pal), font, layDims(L));
+  const PS = [c.width, c.height]; let items = inFonts(inPalette(pg ? L.more()[pg - 1] : L.make(), pal), font, layDims(L));
   for (let i = 0; i < items.length; i++) { const s0 = items[i]; if (s0.t !== 'img' || s0.id) continue; const look = frameLook(s0, null); const { f: _f, ...keep } = s0; items[i] = { ...keep, id: 'test-photo', cr: coverCrop(s0, img.naturalWidth, img.naturalHeight, PS), ...(look ? { f: look } : {}) }; items = fillLinks(items, i, PS); }
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   for (const it of items) drawItem(g, it, c.width, c.height, false);
@@ -6923,6 +6949,8 @@ async function placePicture(f) {
   let after = before.slice(); after[P.i] = { ...keep, id: pic.id, cr, ...(look ? { f: look } : {}) };
   after = fillLinks(after, P.i, PS);
   L.setItems(after); pushUndo(L.key, before, after.slice()); makeSelection(P.entry, [P.i]);
+  // (a place made for a person in front of a big letter: the subject is cut out at once, where it can be)
+  if (s0.subj && canCutout() && !globalThis.__noAutoCut) cutOutSubject();
   return true;
 }
 // (tests: every empty photo place on the page in the middle filled with one photo, as if chosen for each)
@@ -8571,21 +8599,25 @@ async function refreshCover(sc, doc) {
 }
 async function addPaperPage(tpl, opt = {}) {
   if (!V.file || V.file.kind !== 'paper') return;
-  V.file.pages = (V.file.pages || 1) + 1;
-  if (typeof tpl === 'string' && tpl !== V.file.template) V.file.pagesTpl = { ...(V.file.pagesTpl || {}), [V.file.pages - 1]: tpl };
-  // (a sideways page, for a sideways layout)
-  if (opt.land) V.file.pagesLand = { ...(V.file.pagesLand || {}), [V.file.pages - 1]: 1 };
-  // (a page for sharing: a square, a portrait post or a story, made into a picture at Instagram's size)
-  if (opt.shape && PAGE_SHAPES[opt.shape]) V.file.pagesShape = { ...(V.file.pagesShape || {}), [V.file.pages - 1]: opt.shape };
-  const orig = V.file.pages - 1 + (V.file.cover ? 1 : 0);
-  if (V.score.pageMap) V.score.pageMap.push(orig);
-  // what goes on it from the start (a layout)
-  if (opt.items) await saveItems(V.score.id + ':' + orig, opt.items);
+  // (a layout of several pages adds them all, one after another, and shows the first)
+  const sets = [opt.items, ...(opt.more || [])];
+  for (const items of sets) {
+    V.file.pages = (V.file.pages || 1) + 1;
+    if (typeof tpl === 'string' && tpl !== V.file.template) V.file.pagesTpl = { ...(V.file.pagesTpl || {}), [V.file.pages - 1]: tpl };
+    // (a sideways page, for a sideways layout)
+    if (opt.land) V.file.pagesLand = { ...(V.file.pagesLand || {}), [V.file.pages - 1]: 1 };
+    // (a page for sharing: a square, a portrait post or a story, made into a picture at Instagram's size)
+    if (opt.shape && PAGE_SHAPES[opt.shape]) V.file.pagesShape = { ...(V.file.pagesShape || {}), [V.file.pages - 1]: opt.shape };
+    const orig = V.file.pages - 1 + (V.file.cover ? 1 : 0);
+    if (V.score.pageMap) V.score.pageMap.push(orig);
+    // what goes on it from the start (a layout)
+    if (items) await saveItems(V.score.id + ':' + orig, items);
+  }
   await db.put('files', V.file);
   V.base = await openDocument(V.file);
   await reopenDoc();
   V.score.thumb = V.score.thumb || null;
-  hidePanel(); goTo(V.doc.pages - 1); if (!opt.quiet) toast('Page added', 1400);
+  hidePanel(); goTo(V.doc.pages - sets.length); if (!opt.quiet) toast('Page added', 1400);
 }
 $('#paperAdd').addEventListener('click', () => addPaperPage());
 // Pages from another file, after the page on show: a PDF's pages (copied as they are into a PDF
