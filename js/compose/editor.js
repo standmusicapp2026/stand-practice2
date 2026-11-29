@@ -1675,6 +1675,8 @@ function addSpan(kind, extra = {}) {
     }
     if (kind === 'volta') { const v = { id: M.newId(), kind, a: { m: r.a.m, pos: 0 }, b: { m: r.b.m, pos: 0 }, ...extra }; const i = spans.findIndex((q) => q.kind === 'volta' && q.a.m === v.a.m); if (i >= 0) spans.splice(i, 1); else spans.push(v); return; }
     const same = spans.findIndex((q) => q.kind === kind && q.st === r.st.id && q.a.m === r.a.m && q.a.pos === r.a.pos);
+    // (a glissando made a shift line, or back: the line stays, its kind changes; the same kind again takes it away)
+    if (same >= 0 && kind === 'gliss' && !!spans[same].shift !== !!extra.shift) { if (extra.shift) spans[same].shift = true; else delete spans[same].shift; return; }
     if (same >= 0) { spans.splice(same, 1); return; }
     spans.push({ id: M.newId(), kind, st: r.st.id, a: r.a, b, ...extra });
   }, { keepSel: true });
@@ -1929,6 +1931,8 @@ function renderTabBody() {
     const dash = (gg, x0, x1, y) => { gg.save(); gg.lineWidth = 0.12; gg.setLineDash([0.5, 0.45]); gg.beginPath(); gg.moveTo(x0, y); gg.lineTo(x1, y); gg.stroke(); gg.restore(); };
     const cg = cards('three');
     cg.append(card('Slur', has('slur'), setSlur, (gg, W, H) => { glyph(gg, GL.noteBlack, W * 0.12, H * 0.78, 3.0); glyph(gg, GL.noteBlack, W * 0.74, H * 0.78, 3.0); gg.beginPath(); const y = H * 0.5; gg.moveTo(W * 0.14, y); gg.bezierCurveTo(W * 0.35, y - 1.5, W * 0.65, y - 1.5, W * 0.86, y); gg.bezierCurveTo(W * 0.65, y - 1.1, W * 0.35, y - 1.1, W * 0.14, y); gg.fill(); }, LK));
+    // (a string player's shift: the line from note to note with no word, a guide for the left hand)
+    cg.append(card('Shift line', (C.score.spans || []).some((q) => q.kind === 'gliss' && q.shift && selRange() && q.st === selRange().st.id && q.a.m === selRange().a.m), () => addSpan('gliss', { shift: true }), (gg, W, H) => { glyph(gg, GL.noteBlack, W * 0.1, H * 0.75, 3.0); glyph(gg, GL.noteBlack, W * 0.78, H * 0.35, 3.0); drawLine(gg, W * 0.1 + 1.2, H * 0.72, W * 0.78 - 0.2, H * 0.36, 0.12); text(gg, '1', W * 0.06, H * 0.42, 1.6, TEXT_FONT, '600'); text(gg, '3', W * 0.74, H * 0.1 + 0.2, 1.6, TEXT_FONT, '600'); }, LK));
     cg.append(card('Glissando', has('gliss'), () => addSpan('gliss'), (gg, W, H) => { glyph(gg, GL.noteBlack, W * 0.1, H * 0.75, 3.0); glyph(gg, GL.noteBlack, W * 0.78, H * 0.35, 3.0); drawLine(gg, W * 0.1 + 1.2, H * 0.72, W * 0.78 - 0.2, H * 0.36, 0.12); }, LK));
     cg.append(card('Trill', has('trill'), () => addSpan('trill'), (gg, W, H) => { glyph(gg, GL.orn.tr, W * 0.08, H / 2 + 0.7, 3.4); for (let x = W * 0.08 + 2.0; x < W * 0.92; x += gm(GL.orn.wiggle).r || 0.8) glyph(gg, GL.orn.wiggle, x, H / 2 + 0.2, 3.4); }, LK));
     lab('Octave lines');
@@ -1999,6 +2003,7 @@ function renderTabBody() {
       go.addEventListener('click', put);
       row.append(inp, go); body.append(row);
     };
+    const lyStart = body.children.length;
     lab('Lyrics');
     {
       // which verse the syllables go to (each verse is a line of its own under the staff)
@@ -2027,6 +2032,7 @@ function renderTabBody() {
     const m = targetBar() ?? 0;
     const tempo = M.tempoAt(C.score, m);
     const cur = evs[0] && evs[0].ev;
+    const fStart = body.children.length;
     lab('Fingering on the selected note');
     {
       const fr = el('div', 'cp-row cp-fing');
@@ -2054,6 +2060,12 @@ function renderTabBody() {
         sr.append(b);
       }
       body.append(sr);
+    }
+    // (for an instrument, fingering and string first; lyrics come first only for a voice)
+    {
+      const fEnd = body.children.length;
+      const pInst = evs[0] ? (M.staffInfo(C.score).find((x) => x.st === (evs[0].st.base || evs[0].st)) || {}).inst : C.score.parts[0] && INST[C.score.parts[0].inst];
+      if (pInst && !pInst.voice && fEnd > fStart) { const ref = body.children[lyStart]; [...body.children].slice(fStart, fEnd).forEach((n) => body.insertBefore(n, ref)); }
     }
     lab('Words on the selected note');
     const cg = cards('three');

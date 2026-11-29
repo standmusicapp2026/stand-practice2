@@ -280,7 +280,7 @@ export function tidyBar(bar, time) {
       if (total - p > 0) out.push(...pieceList(ev, p, total - p, time).map((x) => x.ev));
       p = total; break;
     }
-    if (ev.rest && !ev.tup && !ev.keep) { if (restFrom < 0) restFrom = p; }
+    if (ev.rest && !ev.tup && !ev.keep && !(ev.art && ev.art.length)) { if (restFrom < 0) restFrom = p; }   // (a rest with a fermata stays as it is)
     else { flush(p); out.push(ev.full ? { ...ev, full: false, ...(valueOf(len) || {}) } : ev); }
     p += len;
   }
