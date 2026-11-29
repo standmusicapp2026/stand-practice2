@@ -4169,12 +4169,16 @@ function makeSelection(entry, idx) {
   // Every tool is on the bar itself, an icon with its name under it, as in a design app's floating
   // toolbar: nothing hidden behind a "More". Arranging (layers, aligning, spacing, flipping,
   // locking, grouping) is one panel, Position, as in Canva.
-  const mk = (label, fn, cls, icon) => {
+  const mk = (label, fn, cls, icon, opens = false) => {
     const b = el('button', cls || '');
     if (icon && SEL_ICONS[icon]) { b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SEL_ICONS[icon]}</svg>`; b.append(el('span', '', label)); } else b.textContent = label;
     b.setAttribute('aria-label', label);
-    b.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
-    b.addEventListener('pointerup', (e) => { e.stopPropagation(); dropNextClick(); fn(b); });
+    // (no preventDefault for one that opens the photo chooser: on a touch it would stop the click)
+    b.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (!opens) e.preventDefault(); });
+    // (a button that opens the photo chooser runs on its click: iOS opens a file chooser only from a
+    // click, and Add photo / Replace did nothing when run as the finger lifted)
+    if (opens) b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); fn(b); });
+    else b.addEventListener('pointerup', (e) => { e.stopPropagation(); dropNextClick(); fn(b); });
     return b;
   };
   const multi = idx.length > 1;
@@ -4188,7 +4192,7 @@ function makeSelection(entry, idx) {
     bar.append(mk('Unlock', () => lockSelection(false), '', 'unlock'));
   } else if (pic) {
     bar.append(
-      pic.id ? mk('Replace', () => { placeFor = { entry, i: idx[0] }; $('#insPlace').click(); }, '', 'replace') : mk('Add photo', () => { placeFor = { entry, i: idx[0] }; $('#insPlace').click(); }, 'accent', 'replace'),
+      pic.id ? mk('Replace', () => { placeFor = { entry, i: idx[0] }; $('#insPlace').click(); }, '', 'replace', true) : mk('Add photo', () => { placeFor = { entry, i: idx[0] }; $('#insPlace').click(); }, 'accent', 'replace', true),
       ...(pic.mask === 'word' || pic.mask === 'bloom' ? [mk('Word', () => { openPicPop('style'); setTimeout(() => { const w = $('#picWord'); if (w) { w.focus(); w.select(); } }, 60); }, '', 'text')] : []),
       ...(pic.id ? [mk(Sel.crop ? 'Done' : 'Crop', () => setCrop(!Sel.crop), Sel.crop ? 'accent' : '', 'crop')] : []),
       mk('Adjust', () => openPicPop('adjust'), '', 'adjust'), mk('Style', () => openPicPop('style'), '', 'style'), mk('Effects', () => openPicPop('effects'), '', 'effects'),
@@ -4436,7 +4440,8 @@ function makeSelection(entry, idx) {
           const fx = d.p0[0] / d.PS[0], fy = d.p0[1] / d.PS[1];
           const hit = [...Sel.idx].reverse().find((i) => !its[i].lock && (its[i].t === 'tb' || (its[i].t === 'img' && !its[i].id)) && itemHit(its[i], fx, fy, 0.004, 1, 1));
           if (hit != null && its[hit].t === 'tb') { clearSelection(); startTextBox(entry, null, hit); return; }
-          if (hit != null) { placeFor = { entry, i: hit }; $('#insPlace').click(); return; }
+          // (its own bar, with Add photo: iOS opens the photo chooser only from a button's click)
+          if (hit != null) { clearSelection(); makeSelection(entry, [hit]); return; }
         }
       }
       // a double tap on a photo: crop it (move and zoom it inside its frame), as in Canva
