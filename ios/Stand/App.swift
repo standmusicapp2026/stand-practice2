@@ -1193,8 +1193,17 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         session.beginConfiguration()
         session.automaticallyConfiguresApplicationAudioSession = false   // keep the app's audio (metronome) playing
         if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 } else { session.sessionPreset = .high }
-        for input in session.inputs { session.removeInput(input) }
         let position: AVCaptureDevice.Position = front ? .front : .back
+        // (front to back or back to front: the running camera stopped first and started again clean —
+        // swapping it while it ran left the picture frozen or black on some iPhones and iPads)
+        let was = session.inputs.compactMap { $0 as? AVCaptureDeviceInput }.first { $0.device.hasMediaType(.video) }?.device.position
+        if session.isRunning && was != nil && was != position {
+            session.commitConfiguration()
+            session.stopRunning()
+            DispatchQueue.main.async { self.preview?.removeFromSuperview(); self.preview = nil }
+            session.beginConfiguration()
+        }
+        for input in session.inputs { session.removeInput(input) }
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) ?? AVCaptureDevice.default(for: .video),
               let videoIn = try? AVCaptureDeviceInput(device: camera), session.canAddInput(videoIn) else {
             session.commitConfiguration()

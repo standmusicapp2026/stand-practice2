@@ -11435,9 +11435,10 @@ async function recPreview(on = true) {
     if (v.srcObject !== host.stream) { v.srcObject = host.stream; v.play().catch(() => {}); }
     return;
   }
-  // the iPad app: the picture is the iPad's own camera, the one that records — turned the right way
-  // whichever way the iPad is held (the web camera's picture came sideways on some iPads)
-  if (canNativeVideo() && !PHONE) {
+  // the app on the iPad and the iPhone: the picture is the device's own camera, the one that records —
+  // turned the right way whichever way it is held (the web camera's picture came sideways: some iPads,
+  // the iPhone's front camera)
+  if (canNativeVideo()) {
     const wantN = on && openPanel === 'record' && S.cam !== 'iphone' && !recState;
     box.hidden = !wantN;
     if (!wantN) { if (NV.preview) { NV.preview = false; NATIVE.standVideo.postMessage({ cmd: 'unpreview' }); } return; }
@@ -11468,6 +11469,7 @@ async function recPreview(on = true) {
     // (for a problem report: how the camera's frames came and what was done with them)
     try { const sv = vrec.src; NATIVE && NATIVE.standDiag && NATIVE.standDiag.postMessage({ op: 'log', text: `record preview: frames ${sv ? sv.videoWidth + 'x' + sv.videoHeight : '?'}, held ${devShape()}, video ${sh}, ${vrec.direct ? 'direct' : vrec.turnFrames ? 'turned' : vrec.cropUpright ? 'middle' : 'drawn'}` }); } catch {}
   } catch (e) {
+    if (e && e.superseded) return;   // a newer camera asked for meanwhile
     box.hidden = true;
     // said, never just hidden: what stopped the camera, and that Video still records
     if (err && openPanel === 'record') { err.textContent = e && e.name === 'NotAllowedError' ? 'The camera is off for Stand. Turn it on in Settings › Stand › Camera.' : 'The camera could not be shown here. Video still records: tap Video.'; err.hidden = false; }
@@ -11781,7 +11783,7 @@ async function startRecording(kind) {
   S.lastRecKind = kind; saveSettings();
   if (kind === 'video' && S.cam === 'iphone' && !PHONE) return startIphoneVideo();
   const landscape = devShape() === 'landscape', otherShape = !!S.vidShape && S.vidShape !== devShape() && !!window.MediaRecorder;
-  if (kind === 'video' && canNativeVideo() && !PHONE) { if (vrec.stream && !vrec.recording) vrec.close(); recState = { kind: 'video', native: true, opening: true }; sendFace(); recState = null; return startNativeVideo(); }
+  if (kind === 'video' && canNativeVideo()) { if (vrec.stream && !vrec.recording) vrec.close(); recState = { kind: 'video', native: true, opening: true }; sendFace(); recState = null; return startNativeVideo(); }
   if (kind === 'video') { recState = { kind: 'video', opening: true }; sendFace(); recState = null; }
   const ctx = getCtx();
   let meterSrc = null;
