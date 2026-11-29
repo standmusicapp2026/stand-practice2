@@ -2534,8 +2534,8 @@ body.media-on #pageScrub { display: none; }
 .se-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 /* iPhone: the tuner's and the drone's start button always in reach, held at the foot of the panel while
    the rest scrolls (it was far down the drone, out of sight) */
-body.phone #tab-tune > .row-even, body.phone #tab-drone > #droneToggle { position: sticky; bottom: 0; z-index: 3; margin-top: 0; padding: 10px 0 calc(6px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(to top, var(--bg) 78%, transparent); }
-body.phone #tab-drone > #droneToggle { padding: 0; background: var(--accent); box-shadow: 0 0 0 10px var(--bg), 0 30px 0 22px var(--bg), 0 -14px 18px 4px var(--bg); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+/* (the tuner's start/stop and the drone's button stay in their place in the panel: nothing floats or sticks while scrolling) */
+
 /* the small tuner at the top of the tuner panel, when the big one has scrolled away */
 .tune-dock { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 12px; padding: 8px 14px; margin: -4px 0 4px; border-radius: 14px; background: var(--surface-solid); box-shadow: 0 6px 18px rgba(0,0,0,.12); }
 .tune-dock[hidden] { display: none; }
@@ -2912,3 +2912,9 @@ body.performing .run-pill, body.at-home .run-pill { display: none !important; }
   .rp-bar, .rp-card, .run-pill.open .rp-card { transition: opacity .15s ease, visibility 0s !important; transform: none !important; }
   .rp-peek, .rp-peek.out, .rp-name.swap, .run-postit.saved { animation: none !important; }
 }
+/* iPhone, drone: Start drone right after the notes and the sound — in its place, never floating */
+body.phone #tab-drone:not([hidden]) { display: flex; flex-direction: column; }
+body.phone #tab-drone > * { order: 3; }
+body.phone #tab-drone > .note-grid { order: 0; }
+body.phone #tab-drone > .seg.full:not(.drone-modes) { order: 1; }
+body.phone #tab-drone > #droneToggle { order: 2; margin: 12px 0 14px; }
