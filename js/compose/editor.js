@@ -16,6 +16,7 @@ import { sampler, SOUND_LABELS, ROOM_LABELS, DEFAULT_MIX } from '../sampler.js';
 import { db, uid, getSetting, setSetting } from '../db.js';
 import { loadMusicFont } from '../ink.js';
 import { unlock } from '../audio.js';
+import { noteNames, LANG } from '../i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -412,6 +413,28 @@ function preview(tg) {
   unlock();
   sampler.preview(soundOf(part, tg.meas.m), midi, 0.62, Math.min(0.9, (DUR_TICKS() / 480) * 0.45), part.mix || undefined);
 }
+// The name of a pitch as musicians of the app's language say it: letters (with H for B in German
+// and Polish, B for B♭), or do-re-mi where they sing it; the octave by number with letter names
+function pitchLabel(n) {
+  const nat = noteNames(LANG)[M.STEP_SEMI[((n.s % 7) + 7) % 7]], acc = n.a === 1 ? '♯' : n.a === -1 ? '♭' : n.a === 2 ? '𝄪' : n.a === -2 ? '𝄫' : '';
+  const solf = /^(D[oó]|R[eé]|Mi|F[aá]|Sol|L[aá]|Si)$/.test(nat);
+  let name = nat + acc;
+  if ((nat === 'H') && n.a === -1) name = 'B';
+  return solf ? name : name + (Math.floor(n.s / 7));
+}
+function drawNamePill(g, P, alpha) {
+  g.save(); g.globalAlpha = alpha;
+  g.font = `600 1.5px -apple-system, "Helvetica Neue", sans-serif`;
+  const w = g.measureText(P.text).width + 1.0, h = 2.0, x = P.x, y = P.y - h / 2;
+  g.fillStyle = 'rgba(22,24,29,0.82)'; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, 0.9) : g.rect(x, y, w, h); g.fill();
+  g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(P.text, x + 0.5, y + h / 2 + 0.05);
+  g.restore();
+}
+function fadeNamePill() {
+  if (!C.namePill) return; C.namePill.t0 = performance.now();
+  const step = () => { if (!C.namePill || C.placing) return; drawHover(); if (C.namePill) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
 function drawHover() {
   C.pages.forEach(clearOver);
   // the selected marking: a soft blue box around it
@@ -423,6 +446,10 @@ function drawHover() {
         g.beginPath(); g.roundRect ? g.roundRect(h.x0 - 0.4, h.y0 - 0.4, h.x1 - h.x0 + 0.8, h.y1 - h.y0 + 0.8, 0.5) : g.rect(h.x0 - 0.4, h.y0 - 0.4, h.x1 - h.x0 + 0.8, h.y1 - h.y0 + 0.8); g.fill(); g.stroke(); g.restore();
       }
     });
+  }
+  if (!C.placing && C.namePill && C.namePill.t0 && C.pages[C.namePill.page]) {
+    const a = 1 - (performance.now() - C.namePill.t0) / 900;
+    if (a > 0) drawNamePill(overCtx(C.namePill.page), C.namePill, Math.min(1, a * 1.6)); else C.namePill = null;
   }
   const tg = C.placing ? C.placing.tg : C.hover;
   if (!tg || C.mode !== 'write' || !C.score) return;
@@ -441,9 +468,10 @@ function drawHover() {
     const un = tgInst(tg) && tgInst(tg).unpitched;
     drawGhost(g, x, tg.staff.y, un ? 4 : tg.p, C.tool.dur, un ? null : acc, color);
     if (C.placing && !un) {
-      // the name of the note, so a slide up or down is easy to follow
-      g.save(); g.fillStyle = color;
-      text(g, M.noteName(n.s, n.a), x + HEAD_W + 1, tg.staff.y + 4 - tg.p / 2 - 1.4, 1.7, '-apple-system, sans-serif', '600'); g.restore();
+      // the name of the note, as it is written on this page and as musicians of the language say it
+      // ("F♯4", "Fá♯"), in a small label beside the pen; it stays a moment after the pen lifts
+      C.namePill = { page: tg.page, x: x + HEAD_W + 0.9, y: tg.staff.y + 4 - tg.p / 2 - 1.2, text: pitchLabel(shown), t0: 0 };
+      drawNamePill(g, C.namePill, 1);
     }
   }
   // the bar being written into
@@ -510,7 +538,7 @@ function wireInput() {
     C.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, start: hitBar(pa), moved: false, note: sn && !sn.rest ? sn : null };
   });
   const up = (e) => {
-    if (C.placing && C.placing.id === e.pointerId) { const pl = C.placing; C.placing = null; if (e.type !== 'pointercancel') commitWrite(pl.tg); drawHover(); return; }
+    if (C.placing && C.placing.id === e.pointerId) { const pl = C.placing; C.placing = null; if (e.type !== 'pointercancel') commitWrite(pl.tg); drawHover(); fadeNamePill(); return; }
     if (C.drag && C.drag.id === e.pointerId) { endDrag(e); }
   };
   box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
