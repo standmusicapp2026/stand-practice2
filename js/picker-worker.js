@@ -10,7 +10,7 @@ self.onmessage = async (e) => {
     omr = omr || await import('./omr.js');
     lib = lib || await import('./picker-lines.js');
     // (light: only the staves and their systems, for Play; Capture reads everything)
-    const A = await omr.analyse(page, false, false, light ? { stavesOnly: true } : {});
+    const A = await omr.analyse(page, false, false, light ? { stavesOnly: true } : (globalThis.__pkFull ? {} : { notesOnly: true, forLines: true }));
     self.postMessage({ id, lines: lib.linesOf(A) });
   } catch (err) {
     self.postMessage({ id, error: String((err && err.message) || err) });

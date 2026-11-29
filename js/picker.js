@@ -186,8 +186,11 @@ async function readInThread(page) {
   if (!bmp) return null;
   return new Promise((res) => {
     const id = ++lwSeq;
-    // (a page that takes very long: let go, the thread made anew; nothing moves to the screen's thread)
-    const t = setTimeout(() => { if (lwBusy && lwBusy.id === id) { lwBusy = null; try { LW.terminate(); } catch {} LW = null; res(null); } }, 30000);
+    // (a page that takes long — a large scan on an older iPad — is waited for: after a while the
+    // note says it is still being read; only a thread stuck for minutes is let go and made anew. It
+    // gave up after 30 s before, and a real 400 dpi page left nothing but drawing a loop by hand)
+    const slow = setTimeout(() => { if (lwBusy && lwBusy.id === id && PK.page === page) { const f = $('#pkFinding'); if (f && f.lastChild) f.lastChild.textContent = tr('Still finding the lines…'); } }, 12000);
+    const t = setTimeout(() => { clearTimeout(slow); if (lwBusy && lwBusy.id === id) { lwBusy = null; try { LW.terminate(); } catch {} LW = null; res(null); } }, globalThis.__pkWait || 240000);
     lwBusy = { id, page, res, t };
     try { LW.postMessage({ id, page: bmp }, [bmp]); } catch { clearTimeout(t); lwBusy = null; res(null); }
   });
@@ -226,12 +229,12 @@ async function pump() {
       // (pages ahead: only once the screen is idle, and never while one is being turned)
       if (page !== PK.page) await idle();
       if (!PK.doc || RQ.want[0] !== page) continue;
-      if (page === PK.page) $('#pkFinding').hidden = false;
+      if (page === PK.page) findingShown();
       let lines = null; const doc0 = PK.doc;
       try {
         if (lwBroken) {
           // (no thread at all on this device: the page shown only, read here once it is shown)
-          if (page === PK.page) { const [pw, ph] = PK.doc.sizes[page]; const sc = Math.min(3, Math.max(1, 1700 / pw)); const c = document.createElement('canvas'); await PK.doc.render(page, c, pw * sc, ph * sc); await idle(); if (PK.page === page) lines = linesOf(await analyse(c)); c.width = c.height = 0; }
+          if (page === PK.page) { const [pw, ph] = PK.doc.sizes[page]; const sc = Math.min(3, Math.max(1, 1700 / pw)); const c = document.createElement('canvas'); await PK.doc.render(page, c, pw * sc, ph * sc); await idle(); if (PK.page === page) lines = linesOf(await analyse(c, false, false, { notesOnly: true, forLines: true })); c.width = c.height = 0; }
         } else lines = await readInThread(page);
       } catch (err) { console.warn(err); lines = null; }
       if (lines === 'dropped') continue;
@@ -243,6 +246,7 @@ async function pump() {
     }
   } finally { RQ.running = false; if (again) setTimeout(pump, 0); }
 }
+function findingShown() { const f = $('#pkFinding'); f.hidden = false; if (f.lastChild && f.lastChild.nodeType === 3) f.lastChild.textContent = tr('Finding the lines…'); }
 function linesReady(page, failed) {
   if (PK.page !== page || !PK.doc) return;
   if (!failed) PK.lines = PK.linesCache.get(pageKey(page)) || [];
@@ -258,7 +262,7 @@ async function findLines() {
   const have = await keptLines(page);
   if (PK.page !== page) return;
   if (have) { PK.lines = have; linesReady(page); wantAround(page); return; }
-  $('#pkFinding').hidden = false;
+  findingShown();
   // (a moment first: turning through the pages quickly reads none of the pages passed by)
   await new Promise((r) => setTimeout(r, 350));
   if (PK.page !== page || !PK.doc) return;

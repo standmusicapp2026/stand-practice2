@@ -1427,7 +1427,7 @@ function readStaff(s, ctx, header) {
   }
   for (const hd of heads) {
     hd.beams = hd.stem ? beamsOf(C, w, h, hd.stem, sp) : 0;
-    hd.dots = dotOf(C, w, h, hd, s, sp, labC, ctx.rawC);
+    hd.dots = dotOf(C, w, h, hd, s, sp, labC, ctx.rawC, heads);
     hd.kind = hd.hollow ? (hd.stem ? 'half' : 'whole') : (hd.wRow > sp * 1.6 && !hd.stem ? 'whole' : 'black');
     hd.x = hd.left; hd.y = hd.cy; hd.w = hd.right - hd.left + 1;
   }
@@ -1888,11 +1888,12 @@ function readStaff(s, ctx, header) {
       accBoxesW.push(bestK);
     }
   };
-  winPass(false);
+  // (finding only where the lines and bars are, for the picker: no accidentals wanted)
+  if (!ctx.forLines) winPass(false);
   // (once more for the notes of a chord whose other note found its sign meanwhile)
-  if ((globalThis.__chordCol ?? 1) && heads.some((hd) => hd.acc === undefined && hd.left >= startX && heads.some((q) => q !== hd && q.acc != null && Math.abs(q.cx - hd.cx) < sp * 1.0 && Math.abs(q.cy - hd.cy) > sp * 1.2 && Math.abs(q.cy - hd.cy) < sp * 4))) winPass(false);
+  if (!ctx.forLines && (globalThis.__chordCol ?? 1) && heads.some((hd) => hd.acc === undefined && hd.left >= startX && heads.some((q) => q !== hd && q.acc != null && Math.abs(q.cx - hd.cx) < sp * 1.0 && Math.abs(q.cy - hd.cy) > sp * 1.2 && Math.abs(q.cy - hd.cy) < sp * 4))) winPass(false);
   // (a soft photo: a note still without a sign, its window looked at again by the outline of what is there)
-  if ((globalThis.__looseAcc ?? 1) && ctx.soft > (globalThis.__looseSoft ?? 1.9)) winPass(true);
+  if (!ctx.forLines && (globalThis.__looseAcc ?? 1) && ctx.soft > (globalThis.__looseSoft ?? 1.9)) winPass(true);
   // (a blurred sharp, a slur through it: its upright strokes, thin, swell with the grey between them
   // into one blob, but its two cross-bars are the darkest of it — in only the darkest ink, two short
   // bars one above the other, rising to the right, either side of the note's line or space)
@@ -2282,6 +2283,10 @@ function readStaff(s, ctx, header) {
         if (likeT && tp > 8.4 && tp < 10.3 && bp < -1.2 && bp > -3.3 && hq > 5.2 && hq < 6.3 && wq > 2.2 && wq < 3.3) k = { cls: 'treble', d: 0.29, loose: true };
       }
       if (!['treble', 'bass', 'alto'].includes(k.cls) || k.d > 0.38) continue;
+      // (a repeat sign — two dots before a thin and a thick barline — has a C clef's bars and its two
+      // dots where the C clef's curls are: there it is the sign. A C clef just after a double barline
+      // has its curls where a repeat's dots would follow the barline: that one stays a clef)
+      if ((globalThis.__repNotC ?? 1) && k.cls === 'alto' && merged.some((b) => b.endRepeat && (b.double || b.thick) && b.x >= x0 - sp * 0.3 && b.x <= x1 + sp * 0.3)) continue;
       const trustBass = cLeft || ((globalThis.__bassDots ?? 1) && k.cls === 'bass' && k.d <= 0.38 && inkDots()) || ((globalThis.__cBars ?? 1) && k.cls === 'alto' && k.d <= 0.38 && cBars())
         // (a C clef blurred in a photo, its two bars run into one: mirrored above and below its middle,
         // and the staff's height, is still one)
@@ -2887,7 +2892,7 @@ function beamsOf(C, w, h, stem0, sp) {
   if (globalThis.__omrDbg) (globalThis.__omrDbg.beams = globalThis.__omrDbg.beams || []).push({ x: stem.x, end: stem.end, up: stem.up, most, r5: runs(Math.round(stem.x + sp * 0.5), false), r75: runs(Math.round(stem.x + sp * 0.75), false), n12: inkNear(Math.round(stem.x + sp * 1.2)), n17: inkNear(Math.round(stem.x + sp * 1.7)) });
   return Math.min(3, most);
 }
-function dotOf(C, w, h, hd, s, sp, lab, comps) {
+function dotOf(C, w, h, hd, s, sp, lab, comps, others) {
   const pDot = hd.p % 2 === 0 ? hd.p + 1 : hd.p;
   const y = Math.round(yAt(s, pDot, hd.cx));
   const xa = Math.round(hd.right + sp * 0.1), xb = Math.round(hd.right + sp * 1.3);
@@ -2895,7 +2900,13 @@ function dotOf(C, w, h, hd, s, sp, lab, comps) {
     for (const yy of [y, y - 1, y + 1, y - 2, y + 2]) {
       const k = yy * w + x; if (yy < 0 || yy >= h || !C[k]) continue;
       const c = comps[lab[k]];
-      if (c && c.w >= sp * 0.17 && c.w <= sp * 0.75 && c.h >= sp * 0.17 && c.h <= sp * 0.75 && c.w / c.h > 0.5 && c.w / c.h < 2) return 1;
+      if (c && c.w >= sp * 0.17 && c.w <= sp * 0.75 && c.h >= sp * 0.17 && c.h <= sp * 0.75 && c.w / c.h > 0.5 && c.w / c.h < 2) {
+        // (a dot straight over or under the next note is that note's staccato, not this one's dot —
+        // in a tightly set old part the next note stands closer than a dot's distance)
+        const dx = (c.x0 + c.x1) / 2;
+        if ((globalThis.__dotStacc ?? 1) && others && others.some((o) => o !== hd && o.cx - hd.cx > sp * 0.6 && Math.abs(o.cx - dx) < sp * 0.4 && Math.abs(o.cy - y) > sp * 0.3 && Math.abs(o.cy - y) < sp * 2.2)) return 0;
+        return 1;
+      }
       // (the edge of the head itself, reaching past where it was measured: look on)
       if (c && c.x0 < xa - 1 && c.x1 < xa + sp * 0.5) continue;
       // (the note's own stem, up from its right side, with its beam: look past it)
@@ -3010,6 +3021,7 @@ function readHeader(s, comps, ctx, prev, heads) {
     }
     return false;
   };
+  let blobEnd = null;
   while (i < comps.length && (comps[i].h < sp * 1.2 || !onStaff(comps[i]))) i++;
   // (a shape far taller than a clef is the system's line or brace with the clef run into it: read
   // below, from the ink just after the line)
@@ -3067,6 +3079,11 @@ function readHeader(s, comps, ctx, prev, heads) {
     if (name) {
       clef = name; end = Math.max(x1, ...dots.map((q) => q.x1)) + sp * 0.2;
       i = comps.findIndex((q) => q.x0 >= end - sp * 0.1); if (i < 0) i = comps.length;
+    } else if ((globalThis.__clefBlob ?? 1) && x0 < s.x0 + sp * 2 && top > 6.5 && bot < 2 && y1 - y0 >= sp * 3 && x1 - x0 >= sp * 1.1 && x1 - x0 <= sp * 3.4) {
+      // (a clef in an old engraver's hand, unlike the known ones: which clef stays to be found from the
+      // other lines, but the key and the time are looked for after it, not over it — a sharp was
+      // missed on every line of a part whose clef went unread)
+      blobEnd = Math.max(x1, ...dots.map((q) => q.x1)) + sp * 0.2;
     }
   }
   // the clef joined to the line's opening barline (a brace, a system line): read from the ink
@@ -3147,6 +3164,7 @@ function readHeader(s, comps, ctx, prev, heads) {
       }
     }
   }
+  if (!clef && blobEnd !== null && end < blobEnd) { end = blobEnd; i = comps.findIndex((q) => q.x0 >= end - sp * 0.1); if (i < 0) i = comps.length; }
   const clefName = clef || (prev && prev.clef) || null;
   // key signature: sharps or flats in a row, each at its place in the usual order
   const off = { treble: 0, bass: -2, alto: -1, tenor: 1, soprano: 2, mezzo: -3 }[clefName || 'treble'] ?? 0;
@@ -3745,7 +3763,7 @@ async function analyseOnce(canvas, dbg, sub = false, opts = {}) {
   // tinted part of the page
   let liteC = null;
   const lite = () => { if (!liteC) { const G2 = B.gray, tl = B.th + (250 - B.th) * 0.35, Bl = new Uint8Array(w * h); for (let i = 0; i < Bl.length; i++) Bl[i] = B[i] || G2[i] < tl ? 1 : 0; liteC = removeLines(Bl, w, h, staves, T); } return liteC; };
-  const ctx = { soft: softNow, lite, f, dbg, best, B, C, Cb, D, compsD: LD.comps, labD: LD.lab, thinComps: LT.comps, thinLab: LT.lab, F, O, Os, holes, holeComps, holeLab: HL.lab, w, h, T, compsC: groups, rawC: LC.comps, labC: LC.lab, groupOf, staffOf, staffBelow: (s) => staves[staves.indexOf(s) + 1], staffAbove: (s) => staves[staves.indexOf(s) - 1] };
+  const ctx = { forLines: !!opts.forLines, soft: softNow, lite, f, dbg, best, B, C, Cb, D, compsD: LD.comps, labD: LD.lab, thinComps: LT.comps, thinLab: LT.lab, F, O, Os, holes, holeComps, holeLab: HL.lab, w, h, T, compsC: groups, rawC: LC.comps, labC: LC.lab, groupOf, staffOf, staffBelow: (s) => staves[staves.indexOf(s) + 1], staffAbove: (s) => staves[staves.indexOf(s) - 1] };
   // the music's signs as the PDF wrote them (a page made by a notation program: each head, clef,
   // accidental, rest… a character of a music font at its exact place), into this picture's frame,
   // each with the staff it is nearest
@@ -3867,6 +3885,83 @@ async function analyseOnce(canvas, dbg, sub = false, opts = {}) {
     if (!keys.length) continue;
     const k = keys.sort((a, b2) => keys.filter((x) => x === b2).length - keys.filter((x) => x === a).length)[0];
     for (const i of sys) { const st = read[i]; const hint = st.head && st.head.keyHint, d = hint && hint[Math.sign(k)]; if (!st.key && d !== undefined && d < 0.56) st.key = k; }
+  }
+  // A key or a time that changes from one line to the next is announced at the end of the line before:
+  // the staff runs on past its last barline for the new signature (every edition prints it). With
+  // no such room, the line before ends at its barline, and a different key or time read at the start
+  // of the next line was misread (a flat lost in a blur, a dynamic taken for a digit): the lines
+  // between two announced changes all have the key most of them were read in, and the time read first.
+  if ((globalThis.__keyRuns ?? 1) && systems.length >= 2) {
+    const nParts = Math.max(...systems.map((sy) => sy.length));
+    const announced = (st) => {
+      // (a key or time changed along the line: the next line goes on in it)
+      if ((st.signs || []).some((sg) => sg.key !== undefined || sg.time)) return true;
+      // (a double barline in it: a new section, which may begin in a new key on the next line)
+      if ((st.bars || []).some((b) => (b.double || b.thick) && b.x > st.x0 + st.sp * 3)) return true;
+      const bx = (st.bars || []).map((b) => b.x).filter((x) => x > st.x0 + st.sp * 3);
+      if (!bx.length) return true;   // (no barline found: nothing to go by)
+      const last = Math.max(...bx);
+      if (st.x1 - last <= st.sp * 1.1) return false;
+      // (the staff runs on past it: only signs printed there announce — tall strokes inside the
+      // staff, a flat's or a sharp's; staff lines running on to the paper's edge announce nothing)
+      let cols = 0, runs = 0, prev = false;
+      for (let x = Math.round(last + st.sp * 0.5); x <= Math.min(w - 1, Math.round(st.x1)); x++) {
+        const a = Math.round(yAt(st, 8, x) - st.sp * 0.5), z = Math.round(yAt(st, 0, x) + st.sp * 0.5); let run = 0, best = 0;
+        for (let y = Math.max(0, a); y <= Math.min(h - 1, z); y++) { if (B[y * w + x]) { run++; if (run > best) best = run; } else run = 0; }
+        const tall = best >= st.sp * 1.2;
+        if (tall) { cols++; if (!prev) runs++; }
+        prev = tall;
+      }
+      return runs >= 1 && cols >= 2;
+    };
+    for (let k = 0; k < nParts; k++) {
+      const col = systems.map((sy) => (sy.length === nParts ? read[sy[k]] : null));
+      if (col.some((st) => !st)) continue;
+      let from = 0;
+      const settle = (a, b) => {
+        if (b - a < 1) return;
+        const seg = col.slice(a, b + 1);
+        // (a line whose clef was read counts more: with its clef unread, its key was looked for in the wrong place)
+        const cnt = new Map(); for (const st of seg) { const kk = st.key || 0; cnt.set(kk, (cnt.get(kk) || 0) + (st.explicitClef ? 1 : 0.3)); }
+        let best = [...cnt.entries()].sort((p, q) => q[1] - p[1] || (p[0] === (seg[0].key || 0) ? -1 : q[0] === (seg[0].key || 0) ? 1 : 0))[0][0];
+        // (two signs of a key lost together — run into the clef, faint on a scan — happens more often than
+        // two made up: a key two or more signs fuller, read on nearly as many lines, is the key. One sign
+        // more is as often a note's own flat just after the key)
+        { const tot0 = [...cnt.values()].reduce((a, v) => a + v, 0);
+          const fuller = best === 0 ? null : [...cnt.entries()].filter(([k, v]) => Math.sign(k) === Math.sign(best) && Math.abs(k) >= Math.abs(best) + 2 && v >= Math.max(1, tot0 * 0.3, cnt.get(best) * 0.75))
+            .sort((p, q) => Math.abs(q[0]) - Math.abs(p[0]))[0];
+          if (fuller && (globalThis.__keyFuller ?? 1)) best = fuller[0]; }
+        const ranked = [...cnt.values()].sort((p, q) => q - p);
+        const total = ranked.reduce((a, v) => a + v, 0);
+        if (cnt.get(best) * 2 > total || (ranked[0] >= 1.5 && ranked[0] > ranked[1]) || cnt.get(best) >= Math.max(1, total * 0.3)) for (const st of seg) st.key = best;
+        // (a time read at a line's start inside the run, other than the one before it: not a change)
+        let t0 = seg[0].time;
+        for (const st of seg.slice(1)) { if (st.time && t0 && (st.time[0] !== t0[0] || st.time[1] !== t0[1])) st.time = null; if (st.time) t0 = st.time; }
+      };
+      for (let si = 1; si < col.length; si++) if (announced(col[si - 1])) { settle(from, si - 1); from = si; }
+      settle(from, col.length - 1);
+      // (one line alone in a key the lines either side of it agree against, with no key sign along
+      // the line before it or along itself: misread too — a section of one line in a key of its own
+      // is rare, a blurred signature is not)
+      for (let si = 1; si + 1 < col.length; si++) {
+        const a = col[si - 1].key || 0, b = col[si].key || 0, c = col[si + 1].key || 0;
+        if (b === a || a !== c) continue;
+        if ([col[si - 1], col[si]].some((st) => (st.signs || []).some((sg) => sg.key !== undefined))) continue;
+        col[si].key = a;
+      }
+    }
+  }
+  // (the first line's clef not read — run into a bar number or a word written over it — is the clef
+  // the next lines of the part begin with, not a treble clef taken for granted: a cello part came
+  // out in the treble clef)
+  if ((globalThis.__clefUp ?? 1) && systems.length >= 2) {
+    const nParts = Math.max(...systems.map((sy) => sy.length));
+    for (let k = 0; k < nParts; k++) {
+      const st0 = read[systems[0][k]];
+      if (!st0 || st0.clef) continue;
+      const next = systems.slice(1).map((sy) => sy.length === systems[0].length ? read[sy[k]] : null).find((st) => st && st.clef && st.explicitClef);
+      if (next) st0.clef = next.clef;
+    }
   }
   // carry clef, key and time down the staves of the same part (the same place in each system)
   systems.forEach((sys, si) => sys.forEach((idx, k) => {
@@ -4001,6 +4096,8 @@ export function staffEvents(st, opts = {}) {
   const items = [];
   const heads = st.heads.slice().sort((a, b) => a.x - b.x);
   const used = new Set();
+  // the usual width of a head on this staff (cue notes, printed small, are well under it)
+  const hw = heads.filter((g) => g.kind === 'black' && g.stem && g.w).map((g) => g.w).sort((a, b) => a - b), headW = hw.length >= 6 ? hw[hw.length >> 1] : 0;
   for (let i = 0; i < heads.length; i++) {
     if (used.has(i)) continue;
     const hd = heads[i];
@@ -4028,7 +4125,7 @@ export function staffEvents(st, opts = {}) {
     const fing = group.map((g) => g.fing).filter(Boolean).join(' ') || null, dyn = (group.find((g) => g.dyn) || {}).dyn || null;
     items.push({ up: lead.stem ? !!lead.stem.up : null, x: Math.min(...group.map((g) => g.x)), t, dots: Math.max(...group.map((g) => g.dots || 0)), ps: [...new Set(group.map((g) => g.p))].sort((a, b) => a - b), acc, beamed: beams > 0 && !!lead.stem,
       ids: group.map((g) => g.id), tiesTo: group.filter((g) => g.tieTo !== undefined).map((g) => ({ p: g.p, to: g.tieTo })), art, fing, dyn, tup3: group.some((g) => g.tup3),
-      grace: (group.find((g) => g.grace) || {}).grace || null,
+      grace: (group.find((g) => g.grace) || {}).grace || null, small: !!headW && group.every((g) => g.w && g.w < headW * 0.8),
       tupN: Math.max(...group.map((g) => g.tupN || 0)), tupG: (group.find((g) => g.tupG) || {}).tupG || 0, bg: beams > 0 && lead.stem ? lead.bg : null });
   }
   // ties and slurs from head to head become marks on the events
@@ -4064,6 +4161,13 @@ export function staffEvents(st, opts = {}) {
     cur.push(it);
   }
   if (cur.length) { bars.push(cur); startX.push(cur.x0); }
+  // cue notes: small notes over a whole bar's rest (another instrument's line, printed for orientation)
+  // are not the part's own — the bar is the rest (a cello part's first bar read as the piano's quavers)
+  if (globalThis.__cueBars ?? 1) for (let i = 0; i < bars.length; i++) {
+    const b = bars[i], whole = b.find((it) => it.rest && (it.t === 1 || it.full || it.multi));
+    const notes = b.filter((it) => !it.rest);
+    if (whole && notes.length && notes.every((it) => it.small)) { const nb = [whole]; nb.x0 = b.x0; bars[i] = nb; }
+  }
   // a note tied over the barline keeps the accidental it had (the tie carries it, not the bar)
   if (globalThis.__tieAcc ?? 1) {
     const barOf = new Map(); bars.forEach((b, i) => b.forEach((it) => barOf.set(it, i)));
@@ -4106,6 +4210,16 @@ export function staffEvents(st, opts = {}) {
     if (sg.key === undefined) continue;
     const i = bars.findIndex((b) => b[0].x > sg.x);
     if (i < 0) after.key = sg.key; else meta[i].key = sg.key;
+  }
+  // a bar that begins or ends at a double barline or a repeat sign may be short on purpose (the
+  // upbeat of a variation, a minuet's last bar before the repeat): it is not mended to fill the time
+  if (globalThis.__partialBars ?? 1) {
+    const special = (st.bars || []).filter((q) => q.double || q.thick);
+    bars.forEach((b, i) => {
+      const xa = b[0].x, xb = b[b.length - 1].x;
+      const before = (st.bars || []).filter((q) => q.x < xa).pop(), next = (st.bars || []).find((q) => q.x > xb);
+      if (next && special.includes(next)) meta[i].partial = 'end'; else if (before && special.includes(before)) meta[i].partial = 'start';
+    });
   }
   const lastClef = signs.filter((sg) => sg.clef && (!items.length || sg.x > items[items.length - 1].x)).pop();
   if (lastClef) after.clef = lastClef.clef;
@@ -4155,17 +4269,25 @@ export function fitBar(bar, total, opts = {}) {
       for (const idx of groups.values()) {
         if (sum(b) <= total + 1) break;
         if (idx.length !== 6 || idx[5] - idx[0] !== 5) continue;
+        // (in 6/8 and the like six semiquavers under one beam are simply its beat)
+        if ((globalThis.__sextCompound ?? 1) && opts.compound && !opts.tripletsSeen) continue;
         let g = idx.map((k) => b[k]);
         // (a beam read a stroke too many or too few under one or two of them, in a photograph: the
         // value most of them have)
         let maj = g[0].t; if (globalThis.__sextMaj ?? 1) { const cnt = new Map(); for (const x of g) cnt.set(x.t, (cnt.get(x.t) || 0) + 1); for (const [t, c] of cnt) if (c >= 4) maj = t; }
         if (g.some((x) => x.full || x.tup || x.rest || x.t < 8 || x.dots || !x.beamed || (x.t !== maj && !(globalThis.__sextMaj ?? 1)))) continue;
         if (g.filter((x) => x.t === maj).length < 4) continue;
-        const t2 = b.slice(); for (const k of idx) t2[k] = { ...t2[k], t: maj }; apply(t2, idx[0], idx[5], 6); if (sum(t2) >= total - 1) b = t2;
+        const t2 = b.slice(); for (const k of idx) t2[k] = { ...t2[k], t: maj }; apply(t2, idx[0], idx[5], 6);
+        if ((globalThis.__tripBeat ?? 1) && !opts.tripletsSeen) { const at = sum(b.slice(0, idx[0])), len = (4 * WHOLE) / maj; if (Math.abs(at / len - Math.round(at / len)) > 0.01) continue; }
+        if (sum(t2) >= total - 1) b = t2;
       }
     }
     // then unmarked: three equal beamed notes of one beam (not in 6/8 and the like, where three
     // beamed quavers are simply its beat)
+    // (only when that makes the bar add up exactly, and — unless triplets were marked elsewhere in the
+    // music, 'simile' — when every such group becomes one: an eighth read too many in a bar of 2/4
+    // made three beamed quavers after a rest a triplet, and the bar after it too)
+    const b0 = b; let made = 0, could = 0;
     for (let i = 0; i + 2 < b.length && !opts.compound; i++) {
       if (sum(b) <= total + 1) break;
       let g = b.slice(i, i + 3);
@@ -4176,8 +4298,13 @@ export function fitBar(bar, total, opts = {}) {
       if (g[0].bg !== null && g[0].bg !== undefined && !g.every((x) => x.bg === g[0].bg)) continue;
       // (a beam of more than three notes is not a triplet)
       if (g[0].bg !== null && g[0].bg !== undefined && b.filter((x) => x.bg === g[0].bg).length !== 3) continue;
-      const t2 = b.slice(); for (let k = 0; k < 3; k++) t2[i + k] = { ...t2[i + k], t: g[k].t }; apply(t2, i, i + 2, 3); if (sum(t2) >= total - 1) { b = t2; i += 2; }
+      // (a triplet starts on its beat: three beamed quavers after a quaver rest are no triplet)
+      if ((globalThis.__tripBeat ?? 1) && !opts.tripletsSeen) { const at = sum(b.slice(0, i)), len = (2 * WHOLE) / g[0].t; if (Math.abs(at / len - Math.round(at / len)) > 0.01) continue; }
+      could++;
+      const t2 = b.slice(); for (let k = 0; k < 3; k++) t2[i + k] = { ...t2[i + k], t: g[k].t }; apply(t2, i, i + 2, 3); if (sum(t2) >= total - 1) { b = t2; i += 2; made++; }
     }
+    if (made && (globalThis.__tripStrict ?? 1) && !opts.tripletsSeen && Math.abs(sum(b) - total) >= 1) b = b0;
+    void could;
     if (Math.abs(sum(b) - total) < Math.abs(sum(bar) - total) || b.some((x) => x.tup)) bar = b;
   }
   const s0 = sum(bar);
@@ -4315,11 +4442,14 @@ export async function recognise(canvas, opts = {}) {
   const doubt = bars.map((b, i) => { const pick = i === 0 || (i === bars.length - 1 && firstShort); if (b.length === 1 && b[0].full) return false; const sm = sumOf(fitBar(b, totalOf(i), { tupletsOnly: true, compound: compoundOf(i) }), totalOf(i)); return pick ? sm > totalOf(i) + 1 : Math.abs(sm - totalOf(i)) >= 1; });
   // a bar of two voices: each fitted to the bar; when they do not both add up, one voice after all
   const raw = bars.slice(), v2out = bars.map(() => null);
-  bars = bars.map((b, i) => fitBar(b, totalOf(i), { pickup: i === 0 || (i === bars.length - 1 && firstShort), sp: first.sp, compound: compoundOf(i) }));
+  const partialOf = (i) => !!(meta[i] && meta[i].partial) && sumOf(bars[i], totalOf(i)) < totalOf(i) - 1;
+  const partial = bars.map((_, i) => partialOf(i));
+  const tripletsSeen = bars.some((b) => b.some((it) => it.tupG));
+  bars = bars.map((b, i) => fitBar(b, totalOf(i), { pickup: i === 0 || (i === bars.length - 1 && firstShort) || partial[i], sp: first.sp, compound: compoundOf(i), tripletsSeen }));
   raw.forEach((b, i) => {
     if (!b.v2 || !b.v2.length) return;
     const pick = i === 0 || (i === bars.length - 1 && firstShort);
-    const f2 = fitBar(b.v2, totalOf(i), { pickup: pick, sp: first.sp, compound: compoundOf(i) });
+    const f2 = fitBar(b.v2, totalOf(i), { pickup: pick, sp: first.sp, compound: compoundOf(i), tripletsSeen });
     const ok = (x) => { const sm = sumOf(x, totalOf(i)); return pick ? sm <= totalOf(i) + 1 : Math.abs(sm - totalOf(i)) < 1; };
     if (ok(bars[i]) && ok(f2)) {
       // (two voices of the same rhythm, note for note — a double stop with a stem each way — are chords)
@@ -4342,7 +4472,7 @@ export async function recognise(canvas, opts = {}) {
     one.sort((a, c) => a.x - c.x);
     bars[i] = fitBar(one, totalOf(i), { pickup: pick, sp: first.sp, compound: compoundOf(i) });
   });
-  bars.forEach((b, i) => { const pick = i === 0 || (i === bars.length - 1 && firstShort); const sm = sumOf(b, totalOf(i)); if (b.length === 1 && b[0].full) return; if (pick ? sm > totalOf(i) + 1 : Math.abs(sm - totalOf(i)) >= 1) doubt[i] = true; });
+  bars.forEach((b, i) => { const pick = i === 0 || (i === bars.length - 1 && firstShort) || partial[i]; const sm = sumOf(b, totalOf(i)); if (b.length === 1 && b[0].full) return; if (pick ? sm > totalOf(i) + 1 : Math.abs(sm - totalOf(i)) >= 1) doubt[i] = true; else if (partial[i]) doubt[i] = false; });
   // the changes, as the caller applies them: the first bar's are the capture's own clef, key, time
   let runClef = first.clef || 'treble', runKey = first.key || 0;
   const changes = meta.map((m, i) => {
@@ -4356,7 +4486,7 @@ export async function recognise(canvas, opts = {}) {
   // the words seen around each line (read as text later), with the line they belong to
   const texts = [];
   A.systems.forEach((sys, si) => { for (const t of staffIn(sys).texts || []) texts.push({ ...t, sys: si }); });
-  return { fitRead, bars, ...(v2out.some(Boolean) ? { v2: v2out } : {}), doubt, barSys: barSys.slice(), texts, changes, notes: v2out.some(Boolean) ? [...notes, ...v2out.flat().filter((n) => n && !n.rest)] : notes, clef: first.clef || 'treble', key: first.key || 0, time, timeRead: !!first.time, staves: A.staves.length, systems: A.systems.length, analysis: A };
+  return { fitRead, bars, ...(v2out.some(Boolean) ? { v2: v2out } : {}), ...(partial.some(Boolean) ? { partial: partial.map((q, i) => (q ? meta[i].partial : null)) } : {}), doubt, barSys: barSys.slice(), texts, changes, notes: v2out.some(Boolean) ? [...notes, ...v2out.flat().filter((n) => n && !n.rest)] : notes, clef: first.clef || 'treble', key: first.key || 0, time, timeRead: !!first.time, staves: A.staves.length, systems: A.systems.length, analysis: A };
 }
 // 3/4 or 6/8 (and 3/2 or 6/4 or 12/8)? Where the notes start in the bar tells: in 6/8 the second
 // beat is on the 4th quaver, in 3/4 on the 3rd and 5th.
