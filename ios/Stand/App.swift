@@ -483,7 +483,8 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
                 self?.send("standRecognized", ["id": id, "text": text])
             }
         case "standAudio":
-            if body["rest"] as? Bool == true { StandAudioKeeper.shared.rest(); return }
+            if body["rest"] as? Bool == true { StandAudioKeeper.shared.rest(recording: { [weak self] in self?.video.isRecording ?? false }); return }
+            if body["wake"] as? Bool == true { StandAudioKeeper.shared.wake(); return }
             standSetSpeakerOverride(body["speaker"] as? Bool ?? false)
         case "standSave":
             files.save(body)
@@ -1133,6 +1134,7 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
     var onEvent: (([String: Any]) -> Void)?
     private let session = AVCaptureSession()
     private let output = AVCaptureMovieFileOutput()
+    var isRecording: Bool { output.isRecording }
     private let queue = DispatchQueue(label: "stand.video")
     private var preview: PreviewView?
     private var levelTimer: Timer?

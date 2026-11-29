@@ -37,10 +37,28 @@ final class StandAudioKeeper: NSObject {
         standApplyRoute()
     }
 
-    // Stand is in the background and nothing plays or listens: the page has let its sound rest, so
-    // nothing more is played and iOS stops showing Stand as playing. The audio session itself is left
-    // as it is (switching it off under WebKit's own sound is not safe).
-    func rest() {}
+    // Stand is in the background and nothing plays or listens (the page has let its sound rest): the
+    // sound is let go, so iOS no longer shows Stand as playing (the grey speaker in the Dynamic Island).
+    // It is only let go when, a moment later, Stand is still away and the page says it is still resting
+    // (nothing started meanwhile) and no video is being recorded; anything that plays again switches it
+    // on first (wake), and so does coming back to Stand.
+    private var letGo = false
+    func rest(recording: @escaping () -> Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self = self, UIApplication.shared.applicationState != .active, let wv = self.webView, !recording() else { return }
+            wv.evaluateJavaScript("!!(window.standStillResting && window.standStillResting())") { r, _ in
+                guard (r as? Bool) == true, UIApplication.shared.applicationState != .active, !recording() else { return }
+                if (try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)) != nil { self.letGo = true }
+            }
+        }
+    }
+    func wake() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.letGo else { return }
+            self.letGo = false
+            self.activate()
+        }
+    }
 
     private func tellPage(_ reason: String) {
         let src = "window.standAudioWake && window.standAudioWake('\(reason)')"
@@ -48,6 +66,7 @@ final class StandAudioKeeper: NSObject {
     }
 
     @objc private func becameActive() {
+        letGo = false
         activate()
         // a moment later too: WebKit wakes its own audio after the app is active
         tellPage("active")
