@@ -22,6 +22,10 @@ import { engrave } from './engrave.js';
 import { editorialLayouts, rhythmLayouts, socialLayouts, editorialMore, wash, WASH_KEYS } from './edlayouts.js';
 import { editorialPlus } from './edlayouts2.js';
 import { theoryPapers } from './edtheory.js';
+import { gradePaperSets } from './edgradepapers.js';
+import { theoryWorksheets } from './edworksheets.js';
+import { bookSets } from './edbooks.js';
+import { paperSets } from './edpapers.js';
 import { exMusic, openExamDialog } from './exam.js';
 import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
 import { PracticeHost, fetchPractice, hasKnownIpad, askIpad } from './sync.js';
@@ -6663,11 +6667,31 @@ LAYOUTS.unshift(...socialLayouts({ tbD, box, rule }), ...editorialLayouts({ tbP,
 LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
 // (the theory papers by level, first among the theory pages)
 { const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...theoryPapers({ tbP, rule, rbox, box, mus, musBottom, ansBox, question, TH, bars, END, BAR })); }
+// (the graded papers, Grades 1–8, and the worksheets on one subject, first among the theory pages;
+// the books and the academic papers and theses first in their sections)
+{ const TK = { tbP, rule, rbox, box, mus, musBottom, ansBox, question, TH };
+  const fresh = [...gradePaperSets(TK), ...theoryWorksheets(TK)], keys = new Set(fresh.map((L) => L.k));
+  // (the papers made first, at levels 1, 3 and 5, are made again here with their answers, under the same names)
+  for (let i = LAYOUTS.length - 1; i >= 0; i--) if (keys.has(LAYOUTS[i].k)) LAYOUTS.splice(i, 1);
+  const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...fresh);
+  const bk = LAYOUTS.findIndex((L) => L.cat === 'books'); LAYOUTS.splice(bk < 0 ? LAYOUTS.length : bk, 0, ...bookSets({ tbP, box, rule, vrule, mus, musBottom }));
+  LAYOUTS.push(...paperSets({ tbP, box, rule, vrule }));
+  // (the songbook page whose two staves fell one on another is gone; the songbook among the books has its place)
+  const sb = LAYOUTS.findIndex((L) => L.k === 'ed2-songbook'); if (sb >= 0) LAYOUTS.splice(sb, 1); }
+// The theory pages in groups: the papers of each grade, the worksheets, and the other sheets
+// (the papers at levels 1, 3 and 5 are the third paper of their grade)
+{ for (const L of LAYOUTS) if (L.cat === 'theory' && !L.grp) L.grp = /^th-/.test(L.k) ? 'Worksheets' : 'More sheets';
+  // (each grade's papers together, in order: A, B, then C)
+  const th = LAYOUTS.filter((L) => L.cat === 'theory'), order = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Worksheets', 'More sheets'];
+  const sorted = th.slice().sort((a, b) => order.indexOf(a.grp) - order.indexOf(b.grp) || (a.grp.startsWith('Grade') ? a.label.localeCompare(b.label) : th.indexOf(a) - th.indexOf(b)));
+  const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); for (let i = LAYOUTS.length - 1; i >= 0; i--) if (LAYOUTS[i].cat === 'theory') LAYOUTS.splice(i, 1);
+  LAYOUTS.splice(at, 0, ...sorted); }
+const THEORY_GROUPS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Worksheets', 'More sheets'];
 // (the older practice and teaching sheets in the editorial look)
 for (const L of LAYOUTS) if (WASH_KEYS.includes(L.k)) { const make0 = L.make; L.make = () => wash(make0(), (o) => (L.land ? measureTextBox(o, 1414, 1000) : measureTextBox(o))); }
 { const at = LAYOUTS.findIndex((L) => L.k === 'g-rhythm'); LAYOUTS.splice(at + 1, 0, ...rhythmLayouts({ tbP, box, rule, musAt })); }
 function tb(style, x, y, txt, extra = {}) { return measureTextBox({ ...tbFromStyle(style, x, y, txt), ...extra, x, y }); }
-const LAYOUT_CATS = [['concert', 'Concerts'], ['career', 'Career'], ['practice', 'Practice'], ['teach', 'Teaching'], ['theory', 'Music theory'], ['books', 'Books'], ['games', 'Games and cards'], ['social', 'For sharing']];
+const LAYOUT_CATS = [['concert', 'Concerts'], ['career', 'Career'], ['practice', 'Practice'], ['teach', 'Teaching'], ['theory', 'Music theory'], ['books', 'Books'], ['papers', 'Papers and theses'], ['games', 'Games and cards'], ['social', 'For sharing']];
 // Each layout in one section. (The rehearsal and gig sheets of the old "Ensembles" section are with
 // the concerts; the lesson flyer and the teaching week with teaching. The ids stay as they were.)
 const CAT_MOVE = { lessons: 'teach', students: 'teach', 'e-camp': 'teach', cover: 'social' };
@@ -6814,7 +6838,7 @@ async function useLayout(L) {
   inkHint('Layout added. Tap anything to change it.', 2600);
 }
 // ---------- the gallery: every layout, big, in sections; its colours and its type for all of them ----------
-const LG = { cat: 'all', q: '', built: false, io: null, fmt: '' };
+const LG = { cat: 'all', q: '', built: false, io: null, fmt: '', grp: '' };
 const lgGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || d); } catch { return JSON.parse(d); } };
 function drawLayoutInto(c, L) { drawPageInto(c, L.make(), L); }
 function drawPageInto(c, raw, L = LG.prev) {
@@ -6833,15 +6857,23 @@ function lgList() {
   if (q) list = LAYOUTS.filter((L) => (tr(L.label) + ' ' + L.label + ' ' + (L.cat || '')).toLowerCase().includes(q));
   // (for sharing: one shape at a time, when asked: square, portrait post, story, or the A4 pages)
   if (LG.cat === 'social' && !q && LG.fmt) list = list.filter((L) => (L.shape || 'a4') === LG.fmt);
+  // (the theory pages: one group at a time, when asked: a grade, the worksheets)
+  if (LG.cat === 'theory' && !q && LG.grp) list = list.filter((L) => L.grp === LG.grp);
   return { list, fav };
 }
 function lgRender() {
   const grid = $('#lgGrid'); grid.textContent = '';
-  const fmt = $('#lgFmt'); fmt.hidden = LG.cat !== 'social' || !!LG.q.trim();
-  if (!fmt.hidden && !fmt.childElementCount) {
-    for (const [k, label] of [['', tr('All shapes')], ['sq', tr(PAGE_SHAPES.sq.label) + ' 1:1'], ['post', tr(PAGE_SHAPES.post.label) + ' 4:5'], ['story', tr(PAGE_SHAPES.story.label) + ' 9:16'], ['a4', tr('A4 pages')]]) {
+  const fmt = $('#lgFmt'), chips = LG.cat === 'social' || LG.cat === 'theory'; fmt.hidden = !chips || !!LG.q.trim();
+  if (!fmt.hidden && fmt.dataset.cat !== LG.cat) {
+    fmt.textContent = ''; fmt.dataset.cat = LG.cat;
+    if (LG.cat === 'social') for (const [k, label] of [['', tr('All shapes')], ['sq', tr(PAGE_SHAPES.sq.label) + ' 1:1'], ['post', tr(PAGE_SHAPES.post.label) + ' 4:5'], ['story', tr(PAGE_SHAPES.story.label) + ' 9:16'], ['a4', tr('A4 pages')]]) {
       const b = el('button', k === LG.fmt ? 'on' : '', label); b.dataset.k = k; b.setAttribute('translate', 'no');
       b.addEventListener('click', () => { LG.fmt = k; $$('#lgFmt button').forEach((x) => x.classList.toggle('on', x === b)); lgRender(); });
+      fmt.append(b);
+    }
+    else for (const k of ['', ...THEORY_GROUPS.filter((g) => LAYOUTS.some((L) => L.grp === g))]) {
+      const b = el('button', k === LG.grp ? 'on' : '', k ? tr(k) : tr('Everything')); b.dataset.k = k;
+      b.addEventListener('click', () => { LG.grp = k; $$('#lgFmt button').forEach((x) => x.classList.toggle('on', x === b)); lgRender(); $('#lgMain').scrollTop = 0; });
       fmt.append(b);
     }
   }
@@ -6850,7 +6882,13 @@ function lgRender() {
   $('#lgEmpty').textContent = LG.cat === 'fav' ? tr('Tap the star on a layout to keep it here.') : LG.cat === 'recent' ? tr('The layouts you use show here.') : tr('No layout with that name.');
   if (LG.io) LG.io.disconnect();
   LG.io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { const c = e.target, L = LAYOUTS.find((x) => x.k === c.dataset.k); if (L && c.dataset.drawn !== layPal + '|' + layFont) loadMusicFont().then(() => drawLayoutInto(c, L)); } }, { root: $('#lgMain'), rootMargin: '300px' });
+  // (the theory pages under a heading for each group)
+  const heads = LG.cat === 'theory' && !LG.q.trim() && !LG.grp; let grp0 = null;
   for (const L of list) {
+    if (heads && L.grp && L.grp !== grp0) {
+      grp0 = L.grp; const n = list.filter((x) => x.grp === grp0).length, h = el('div', 'lg-group');
+      h.append(el('span', '', tr(grp0)), el('small', '', n + ' ' + tr(n === 1 ? 'layout' : 'layouts'))); grid.append(h);
+    }
     const card = el('div', 'lg-card' + (L.land ? ' land' : '')); card.setAttribute('role', 'button'); card.tabIndex = 0;
     const c = el('canvas'); [c.width, c.height] = L.land ? [566, 400] : laySize(L, L.shape === 'story' ? 640 : 566); if (L.shape) c.style.aspectRatio = c.width + ' / ' + c.height; c.dataset.k = L.k;
     const star = el('button', 'lg-star' + (fav.has(L.k) ? ' on' : '')); star.setAttribute('aria-label', 'Favourite');
@@ -6941,6 +6979,8 @@ function openLayGallery() {
   $('#layGal').hidden = false; lgCounts(); lgRender(); translatePage();
 }
 globalThis.__layouts = LAYOUTS; globalThis.__inPalette = inPalette; globalThis.__layGallery = openLayGallery;
+// (tests: one page of a layout drawn as the gallery draws it)
+globalThis.__layShot = async (k, i, n = 1000) => { const L = LAYOUTS.find((x) => x.k === k), pages = layPages(L), c = document.createElement('canvas'); [c.width, c.height] = laySize(L, n * (L.land ? 1.414 : 1.414)); await loadMusicFont(); drawPageInto(c, pages[i], L); await new Promise((r) => setTimeout(r, 30)); drawPageInto(c, pages[i], L); return { n: pages.length, url: c.toDataURL('image/png'), items: pages[i] }; };
 // (tests: a layout drawn as its page will look, empty photo places and all, in the colours and type given)
 globalThis.__layDraw = async (c, k, pal = 'cream', font = 'design') => { await loadMusicFont(); const L = LAYOUTS.find((x) => x.k === k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); for (const it of inFonts(inPalette(L.make(), pal), font, layDims(L))) drawItem(g, it, c.width, c.height, false); };
 // (tests: a layout drawn with one photo put in every photo place, the way choosing it for each would:
@@ -7108,7 +7148,8 @@ function placeTextBox(fromLift) {
   // effects, list marks…), so nothing changes or jumps when you are done; this box only takes the
   // keys and shows where you type. (Curved words are typed straight, curving when you are done.)
   const P = tbPad(it, PS[0]), ls = (it.ls || 0) * px, ind = tbIndent(it, PS[0]);
-  const live = !it.curve, w = it.w * PS[0];
+  // (words with italic marks are typed as they are, the marks showing, and set in italic when done)
+  const live = !it.curve && !it.md, w = it.w * PS[0];
   const shift = Math.max(-P * 0.7 - px, px - tbCssBaseline(it, px));
   Object.assign(t.ta.style, {
     left: at[0] + 'px', top: at[1] + Math.min(0, shift) + 'px', width: Math.max(40, w + ls) + 'px',
@@ -7120,6 +7161,11 @@ function placeTextBox(fromLift) {
     webkitTextStroke: !live && (it.fx === 'hollow' || it.fx === 'outline') ? Math.max(1, px * 0.04) + 'px ' + (it.c || '#000') : '', textShadow: 'none',
     transform: it.rot ? `rotate(${it.rot}rad)` : '',
   });
+  // (a paragraph's first line set in, or the lines after it hanging, as the page draws them: each
+  // paragraph's, where the browser can, otherwise the first)
+  { const lft = live && (it.al || 'left') !== 'center' && it.al !== 'right', pi = lft ? (it.pi || 0) * PS[0] : 0, hg = lft ? (it.hang || 0) * PS[0] : 0;
+    t.ta.style.paddingLeft = (P + ind + hg) + 'px'; t.ta.style.textIndent = (pi - hg) + 'px';
+    if (pi || hg) t.ta.style.textIndent = (pi - hg) + 'px each-line'; }
   // (as tall as its lines: a box of one line is one line high, not the two a text field starts with)
   t.ta.style.height = '0px'; t.ta.style.height = Math.max(px * lh(it) + P * 1.4, t.ta.scrollHeight) + 'px';
   // (turned about the middle of the box as the page draws it, which starts a little higher or lower)
@@ -7153,8 +7199,8 @@ function syncTbBar() {
   const it = tbCur(); if (!it) return;
   $('#tbFontBtn').textContent = (FONTS[it.ff] || FONTS.serif).label; $('#tbFontBtn').style.fontFamily = (FONTS[it.ff] || FONTS.serif).css;
   $('#tbBold').classList.toggle('on', !!it.b); $('#tbItalic').classList.toggle('on', !!it.i); $('#tbUnder').classList.toggle('on', !!it.u); $('#tbCaps').classList.toggle('on', !!it.caps);
-  { const al = it.al || 'left', L = { left: 'M4 6h16M4 10h10M4 14h16M4 18h10', center: 'M4 6h16M7 10h10M4 14h16M7 18h10', right: 'M4 6h16M10 10h10M4 14h16M10 18h10' }[al] || '';
-    $('#tbAlignIco path').setAttribute('d', L); $('#tbAlign').setAttribute('aria-label', 'Alignment: ' + { left: 'left', center: 'centre', right: 'right' }[al]); }
+  { const al = it.al || 'left', L = { left: 'M4 6h16M4 10h10M4 14h16M4 18h10', center: 'M4 6h16M7 10h10M4 14h16M7 18h10', right: 'M4 6h16M10 10h10M4 14h16M10 18h10', justify: 'M4 6h16M4 10h16M4 14h16M4 18h10' }[al] || '';
+    $('#tbAlignIco path').setAttribute('d', L); $('#tbAlign').setAttribute('aria-label', 'Alignment: ' + { left: 'left', center: 'centre', right: 'right', justify: 'justified' }[al]); }
   $('#tbColDot').style.background = it.c || '#16181d';
   // quick colours: the ones that suit the page, plus the last few used
   const q = $('#tbQuick'); q.textContent = '';
@@ -7261,7 +7307,7 @@ function fillTextPop() {
   $('#tbItalic').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ i: it.i ? 0 : 1 }); });
   $('#tbUnder').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ u: it.u ? 0 : 1 }); });
   $('#tbCaps').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ caps: it.caps ? 0 : 1 }); });
-  $('#tbAlign').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ al: { left: 'center', center: 'right', right: 'left' }[it.al || 'left'] }); });
+  $('#tbAlign').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ al: { left: 'center', center: 'right', right: 'justify', justify: 'left' }[it.al || 'left'] }); });
   $('#tbList').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ list: { '': 'bullet', bullet: 'check', check: '' }[it.list || ''] || undefined, lh: it.list ? it.lh : Math.max(it.lh || 1.28, 1.5) }); });
   $('#tbBox').addEventListener('click', () => { const it = tbCur(); if (it) tbChange(it.bg ? { bg: '', pad: 0 } : { bg: '#fff3a0', pad: 1 }); });
   $('#tbEditBtn').addEventListener('click', () => { const e2 = Sel.entry, i = Sel.idx[0]; if (!selTb()) return; clearSelection(); startTextBox(e2, null, i); });

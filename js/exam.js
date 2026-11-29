@@ -84,6 +84,65 @@ export function newRhythm(time, bars = 2, seed = Date.now()) {
   return out.join(' | ');
 }
 
+// ---------- melodies ----------
+// A melody written out in a line of text, the way the rhythms are, with each note's pitch before its
+// length: "D4/q F#4/q. [G4/8 A4/8] | B4/h r/q |." — a chord is "C4+E4+G4/h", a rest "r/q", an empty
+// place for the answer "x/w", a tie "~" after the note, a stem up or down "^" or "_", words under the
+// note in braces at the end ("{6,4}": a comma starts a new line, for the figures of a figured bass), and
+// "/" alone starts a new line of music.
+const BARS = new Set(['|', '||', '|.']);
+function melTok(tok0) {
+  let tok = tok0, lab = null, tu = 0, open = false, close = false, stem = 0;
+  const lm = /\{([^}]*)\}$/.exec(tok); if (lm) { lab = lm[1].replace(/,/g, '\n').replace(/_/g, ' '); tok = tok.slice(0, lm.index); }
+  if (/^3\[/.test(tok)) { tu = 3; tok = tok.slice(2); open = true; } else if (tok.startsWith('[')) { tok = tok.slice(1); open = true; }
+  if (tok.endsWith(']')) { tok = tok.slice(0, -1); close = true; }
+  const tie = tok.endsWith('~'); if (tie) tok = tok.slice(0, -1);
+  if (tok.endsWith('^')) { stem = 1; tok = tok.slice(0, -1); } else if (tok.endsWith('_')) { stem = -1; tok = tok.slice(0, -1); }
+  const dot = tok.endsWith('.'); if (dot) tok = tok.slice(0, -1);
+  let pit, d;
+  if (/^[rx]/.test(tok) && !tok.includes('/')) { pit = tok[0]; d = tok.slice(1); } else [pit, d] = tok.split('/');
+  if (!(d in BEATS)) return null;
+  const n = pit === 'r' || pit === 'x' ? { r: d, ...(pit === 'x' ? { hide: 1 } : {}) } : { p: pit.includes('+') ? pit.split('+') : pit, d };
+  if (n.p && (Array.isArray(n.p) ? n.p : [n.p]).some((q) => !/^[A-G](bb|b|##|#|n)?\d$/.test(q))) return null;
+  if (dot) n.dot = 1; if (tie) n.tie = 1; if (tu) n.tu = tu; if (stem && n.p) n.stem = stem; if (lab != null) n.lab = lab;
+  return { n, open, close, rt: (tu ? '3[' : open ? '[' : '') + (n.r ? 'r' : '') + d + (dot ? '.' : '') + (close ? ']' : '') };
+}
+// the notes for the engraver (null when a note cannot be read)
+export function melNotes(str) {
+  const out = []; let inB = false, beam = [];
+  const flush = () => { if (beam.length === 1) { delete beam[0].b; delete beam[0].tu; } else if (beam.length) { beam[0].b = '['; for (let i = 1; i < beam.length - 1; i++) beam[i].b = '-'; beam[beam.length - 1].b = ']'; } beam = []; };
+  for (const tok of String(str).trim().split(/\s+/)) {
+    if (!tok) continue;
+    if (BARS.has(tok)) { out.push({ bar: tok }); continue; }
+    if (tok === '/') { out.push({ brk: 1 }); continue; }
+    const r = melTok(tok); if (!r) return null;
+    if (r.open) { inB = true; beam = []; }
+    out.push(r.n); if (inB && !r.n.r) beam.push(r.n);
+    if (r.close) { flush(); inB = false; }
+  }
+  return out;
+}
+// the melody's rhythm alone, in the rhythms' own words (for adding up its bars)
+export function melRhythm(str) {
+  const out = [];
+  for (const tok of String(str).trim().split(/\s+/)) {
+    if (!tok || tok === '/') continue;
+    if (BARS.has(tok)) { out.push('|'); continue; }
+    const r = melTok(tok); if (!r) return null; out.push(r.rt);
+  }
+  while (out.length && out[out.length - 1] === '|') out.pop();
+  return out.join(' ');
+}
+// the bars of a melody that do not add up (an upbeat, pick: the first bar and the last make one bar)
+export function melWrong(ex) {
+  const r = melRhythm(ex.s); if (r == null) return null;
+  const s = barSums(r); if (!s) return null;
+  const L = barLen(ex.time), bad = [];
+  s.forEach((x, i) => { if (ex.pick && (i === 0 || i === s.length - 1)) return; if (Math.abs(x - L) > 1e-6) bad.push(i + 1); });
+  if (ex.pick && (s.length < 2 || Math.abs(s[0] + s[s.length - 1] - L) > 1e-6 || s[0] >= L)) bad.unshift(1);
+  return bad;
+}
+
 // ---------- the music of each kind ----------
 export function exMusic(ex) { return { wrap: false, ...exMusic0(ex) }; }
 function exMusic0(ex) {
@@ -100,6 +159,7 @@ function exMusic0(ex) {
     case 'clef': return { clef, key: null, ws: ws || 6, notes: [] };
     // (a question can hide the time signature, or the bar lines, for the candidate to add)
     case 'rhythm': return { staff: 1, time: ex.notime ? null : ex.time, ws: ws || 30, wrap: false, notes: rhythm(ex.nobars ? ex.r.replace(/\|/g, ' ') : ex.r) };
+    case 'melody': return { clef, key, time: ex.notime ? null : ex.time, ws: ws || 50, wrap: !!ex.wrap, even: ex.even ? 1 : 0, title: ex.title || '', notes: melNotes(ex.s) || [] };
     default: return { clef, key, ws: 8, notes: [] };
   }
 }
@@ -114,6 +174,7 @@ export function exName(ex) {
     case 'time': return ex.time;
     case 'clef': return tr({ treble: 'Treble clef', bass: 'Bass clef', alto: 'Alto clef', tenor: 'Tenor clef' }[ex.clef]);
     case 'rhythm': { const w = wrongBars(ex.r, ex.time); return w && w.length ? tr('Bar') + ' ' + w.join(', ') + ': ' + tr('does not add up') : tr('Every bar adds up'); }
+    case 'melody': { const w = melWrong(ex); return !w ? tr('Not a melody yet') : w.length ? tr('Bar') + ' ' + w.join(', ') + ': ' + tr('does not add up') : (ex.key != null ? keyName(ex.key) + ' · ' : '') + tr('Every bar adds up'); }
     default: return '';
   }
 }
@@ -131,7 +192,7 @@ function seg(items, on, pick, cls = '') {
   return s;
 }
 const field = (label, ctl) => { const f = el('div', 'field wide'); f.append(el('span', '', tr(label)), ctl); return f; };
-const TITLE = { chord: 'Change the chord', interval: 'Change the interval', note: 'Change the note', key: 'Change the key signature', time: 'Change the time signature', clef: 'Change the clef', rhythm: 'Change the rhythm' };
+const TITLE = { melody: 'Change the melody', chord: 'Change the chord', interval: 'Change the interval', note: 'Change the note', key: 'Change the key signature', time: 'Change the time signature', clef: 'Change the clef', rhythm: 'Change the rhythm' };
 export function openExamDialog(start) {
   return new Promise((resolve) => {
     const ex = JSON.parse(JSON.stringify(start));
@@ -143,11 +204,11 @@ export function openExamDialog(start) {
     box.append(paper, what, body);
     const draw = () => {
       const m = exMusic(ex), L = engrave(m), dpr = Math.min(3, window.devicePixelRatio || 1);
-      const W = Math.min(paper.clientWidth - 24 || 300, ex.kind === 'rhythm' ? 520 : 210), H = Math.round(W * (L.hs / L.ws));
+      const W = Math.min(paper.clientWidth - 24 || 300, ex.kind === 'rhythm' || ex.kind === 'melody' ? 520 : 210), H = Math.round(W * (L.hs / L.ws));
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
       const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.translate(W / 2, H / 2); drawMusic(g, m, W, H, '#1d1d1f');
       what.textContent = exName(ex);
-      const bad = ex.kind === 'rhythm' && (wrongBars(ex.r, ex.time) || [1]).length > 0;
+      const bad = (ex.kind === 'rhythm' && (wrongBars(ex.r, ex.time) || [1]).length > 0) || (ex.kind === 'melody' && (melWrong(ex) || [1]).length > 0);
       what.classList.toggle('warn', bad); keep.disabled = bad;
     };
     const keep = el('button', 'btn primary', tr('Keep'));
@@ -221,6 +282,19 @@ export function openExamDialog(start) {
       const help = el('p', 'hint', tr('w whole · h half · q quarter · 8 eighth · 16 sixteenth · a dot after for dotted · r before for a rest · [ ] beamed · 3[ ] a triplet · | a bar line'));
       const row = el('div', 'ex-row'); row.append(inp, nw);
       body.append(field('Time', ts), field('Rhythm', row), help);
+    } else if (ex.kind === 'melody') {
+      // the notes as a line of text, the key, the time and the clef (the notes keep their pitches)
+      const inp = el('textarea'); inp.className = 'ex-rhythm ex-melody'; inp.rows = 3; inp.value = ex.s; inp.spellcheck = false; inp.autocomplete = 'off'; inp.setAttribute('translate', 'no');
+      inp.addEventListener('input', () => { ex.s = inp.value.trim(); try { draw(); } catch { what.textContent = tr('Not a melody yet'); keep.disabled = true; } });
+      const sel = el('select');
+      { const o = el('option', '', tr('No key signature')); o.value = ''; sel.append(o); }
+      for (let f = -7; f <= 7; f++) { const o = el('option', '', keyName(f) + (f ? ' · ' + Math.abs(f) + ' ' + (f > 0 ? '♯' : '♭') : '')); o.value = f; sel.append(o); }
+      sel.value = ex.key == null ? '' : String(ex.key); sel.addEventListener('change', () => { ex.key = sel.value === '' ? null : +sel.value; draw(); });
+      const times = ['2/4', '3/4', '4/4', '2/2', '3/8', '6/8', '9/8', '12/8', '5/4', '7/8', '3/2'];
+      if (ex.time && !times.includes(ex.time)) times.push(ex.time);
+      const ts = seg(times.map((v) => [v, v]), ex.time, (v) => { ex.time = v; draw(); });
+      const help = el('p', 'hint', tr('Each note: its name and octave, / and its length (D4/q, F#4/h., Bb3/8) · r/q a rest · C4+E4+G4/h a chord · [ ] beamed · 3[ ] a triplet · ~ a tie · | a bar line · |. the end'));
+      body.append(field('Notes', inp), help, field('Key', sel), field('Time', ts), field('Clef', clefSeg()));
     }
     const row = el('div', 'ask-row'), no = el('button', 'btn', tr('Cancel'));
     row.append(no, keep); box.append(row); back.append(box); document.body.append(back);
