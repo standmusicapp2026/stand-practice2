@@ -4,6 +4,8 @@ import AVFoundation
 import ARKit
 import CoreMotion
 import Vision
+import CoreImage
+import ImageIO
 import Photos
 
 // Stand for iPad: a native shell around the web app in ../www.
@@ -159,10 +161,10 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
-        for name in ["standShare", "standOpen", "standDone", "standFace", "standTap", "standScan", "standVideo", "standAudio", "standRecognize", "standOrientation", "standSave", "standBusy", "standDiag", "standAwake", "standPickFolder", "standMotion", "standVideoIn", "standVideoOut", "standMedia"] {
+        for name in ["standShare", "standOpen", "standDone", "standFace", "standTap", "standScan", "standVideo", "standAudio", "standRecognize", "standOrientation", "standSave", "standBusy", "standDiag", "standAwake", "standPickFolder", "standMotion", "standVideoIn", "standVideoOut", "standMedia", "standCutout"] {
             config.userContentController.add(self, name: name)
         }
-        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
+        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
         config.userContentController.addUserScript(WKUserScript(source: caps, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.websiteDataStore = .default()
 
@@ -482,6 +484,18 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             WordReader.read(image, words: words) { [weak self] text in
                 self?.send("standRecognized", ["id": id, "text": text])
             }
+        case "standCutout":
+            // a photo from a notebook page: find its subject (a person, a cello, an animal) and send
+            // back a mask at the photo's own size (a see-through PNG, black where the subject is)
+            let id = body["id"] as? String ?? ""
+            guard let b64 = body["img"] as? String, let data = Data(base64Encoded: b64),
+                  let src = CGImageSourceCreateWithData(data as CFData, nil),
+                  let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+                send("standCutoutDone", ["id": id, "png": ""]); return
+            }
+            SubjectCutter.mask(image) { [weak self] png in
+                self?.send("standCutoutDone", ["id": id, "png": png?.base64EncodedString() ?? ""])
+            }
         case "standAudio":
             if body["rest"] as? Bool == true { StandAudioKeeper.shared.rest(recording: { [weak self] in self?.video.isRecording ?? false }); return }
             if body["wake"] as? Bool == true { StandAudioKeeper.shared.wake(); return }
@@ -616,6 +630,37 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         super.didReceiveMemoryWarning()
         StandLog.write("memory warning")
         webView?.evaluateJavaScript("window.standMemoryLow && window.standMemoryLow()", completionHandler: nil)
+    }
+}
+
+// MARK: - The subject of a photo, cut out
+// The system's subject lifting (iOS 17 and later): every subject it finds in the photo (people,
+// instruments, animals) together, as one mask the size of the photo. Older systems have none, and the
+// page then does not offer it (standCaps.cutout).
+enum SubjectCutter {
+    static var available: Bool { if #available(iOS 17.0, *) { return true } else { return false } }
+    static func mask(_ image: CGImage, done: @escaping (Data?) -> Void) {
+        guard #available(iOS 17.0, *) else { done(nil); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var out: Data?
+            let handler = VNImageRequestHandler(cgImage: image, options: [:])
+            let request = VNGenerateForegroundInstanceMaskRequest()
+            do {
+                try handler.perform([request])
+                if let obs = request.results?.first, !obs.allInstances.isEmpty {
+                    let buffer = try obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
+                    let mask = CIImage(cvPixelBuffer: buffer)
+                    let extent = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+                    let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: extent)
+                    let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: extent)
+                    let blend = CIFilter(name: "CIBlendWithMask", parameters: [kCIInputImageKey: black, kCIInputBackgroundImageKey: clear, kCIInputMaskImageKey: mask])
+                    if let img = blend?.outputImage?.cropped(to: extent), let space = CGColorSpace(name: CGColorSpace.sRGB) {
+                        out = CIContext().pngRepresentation(of: img, format: .RGBA8, colorSpace: space)
+                    }
+                }
+            } catch {}
+            DispatchQueue.main.async { done(out) }
+        }
     }
 }
 

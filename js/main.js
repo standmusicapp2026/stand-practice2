@@ -15,7 +15,7 @@ import { initNotes, renderNotes, noteId, openNote, closeAllNotes } from './notes
 import { cleanLines, cleanEdges, eraseCrossings } from './picker-lines.js';
 import { openDocument, sizesKey, makeThumb, looksBlack, looksBlank, readScoreInfo, findComposer, findSplit, PAPERS, mapDoc, contentBox, unionBox, commonGaps, pageGaps } from './score.js';
 import { openCropper, openCutter, openGluer } from './pagetools.js';
-import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad, tbFitFs, testPicture } from './inkx.js';
+import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad, tbFitFs, testPicture, putMask, pictureBlob } from './inkx.js';
 import { ELEMENTS, ELEMENT_CATS, elementAspect } from './elements.js';
 import { snapMove, guidesFor, distribute } from './guides.js';
 import { engrave } from './engrave.js';
@@ -4693,7 +4693,7 @@ function coverCrop(s, iw, ih, PS) {
 // A frame given a photo: its place, shape and style stay; the photo (and its look) fills it
 function fillFrame(frame, photo, PS) {
   const n = picSize(photo.id) || [1, 1];
-  const { pop, f, ...rest } = frame;   // (a pop-out painted for another photo would not fit this one)
+  const { pop, cut, f, ...rest } = frame;   // (a pop-out painted for another photo would not fit this one)
   const look = frameLook(frame, photo);
   return { ...rest, id: photo.id, cr: coverCrop(frame, n[0], n[1], PS), ...(look ? { f: look } : {}) };
 }
@@ -4713,7 +4713,7 @@ function fillLinks(items, i, PS) {
   const n = picSize(s.id) || [1, 1], out = items.slice();
   const mates = out.map((x, j) => (x && x.t === 'img' && x.link === s.link ? j : -1)).filter((j) => j >= 0);
   if (mates.length < 2) return items;
-  const put = (j, cr) => { const { pop, f, ...r } = out[j]; const look = j === i ? (f && typeof f === 'object' ? f : undefined) : frameLook(out[j], null); out[j] = { ...r, id: s.id, cr, ...(look ? { f: look } : {}) }; };
+  const put = (j, cr) => { const { pop, cut, f, ...r } = out[j]; const look = j === i ? (f && typeof f === 'object' ? f : undefined) : frameLook(out[j], null); out[j] = { ...r, id: s.id, cr, ...(look ? { f: look } : {}) }; };
   // (the photo covers the box round all of them, as one picture; each frame shows its own part of it)
   const ux0 = Math.min(...mates.map((j) => out[j].x - out[j].w / 2)), uy0 = Math.min(...mates.map((j) => out[j].y - out[j].h / 2));
   const ux1 = Math.max(...mates.map((j) => out[j].x + out[j].w / 2)), uy1 = Math.max(...mates.map((j) => out[j].y + out[j].h / 2));
@@ -6918,7 +6918,7 @@ async function placePicture(f) {
   // fill the place: crop the photo to its shape
   const r = P.entry.inner.getBoundingClientRect(), PS = pageSize(r);
   const cr = coverCrop(s0, pic.w, pic.h, PS);
-  const { pop, f: _f, ...keep } = s0;   // (a pop-out painted for the old photo would not fit the new one)
+  const { pop, cut, f: _f, ...keep } = s0;   // (a pop-out painted for the old photo would not fit the new one)
   const look = frameLook(s0, null);
   let after = before.slice(); after[P.i] = { ...keep, id: pic.id, cr, ...(look ? { f: look } : {}) };
   after = fillLinks(after, P.i, PS);
@@ -7307,32 +7307,87 @@ function syncPicFx(s) {
     g.append(b);
   }
   $('#picOlwRow').hidden = !s.ol; $('#picOlw').value = Math.round((s.olw || 0.008) * 1000);
-  // pop out (not for a photo in a word, nor an empty place)
-  const canPop = !!s.id && s.mask !== 'word' && s.mask !== 'bloom';
-  $('#picPopOn').hidden = !canPop; $$('#picPopOn button').forEach((b) => b.classList.toggle('on', b.dataset.v === (s.pop ? 'on' : '')));
-  $('#picPopRow').hidden = !s.pop || !canPop;
-  if (s.pop) {
+  // pop out (not for an empty place); for a photo in a word: the subject in front of the letters
+  const canPop = !!s.id, isWord = s.mask === 'word' || s.mask === 'bloom', on = !!(s.pop || s.cut);
+  $('#picPopHead').textContent = tr(isWord ? 'In front of the letters' : 'Pop out');
+  $('#picPopHint').textContent = tr(isWord ? 'The person stands in front of the word, as on a magazine cover: cut out the subject, or paint over it.' : canCutout() ? 'Part of the photo comes out of its frame, over the top: cut out the subject, or paint over that part (a head, the scroll of a cello).' : 'Part of the photo comes out of its frame, over the top: paint over that part (a head, the scroll of a cello).');
+  $('#picCut').hidden = !canPop || !canCutout(); $('#picCut').textContent = tr(CUT.busy ? 'Finding the subject…' : s.cut ? 'Cut out again' : 'Cut out the subject'); $('#picCut').disabled = CUT.busy;
+  $('#picPopOn').hidden = !canPop; $$('#picPopOn button').forEach((b) => b.classList.toggle('on', b.dataset.v === (on ? 'on' : '')));
+  $('#picPopRow').hidden = !on || !canPop;
+  $('#picPopTRow').hidden = isWord;
+  $('#picPopPaint').textContent = tr(s.cut ? 'Paint or erase to adjust' : isWord ? 'Paint over the subject' : 'Paint what pops out');
+  $('#picPopBgHead').textContent = tr(isWord ? 'The letters' : 'Inside the frame');
+  if (on) {
     $('#picPopT').value = Math.round((s.pop.t ?? 0.22) * 100);
     const bg = $('#picPopBg'); bg.textContent = '';
     for (const c of ['', ...pageColours(Sel.entry).filter((x) => x !== '#ffffff'), '#ffffff', '#f3c54b', '#e8907a', '#6a8fb5', '#7cc47f', '#b493e0'].slice(0, 12)) {
       const b = el('button', 'tp-col' + ((s.pop.bg || '') === c ? ' on' : '')); b.style.setProperty('--c', c || 'transparent');
       if (!c) { b.classList.add('photo'); b.setAttribute('aria-label', 'The photo'); } else b.setAttribute('aria-label', 'Colour ' + c);
-      b.addEventListener('click', () => { picEdit((x) => ({ ...x, pop: { ...x.pop, bg: c || undefined } })); syncPicFx(selPic()); });
+      b.addEventListener('click', () => { picEdit((x) => ({ ...x, pop: { st: [], ...x.pop, bg: c || undefined } })); syncPicFx(selPic()); });
       bg.append(b);
     }
   }
 }
+// Cut out the subject: on the iPad and iPhone (iOS 17 and later) the system finds the person (or the
+// cello, the animal...) in the photo and gives a mask of it at the photo's size; it is kept with the
+// photo (s.cut) and fills what pops out of the frame, or stands in front of a word. Paint and Erase
+// still add to it or take from it. Where the system cannot, the button is not there.
+const CUT = { busy: false, wait: new Map() };
+function canCutout() { return !!globalThis.__cutoutTest || !!(NATIVE && NATIVE.standCutout && window.standCaps && window.standCaps.cutout); }
+function findSubject(blob) {
+  if (globalThis.__cutoutTest) return Promise.resolve(globalThis.__cutoutTest(blob));
+  return new Promise((res) => {
+    const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    CUT.wait.set(id, res);
+    setTimeout(() => { if (CUT.wait.has(id)) { CUT.wait.delete(id); res(null); } }, 40000);
+    b64Of(blob).then((img) => NATIVE.standCutout.postMessage({ id, img })).catch(() => { CUT.wait.delete(id); res(null); });
+  });
+}
+window.standCutoutDone = (msg) => {
+  const r = msg && CUT.wait.get(msg.id); if (!r) return; CUT.wait.delete(msg.id);
+  if (!msg.png) { r(null); return; }
+  try { const bin = atob(msg.png), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); r(new Blob([u], { type: 'image/png' })); } catch { r(null); }
+};
+async function cutOutSubject() {
+  const entry = Sel.entry, s0 = selPic(); if (!entry || !s0 || !s0.id || CUT.busy) return;
+  // (a change just made in the panel is its own undo step, before the cut-out)
+  clearTimeout(PICX.t); if (PICX.before) { pushUndo(entry.layer.key, PICX.before, entry.layer.items.slice()); PICX.before = null; }
+  CUT.busy = true; syncPicFx(s0); inkHint(tr('Finding the subject…'), 20000);
+  let ok = false;
+  try {
+    const blob = await pictureBlob(s0.id), mask = blob ? await findSubject(blob) : null;
+    if (!mask) return;
+    const mid = await putMask(mask);
+    const items = entry.layer.items; let i = items.indexOf(s0); if (i < 0) i = items.findIndex((x) => x.t === 'img' && x.id === s0.id); if (i < 0) return;
+    const before = items.slice(), after = before.slice(), s = before[i], word = s.mask === 'word' || s.mask === 'bloom';
+    let pop = s.pop;
+    if (!pop) {
+      if (word) pop = { st: [] };
+      else { const PS = pageSize(entry.inner.getBoundingClientRect()); pop = { t: +clamp(1 - (s.w * PS[0]) / (s.h * PS[1]), 0.15, 0.45).toFixed(3), st: [] }; }
+    }
+    after[i] = { ...s, cut: mid, pop, ...(word ? {} : { mask: s.mask || 'circle' }) };
+    entry.layer.setItems(after); pushUndo(entry.layer.key, before, after.slice());
+    ok = true;
+    if (Sel.entry === entry && Sel.idx.length === 1 && Sel.idx[0] === i) { makeSelection(entry, [i]); openPicPop('effects'); }
+    inkHint(tr(word ? 'The subject stands in front of the letters. Paint or Erase to adjust it.' : 'The subject comes out of the frame. Paint or Erase to adjust it.'), 3600);
+  } catch (e) { nlog && nlog('cutout: ' + (e && e.message)); } finally {
+    CUT.busy = false; const s1 = selPic(); if (s1 && !$('#picPop').hidden) syncPicFx(s1);
+    if (!ok) inkHint(tr('No clear subject was found in this photo. Paint over it instead.'), 3600);
+  }
+}
+$('#picCut').addEventListener('click', () => cutOutSubject());
 // Pop out: on, the photo gets room above its frame (a circle unless it has a shape) and the brush
 // opens at once, so what to do next is plain; off, the photo is as it was
 $$('#picPopOn button').forEach((b) => b.addEventListener('click', () => {
-  const on = !!b.dataset.v, s0 = selPic(); if (!s0 || on === !!s0.pop) return;
+  const on = !!b.dataset.v, s0 = selPic(); if (!s0 || on === !!(s0.pop || s0.cut)) return;
+  if (on && (s0.mask === 'word' || s0.mask === 'bloom')) { picEdit((s) => ({ ...s, pop: { st: [] } })); startPopPaint(); return; }
   if (on) {
     // (the frame is drawn lower in the same box: the photo keeps its place and size)
     // (as round a circle as the photo allows: the room above is what the photo has beyond a square)
     const PS = pageSize(Sel.entry.inner.getBoundingClientRect()), t = +clamp(1 - (s0.w * PS[0]) / (s0.h * PS[1]), 0.15, 0.45).toFixed(3);
     picEdit((s) => ({ ...s, mask: s.mask || 'circle', pop: { t, st: [] } }));
     startPopPaint();
-  } else { picEdit((s) => (({ pop, ...r }) => r)(s)); syncPicFx(selPic()); }
+  } else { picEdit((s) => (({ pop, cut, ...r }) => r)(s)); syncPicFx(selPic()); }
 }));
 $('#picPopPaint').addEventListener('click', () => startPopPaint());
 $('#picPopT').addEventListener('input', (e) => picEdit((s) => ({ ...s, pop: { ...s.pop, t: +e.target.value / 100 } })));
