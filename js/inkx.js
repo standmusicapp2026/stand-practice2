@@ -557,7 +557,8 @@ export function drawPicture(ctx, s, W, H) {
     if (s.fx || s.fy) ctx.scale(s.fx ? -1 : 1, s.fy ? -1 : 1);   // the letters never mirror
     if (shd) setShadow(ctx, shd, m);
     const T = ctx.getTransform(), k = Math.min(3, Math.hypot(T.a, T.b) || 1);
-    ctx.drawImage(wordCanvas(s, p.ready ? p : null, w, h, k), -w / 2, -h / 2, w, h);
+    // (the letters may show the photo, a colour, or nothing: the subject alone)
+    if (!(s.pop && s.pop.bg === 'none')) ctx.drawImage(wordCanvas(s, p.ready ? p : null, w, h, k), -w / 2, -h / 2, w, h);
     // the subject in front of the letters (cut out, or painted): the person stands over the word
     if (p.ready && s.id && (s.cut || (s.pop && s.pop.st && s.pop.st.length))) {
       ctx.shadowColor = 'transparent';
@@ -614,11 +615,13 @@ function popPath(ctx, s, w, h, rr) {
   ctx.restore();
 }
 function drawPopOut(ctx, s, p, w, h, rr, shd, W) {
-  const bg = s.pop.bg || '';
+  const bg = s.pop.bg || '', none = bg === 'none';
   popPath(ctx, s, w, h, rr);
-  if (shd || bg) { ctx.fillStyle = bg || '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; ctx.shadowBlur = 0; }
+  // (bg 'none': no frame at all, the subject alone)
+  if (!none && (shd || bg)) { ctx.fillStyle = bg || '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; ctx.shadowBlur = 0; }
+  if (none) { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; }
   if (p.ready && !bg) { ctx.save(); ctx.clip(); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lookCanvas(s, p), -w / 2, -h / 2, w, h); ctx.restore(); }
-  if (s.ol) { popPath(ctx, s, w, h, rr); ctx.strokeStyle = s.ol; ctx.lineWidth = Math.max(1, (s.olw || 0.008) * W); ctx.lineJoin = 'round'; ctx.stroke(); }
+  if (s.ol && !none) { popPath(ctx, s, w, h, rr); ctx.strokeStyle = s.ol; ctx.lineWidth = Math.max(1, (s.olw || 0.008) * W); ctx.lineJoin = 'round'; ctx.stroke(); }
   if (p.ready && ((s.pop.st && s.pop.st.length) || s.cut)) {
     const T = ctx.getTransform(), k = Math.min(3, Math.hypot(T.a, T.b) || 1);
     ctx.drawImage(popCanvas(s, p, w, h, k), -w / 2, -h / 2, w, h);
@@ -632,10 +635,44 @@ function popCanvas(s, p, w, h, k) {
   const f = s.f || LOOK_DEFAULT, cr = s.cr || [0, 0, 1, 1];
   // (the subject's cut-out first, when there is one: the painted strokes then add to it or rub out)
   const cm = s.cut ? picture(s.cut) : null, cmOk = !!(cm && cm.ready && cm.img.naturalWidth);
-  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw, f.bl || 0, s.cut || '', cmOk ? 1 : 0].join('|');
+  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw, f.bl || 0, s.cut || '', cmOk ? 1 : 0, s.cutc ? 1 : 0].join('|');
   const st0 = (s.pop && s.pop.st) || [], holder = s.pop || s;
   const had = pops.get(holder); if (had && had.key === key) return had.c;
   const cw = Math.max(1e-6, cr[2] - cr[0]), ch = Math.max(1e-6, cr[3] - cr[1]);
+  // (a mask of the strokes: each in turn adds (in front) or takes away (behind); base: start full)
+  const strokes = (base) => {
+    const k = document.createElement('canvas'); k.width = Wc; k.height = Hc;
+    const q = k.getContext('2d'); q.lineCap = 'round'; q.lineJoin = 'round'; q.strokeStyle = '#000'; q.fillStyle = '#000';
+    if (base) q.fillRect(0, 0, Wc, Hc);
+    for (const st of st0) {
+      const pts = (st.p || []).map(([u, v]) => [((u - cr[0]) / cw) * Wc, ((v - cr[1]) / ch) * Hc]), lw = Math.max(1, (2 * (st.r || 0.03) / cw) * Wc);
+      if (!pts.length) continue;
+      q.globalCompositeOperation = st.e ? 'destination-out' : 'source-over';
+      q.lineWidth = lw; q.beginPath(); q.moveTo(pts[0][0], pts[0][1]);
+      if (pts.length === 1) q.lineTo(pts[0][0] + 0.01, pts[0][1]); else for (const pt of pts.slice(1)) q.lineTo(pt[0], pt[1]);
+      q.stroke();
+    }
+    return k;
+  };
+  // A cut-out with its own clean edge (its colours taken from inside the subject, cutrefine.js): the
+  // subject as it was cut, less what was painted behind, then what was painted in front from the photo
+  if (cmOk && s.cutc) {
+    const c = document.createElement('canvas'); c.width = Wc; c.height = Hc;
+    const g3 = c.getContext('2d'); g3.imageSmoothingQuality = 'high';
+    g3.drawImage(lookCanvas({ ...s, id: s.cut }, cm), 0, 0, Wc, Hc);
+    if (st0.length) {
+      const soft = Math.max(0.6, Wc / 500).toFixed(2), keep = strokes(true), add = strokes(false);
+      g3.globalCompositeOperation = 'destination-in'; try { g3.filter = `blur(${soft}px)`; } catch {} g3.drawImage(keep, 0, 0); g3.filter = 'none';
+      const a2 = document.createElement('canvas'); a2.width = Wc; a2.height = Hc; const q2 = a2.getContext('2d');
+      try { q2.filter = `blur(${soft}px)`; } catch {} q2.drawImage(add, 0, 0); q2.filter = 'none';
+      q2.globalCompositeOperation = 'source-in'; q2.imageSmoothingQuality = 'high'; q2.drawImage(lookCanvas(s, p), 0, 0, Wc, Hc);
+      g3.globalCompositeOperation = 'source-over'; g3.drawImage(a2, 0, 0);
+      keep.width = add.width = a2.width = 0;
+    }
+    if (had && had.c) { had.c.width = 0; had.c.height = 0; }
+    pops.set(holder, { key, c });
+    return c;
+  }
   const m = document.createElement('canvas'); m.width = Wc; m.height = Hc;
   const g = m.getContext('2d'); g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#000'; g.fillStyle = '#000';
   if (cmOk) { const iw = cm.img.naturalWidth, ih = cm.img.naturalHeight; g.imageSmoothingQuality = 'high'; g.drawImage(cm.img, cr[0] * iw, cr[1] * ih, cw * iw, ch * ih, 0, 0, Wc, Hc); }
