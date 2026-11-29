@@ -1,8 +1,11 @@
 // Standard MIDI file (type 1) of a score: one track for each instrument, played as Stand plays it
 // (repeats, endings, D.C., dynamics, articulations, ornaments written out, rit. and accel.).
-// The time is kept exactly by counting in seconds: one quarter note of the file is one second
-// (60 beats a minute), so every slowing and speeding comes out as it sounds.
+// The notes are placed in musical time (beats and bars, as Sibelius, Dorico and MuseScore write MIDI),
+// with a tempo on every beat taken from how Stand plays it, so rit., accel. and fermatas still sound
+// in a DAW while the notes stay on the beat; time signatures where they change, a pickup bar as a
+// short first bar.
 import { buildTimeline } from './playback.js';
+import { timeAt, barTicks, pickupOf, expandBarRepeats } from './model.js';
 
 // the General MIDI program for each of Stand's sounds
 const PROGRAM = {
@@ -29,17 +32,45 @@ function track(events) {
   return chunk('MTrk', data);
 }
 
-export function toMidi(score) {
+export function toMidi(score0) {
+  const score = expandBarRepeats(score0);
   const tl = buildTimeline(score, { humanize: false });
-  const tick = (sec) => Math.round(sec * PPQ);
+  const order = tl.order, bs = tl.barStart, tAt = tl.tAt;
+  // the played bars, one after another, in ticks (480 to the quarter, as in the score)
+  const kTick = [0]; for (let k = 0; k < order.length; k++) kTick.push(kTick[k] + barTicks(timeAt(score, order[k])));
+  // which time through a bar a note belongs to: the pass whose start is nearest before it
+  const passOf = (n) => { let best = -1; for (let k = 0; k < order.length; k++) { if (order[k] !== n.m) continue; if (bs[k] <= n.t + 0.25) best = k; else if (best < 0) best = k; } return best; };
+  // seconds a tick at a place of the music (the speed there, from the time map)
+  const secPerTick = (k, pos) => { const L = barTicks(timeAt(score, order[k])); const a = Math.max(0, Math.min(pos, L - 60)), b = Math.min(L, a + 120); const d = tAt(k, b) - tAt(k, a); return d > 0 ? d / (b - a) : 60 / (96 * 480); };
+  const tickOf = (n) => {
+    const k = passOf(n); if (k < 0) return { on: Math.round(n.t / (60 / (96 * 480))), off: 0 };
+    const pos = n.pos || 0, on0 = kTick[k] + pos, spt = secPerTick(k, pos);
+    const on = Math.max(0, Math.round(on0 + (n.t - tAt(k, pos)) / spt));   // (a grace note: a little before or on the beat)
+    // (no note runs past the end of the piece: the file ends at the final barline)
+    return { on, off: Math.min(kTick[order.length], on + Math.max(10, Math.round(Math.max(0.02, n.dur) / spt))) };
+  };
   const tracks = [];
-  // the first track: the name, the time (60 beats a minute: a beat is a second) and the first metre
-  const t0 = (score.measures[0] && score.measures[0].time) || [4, 4];
-  const meta = [
-    [0, 0, [0xff, 0x03, ...vlq(str(score.title || 'Score').length), ...str(score.title || 'Score')]],
-    [0, 0, [0xff, 0x51, 3, 0x0f, 0x42, 0x40]],
-    [0, 0, [0xff, 0x58, 4, t0[0], Math.round(Math.log2(t0[1])), 24, 8]],
-  ];
+  const meta = [[0, 0, [0xff, 0x03, ...vlq(str(score.title || 'Score').length), ...str(score.title || 'Score')]]];
+  // time signatures: where they change, the pickup as a bar of its own length
+  let lastSig = '';
+  order.forEach((m, k) => {
+    const t = timeAt(score, m), len = barTicks(t);
+    let num = t[0], den = t[1];
+    if (len !== barTicks(t.slice(0, 2))) { for (const d of [den, 8, 16, 32]) { const u = 1920 / d; if (len % u === 0) { num = len / u; den = d; break; } } }
+    const sig = num + '/' + den;
+    if (sig !== lastSig) { meta.push([kTick[k], 0, [0xff, 0x58, 4, num, Math.round(Math.log2(den)), 24, 8]]); lastSig = sig; }
+  });
+  // a tempo on every beat (only where it changes)
+  let lastUs = -1;
+  order.forEach((m, k) => {
+    const t = timeAt(score, m), len = barTicks(t), beat = 1920 / t[1] * (t[1] === 8 && t[0] % 3 === 0 && t[0] > 3 ? 3 : 1);
+    for (let p = 0; p < len; p += beat) {
+      const d = tAt(k, Math.min(len, p + beat)) - tAt(k, p), ticks = Math.min(len, p + beat) - p;
+      const us = Math.max(1, Math.round((d / ticks) * 480 * 1e6));
+      if (!(Math.abs(us - lastUs) <= lastUs * 0.01)) { meta.push([kTick[k] + p, 0, [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255]]); lastUs = us; }
+    }
+  });
+  if (!meta.some((e) => e[2][1] === 0x51)) meta.push([0, 0, [0xff, 0x51, 3, 0x09, 0x89, 0x68]]);
   tracks.push(track(meta));
   // one track per instrument, each on its own channel (10 is kept for drums)
   let ch = 0;
@@ -56,13 +87,13 @@ export function toMidi(score) {
     const lastOff = new Map();   // key → its note-off, moved earlier when the same key sounds again
     for (const n of mine.slice().sort((a, b) => a.t - b.t)) {
       const pr = n.kind === 'pizz' ? PROGRAM.pizz : n.kind === 'trem' ? PROGRAM.tremolo : PROGRAM[n.sid] ?? 0;
-      if (pr !== prog && !unpitched) { ev.push([tick(n.t), 1, [0xc0 | c, pr]]); prog = pr; }
-      const on = tick(n.t), off = Math.max(on + 1, tick(n.t + Math.max(0.02, n.dur)));
+      const { on, off } = tickOf(n);
+      if (pr !== prog && !unpitched) { ev.push([on, 1, [0xc0 | c, pr]]); prog = pr; }
       const key = Math.max(0, Math.min(127, Math.round(n.midi)));
       const vel = Math.max(1, Math.min(127, Math.round(20 + (n.vel || 0.6) * 107)));
       const prev = lastOff.get(key);
       if (prev && prev[0] > on) prev[0] = on;
-      const offEv = [off, 0, [0x80 | c, key, 0]];
+      const offEv = [Math.max(on + 1, off), 0, [0x80 | c, key, 0]];
       ev.push([on, 2, [0x90 | c, key, vel]], offEv);
       lastOff.set(key, offEv);
     }
