@@ -6658,6 +6658,8 @@ const LAY_PALS = [
   { k: 'forest', label: 'Forest', inv: 1, nh: 150, ns: 0.22, ah: 85, as: 0.4, sw: ['#14211b', '#b9c98a'] },
   { k: 'rose', label: 'Rose', nh: 350, ns: 0.3, ah: 345, as: 0.45, sw: ['#fbf3f3', '#9b3b4f'] },
   { k: 'wine', label: 'Wine', inv: 1, nh: 345, ns: 0.3, ah: 35, as: 0.6, sw: ['#241018', '#d8b47a'] },
+  // (sand paper with a deep teal: the navy, teal and beige of editorial magazines)
+  { k: 'teal', label: 'Teal & sand', nh: 38, ns: 0.22, ah: 182, as: 0.5, sw: ['#f2ede3', '#2e6b68'] },
   { k: 'ocean', label: 'Ocean', nh: 205, ns: 0.25, ah: 200, as: 0.55, sw: ['#f1f6fa', '#1f5f8b'] },
   { k: 'terracotta', label: 'Terracotta', nh: 28, ns: 0.35, ah: 14, as: 0.55, sw: ['#fbf1e8', '#b5532f'] },
   { k: 'lavender', label: 'Lavender', nh: 262, ns: 0.2, ah: 272, as: 0.38, sw: ['#f5f3fa', '#5d4a8c'] },
