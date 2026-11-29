@@ -10895,9 +10895,7 @@ function dockReading(r) {
   $('#tdCents').textContent = Math.abs(r.cents) < 3 ? '✓' : (r.cents > 0 ? '+' : '−') + Math.abs(r.cents).toFixed(0);
   $('#tuneDock').classList.toggle('intune', Math.abs(r.cents) < 3);
 }
-try {
-  new IntersectionObserver((es) => { for (const e of es) { const d = $('#tuneDock'); d.hidden = e.isIntersecting || !tuner.running; } }, { root: $('#tab-tune'), threshold: 0.15 }).observe($('#tunerFace'));
-} catch {}
+// (no small tuner that stays at the top when the dial scrolls away: a bar that always stays was not wanted)
 function miniReading(r) {
   if (!TU.mini) return;
   const box = $('#miniTuner');
