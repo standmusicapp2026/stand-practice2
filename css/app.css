@@ -2357,6 +2357,14 @@ body.phone .lg-prev-card { flex-direction: column; padding: 14px; gap: 14px; }
 body.phone #lgPrevC { height: min(46vh, 520px); width: auto; max-width: 100%; }
 body.phone #lgPrevC.land { height: auto; width: 100%; }
 body.phone .lg-prev-pages canvas { width: 40px; }
+/* the iPhone sideways: the page beside its name and buttons, all on the screen */
+@media (orientation: landscape) {
+  body.phone .lg-prev-card { flex-direction: row; align-items: center; max-height: calc(100vh - 24px); overflow-y: auto; }
+  body.phone #lgPrevC { height: min(78vh, 340px); width: auto; }
+  body.phone #lgPrevC.land { height: auto; width: min(48vw, 420px); }
+  body.phone .lg-prev-side { width: 240px; }
+  body.phone .lg-prev-side b { font-size: 18px; }
+}
 body.phone #lgPrevC { height: min(58vh, 560px); }
 body.phone #lgPrevC.land { width: 86vw; }
 body.phone .lg-prev-side { width: 100%; }
