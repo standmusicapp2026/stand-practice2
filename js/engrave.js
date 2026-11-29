@@ -310,9 +310,10 @@ function layout(m) {
     // words under the notes, all on one line below the lowest thing
     const labs = sys.cols.filter((c) => c.lab);
     if (labs.length) {
-      const ly = Math.min(sys.bot, -1.2) - 1.7;
-      for (const c of labs) P({ k: 't', txt: String(c.lab), x: c.x, y: ly, s: 1.45, al: 'center' });
-      sys.bot = ly - 0.5;
+      // (a word of several lines, such as the figures of a figured bass, one under another)
+      const ly = Math.min(sys.bot, -1.2) - 1.7, rows = Math.max(...labs.map((c) => String(c.lab).split('\n').length));
+      for (const c of labs) String(c.lab).split('\n').forEach((w, j) => P({ k: 't', txt: w, x: c.x, y: ly - j * 1.55, s: 1.45, al: 'center' }));
+      sys.bot = ly - 0.5 - (rows - 1) * 1.55;
     }
     if (li === 0 && m.title) { const ty = Math.max(sys.top, 5.2) + 1.4; P({ k: 't', txt: m.title, x: 0, y: ty, s: 1.75, al: 'left', it: 1 }); sys.top = ty + 1.6; }
     // (every staff gets the same least room above and below, so staves on a page line up)

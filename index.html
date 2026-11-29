@@ -489,7 +489,8 @@
     <div class="ctl"><div class="ctl-head"><span>Opacity</span></div><input type="range" id="spAlpha" min="10" max="100" value="100"></div>
   </div>
   <div class="ink-pop pic-pop" id="picPop" hidden>
-    <div class="seg full" id="picTabs"><button data-v="adjust" class="on">Adjust</button><button data-v="style">Style</button><button data-v="effects">Effects</button></div>
+    <div class="seg full" id="picTabs" hidden><button data-v="adjust" class="on">Adjust</button><button data-v="style">Style</button><button data-v="effects">Effects</button></div>
+    <div class="pic-title" id="picTitle">Adjust</div>
     <div id="picAdjust">
       <div class="ctl"><div class="ctl-head"><span>Light</span></div><input type="range" data-f="b" min="-100" max="100" value="0"></div>
       <div class="ctl"><div class="ctl-head"><span>Contrast</span></div><input type="range" data-f="c" min="-100" max="100" value="0"></div>
@@ -516,12 +517,15 @@
       <div class="ctl" id="picOlwRow"><div class="ctl-head"><span>Outline width</span></div><input type="range" id="picOlw" min="2" max="40" value="8"></div>
       <div class="ctl"><div class="ctl-head"><span>Round corners</span></div><input type="range" id="picRound" min="0" max="100" value="0"></div>
       <div class="ctl"><div class="ctl-head"><span>Opacity</span></div><input type="range" id="picAlpha" min="10" max="100" value="100"></div>
-      <div class="ctl-head"><span id="picPopHead">Pop out</span></div>
-      <p class="hint" id="picPopHint">Part of the photo comes out of its frame, over the top: paint over that part (a head, the scroll of a cello).</p>
-      <button class="btn primary pic-cut" id="picCut" hidden>Cut out the subject</button>
+    </div>
+    <div id="picCutP" hidden>
+      <p class="hint" id="picPopHint">Part of the photo comes out of its frame. Paint in front or behind to choose which parts.</p>
+      <div class="ctl-head"><span id="picPopHead">Comes out of the frame</span></div>
       <div class="seg full" id="picPopOn"><button data-v="">Off</button><button data-v="on">On</button></div>
       <div id="picPopRow" hidden>
-        <button class="btn primary" id="picPopPaint">Paint what pops out</button>
+        <div class="ctl-head"><span>Brush</span></div>
+        <div class="seg full" id="picBrush"><button data-v="front">Paint in front</button><button data-v="behind">Paint behind</button></div>
+        <button class="btn pic-cut" id="picCut" hidden>Find the subject again</button>
         <div class="ctl" id="picPopTRow"><div class="ctl-head"><span>Room above the frame</span></div><input type="range" id="picPopT" min="5" max="50" value="22"></div>
         <div class="ctl-head"><span id="picPopBgHead">Inside the frame</span></div><div class="tp-cols" id="picPopBg"></div>
       </div>

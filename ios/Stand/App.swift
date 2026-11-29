@@ -645,12 +645,27 @@ enum SubjectCutter {
             var out: Data?
             let handler = VNImageRequestHandler(cgImage: image, options: [:])
             let request = VNGenerateForegroundInstanceMaskRequest()
+            // (a person's own outline, at its best quality: finer in the hair than the subject's mask)
+            let person = VNGeneratePersonSegmentationRequest()
+            person.qualityLevel = .accurate
+            person.outputPixelFormat = kCVPixelFormatType_OneComponent8
             do {
                 try handler.perform([request])
                 if let obs = request.results?.first, !obs.allInstances.isEmpty {
+                    // every subject found, at the photo's full size
                     let buffer = try obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
-                    let mask = CIImage(cvPixelBuffer: buffer)
                     let extent = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+                    var mask = CIImage(cvPixelBuffer: buffer)
+                    // where there is a person, the person's outline is added (the hair the subject's mask
+                    // missed), but only near the subject found, so nobody else in the photo comes along
+                    if (try? handler.perform([person])) != nil, let pb = person.results?.first?.pixelBuffer {
+                        var pm = CIImage(cvPixelBuffer: pb)
+                        pm = pm.transformed(by: CGAffineTransform(scaleX: extent.width / max(1, pm.extent.width), y: extent.height / max(1, pm.extent.height)))
+                        let near = mask.applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: 8]).cropped(to: extent)
+                        let hair = pm.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: near]).cropped(to: extent)
+                        mask = hair.applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: mask]).cropped(to: extent)
+                    }
+                    // (the edge is cleaned on the page: snapped to the photo, the halo taken out, cutrefine.js)
                     let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: extent)
                     let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: extent)
                     let blend = CIFilter(name: "CIBlendWithMask", parameters: [kCIInputImageKey: black, kCIInputBackgroundImageKey: clear, kCIInputMaskImageKey: mask])
