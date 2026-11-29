@@ -8561,7 +8561,10 @@ function pointerEnd(e) {
     const pgEntry = entryAt(e.clientX, e.clientY);
     let sideTap = e.clientX > window.innerWidth * 0.9 || e.clientX < window.innerWidth * 0.1;
     if (!sideTap && pgEntry) { const pr = pgEntry.pg.getBoundingClientRect(); const fx = (e.clientX - pr.left) / pr.width; sideTap = (fx > 0.88 && pgEntry === V.pages[V.pages.length - 1]) || (fx < 0.12 && pgEntry === V.pages[0]); }
-    if (V.inking && NBK() && sideTap && !Sel.entry) { if (e.clientX > window.innerWidth / 2) turn(1); else turn(-1); return; }
+    // (pages one under the other: a tap never turns the page — the column is moved with the finger, and
+    // a tap that stops it gliding leaves it where it is)
+    const colTap = scrollReady() && NBK();
+    if (V.inking && NBK() && sideTap && !Sel.entry && !colTap) { if (e.clientX > window.innerWidth / 2) turn(1); else turn(-1); return; }
     if (V.inking && NBK()) {
       const hit = objectAt(e.clientX, e.clientY, INK.tool === 'select');
       if (hit) {
@@ -8583,8 +8586,8 @@ function pointerEnd(e) {
     lastTap = { t: now(), x: e.clientX, y: e.clientY };
     // a tap near the top, where the toolbar lives, brings the toolbar back (never turns a page)
     if ($('#score').classList.contains('chrome-off') && e.clientY < stage.getBoundingClientRect().top + 80) { showChrome(true); return; }
-    if (e.clientX > w * 0.68) turn(1);
-    else if (e.clientX < w * 0.32) turn(-1);
+    if (e.clientX > w * 0.68 && !colTap) turn(1);
+    else if (e.clientX < w * 0.32 && !colTap) turn(-1);
     // writing on a score: a finger tap in the middle shows or hides the writing tools
     else if (V.inking && !NBK() && e.pointerType !== 'pen') { if ($('#inkbar').classList.contains('away')) { inkBarBack(); inkBarAwaySoon(); } else inkBarAwayNow(); }
     else showChrome($('#score').classList.contains('chrome-off'));
