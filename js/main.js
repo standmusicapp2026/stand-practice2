@@ -1966,7 +1966,8 @@ async function openScore(id, opts = {}) {
   else chromeTimer = setTimeout(() => showChrome(false), 2500);
 }
 // (the version the app itself says, when it says it)
-try { const v = window.standCaps && window.standCaps.version; if (v) $('#appVersion').textContent = 'Stand ' + v; } catch {}
+// (the version and the build, as TestFlight names them, so a problem can be matched to what was sent)
+try { const v = window.standCaps && window.standCaps.version, b = window.standCaps && window.standCaps.build; if (v) $('#appVersion').textContent = 'Stand ' + v + (b ? ' (' + b + ')' : ''); } catch {}
 function updateScrub() { $('#pageRange').max = V.doc.pages; $('#pageScrub').hidden = V.doc.pages < 3; }
 const step0 = (fn) => { try { fn(); } catch (e) { console.warn(e); } };
 async function closeScore() {
