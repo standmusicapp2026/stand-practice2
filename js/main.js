@@ -1602,6 +1602,8 @@ function renderWorkList(list, limit) {
     const li = el('li'); const b = el('button');
     // (where it comes from, on every result: IMSLP here, Mutopia in its own list below)
     const main = el('div', 'w-main'), cl = el('div', 'w-comp', composer); cl.append(el('span', 'w-src', 'IMSLP')); main.append(el('div', 'w-title', work), cl);
+    // (a piece that is part of this work: said, so the bigger work is not a surprise)
+    if (r.part) main.append(el('div', 'w-inst', tr('Includes') + ' ' + r.part));
     const chev = icon('i-back'); chev.classList.add('chev');
     b.append(main, chev);
     b.addEventListener('click', () => openWork(r.title));

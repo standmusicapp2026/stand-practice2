@@ -256,6 +256,19 @@ export async function searchWorks(q, onEarly, pin) {
     extra.forEach((t, i) => { if (seen.has(t)) return; seen.add(t); results.push({ title: t, score: mine.has(t) && i < 5 ? 0.62 - i * 0.02 : 0.2 }); });
     results.sort((a, b) => b.score - a.score);
   }
+  // A piece known by its own name that is part of a bigger work ("Nimrod", "The Swan", "Träumerei",
+  // "Après un rêve"): Wikidata says which work it belongs to, and that work's IMSLP page comes first,
+  // saying what is in it. Asked when the words found nothing good.
+  if (!results.length || results[0].score < 0.75) {
+    const parts = await wikidataParts(q).catch(() => []);
+    const seen = new Map(results.map((r) => [r.title, r]));
+    parts.reverse().forEach((p) => {
+      const had = seen.get(p.title);
+      if (had) { had.score = Math.max(had.score, 0.8); if (p.part) had.part = p.part; }
+      else { const r = { title: p.title, score: 0.8, part: p.part }; seen.set(p.title, r); results.push(r); }
+    });
+    results.sort((a, b) => b.score - a.score);
+  }
   if (results.length < 5) {
     const extra = await wikidataSearch(q).catch(() => []);
     const seen = new Set(results.map((r) => r.title));
@@ -299,6 +312,33 @@ async function findComposerCategory(q) {
   return null;
 }
 
+// Wikidata's own search (it knows names in many languages and forgives the spelling): each piece
+// found, with its IMSLP page, or the IMSLP page of the work it is part of.
+export async function wikidataParts(q) {
+  const api = (o) => fetch('https://www.wikidata.org/w/api.php?' + new URLSearchParams({ ...o, format: 'json', origin: '*' })).then((r) => r.json());
+  const d = await api({ action: 'query', list: 'search', srsearch: q, srlimit: '6' });
+  const ids = ((d.query && d.query.search) || []).map((x) => x.title).filter((t) => /^Q\d+$/.test(t));
+  if (!ids.length) return [];
+  const e = await api({ action: 'wbgetentities', ids: ids.join('|'), props: 'claims|labels', languages: 'en' });
+  const val = (ent, p) => { const c = ent && ent.claims && ent.claims[p]; const v = c && c[0] && c[0].mainsnak.datavalue; return v ? v.value : null; };
+  const out = [], parents = [];
+  for (const id of ids) {
+    const ent = e.entities && e.entities[id]; if (!ent) continue;
+    const label = ent.labels && ent.labels.en ? ent.labels.en.value : '';
+    const page = val(ent, 'P839');
+    if (page && !String(page).startsWith('Category:')) { out.push({ title: String(page).replace(/_/g, ' ') }); continue; }
+    const par = val(ent, 'P361');
+    if (par && par.id) parents.push({ id: par.id, label });
+  }
+  if (parents.length) {
+    const pe = await api({ action: 'wbgetentities', ids: [...new Set(parents.map((x) => x.id))].join('|'), props: 'claims' });
+    for (const x of parents) {
+      const page = val(pe.entities && pe.entities[x.id], 'P839');
+      if (page && !String(page).startsWith('Category:')) out.push({ title: String(page).replace(/_/g, ' '), part: x.label });
+    }
+  }
+  const seen = new Set(); return out.filter((r) => (seen.has(r.title) ? false : (seen.add(r.title), true))).slice(0, 4);
+}
 async function wikidataSearch(q) {
   const u = 'https://www.wikidata.org/w/api.php?' + new URLSearchParams({ action: 'query', list: 'search', srsearch: q + ' haswbstatement:P839', srlimit: '8', format: 'json', origin: '*' });
   const d = await fetch(u).then((r) => r.json());
