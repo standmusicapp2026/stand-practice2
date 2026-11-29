@@ -271,6 +271,9 @@ function showPanel(name, tab) {
     syncLink();
     // the camera is opened ahead when the last recording was a video, so Record starts at once
     clearTimeout(VW.t);
+    // (each time Record opens, the video takes the shape the iPhone or iPad is held in — upright held
+    // upright, as a selfie — until Vertical or Horizontal is chosen here)
+    if (S.cam !== 'iphone') S.vidShape = null;
     recPreview();
   }
 }
@@ -11601,7 +11604,11 @@ async function recPreview(on = true) {
       NV.preview = true;
       NATIVE.standVideo.postMessage({ cmd: 'preview', front: S.cam === 'user', rect: [r.left, r.top, r.width, r.height] });
     };
-    place(); clearTimeout(recPreview.pt); recPreview.pt = setTimeout(place, 380);
+    // (the box changes shape with a short animation: the camera's picture follows it frame by frame,
+    // instead of waiting and jumping)
+    place(); cancelAnimationFrame(recPreview.pf); const t0 = performance.now();
+    const follow = () => { place(); if (performance.now() - t0 < 450) recPreview.pf = requestAnimationFrame(follow); };
+    recPreview.pf = requestAnimationFrame(follow);
     return;
   }
   const want = on && openPanel === 'record' && S.cam !== 'iphone' && !recState && !!(navigator.mediaDevices && window.MediaRecorder);

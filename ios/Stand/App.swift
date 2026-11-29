@@ -1230,6 +1230,24 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
     }
 
     private func configure() {
+        let position: AVCaptureDevice.Position = front ? .front : .back
+        // Front to back with the camera already on: only the camera itself is swapped, while it runs
+        // (the sound, the microphone and the rest stay as they are) — quick, with no black pause.
+        if session.isRunning, let old = session.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first(where: { $0.device.hasMediaType(.video) }) {
+            if old.device.position == position { DispatchQueue.main.async { self.opening = false; self.showPreviewIfNeeded(); self.orientationChanged(); self.startLevels(); self.emit(["type": "ready"]) }; return }
+            if let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position), let videoIn = try? AVCaptureDeviceInput(device: camera) {
+                session.beginConfiguration()
+                session.removeInput(old)
+                if session.canAddInput(videoIn) { session.addInput(videoIn) } else { session.addInput(old) }
+                if let c = output.connection(with: .video) {
+                    if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = false }
+                    if c.isVideoStabilizationSupported { c.preferredVideoStabilizationMode = .auto }
+                }
+                session.commitConfiguration()
+                DispatchQueue.main.async { self.opening = false; self.showPreviewIfNeeded(); self.orientationChanged(); self.startLevels(); self.emit(["type": "ready"]) }
+                return
+            }
+        }
         // one session that plays (metronome, count-in) and records at the same time
         try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default,
                                                          options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowAirPlay, .mixWithOthers])
@@ -1238,16 +1256,6 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         session.beginConfiguration()
         session.automaticallyConfiguresApplicationAudioSession = false   // keep the app's audio (metronome) playing
         if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 } else { session.sessionPreset = .high }
-        let position: AVCaptureDevice.Position = front ? .front : .back
-        // (front to back or back to front: the running camera stopped first and started again clean —
-        // swapping it while it ran left the picture frozen or black on some iPhones and iPads)
-        let was = session.inputs.compactMap { $0 as? AVCaptureDeviceInput }.first { $0.device.hasMediaType(.video) }?.device.position
-        if session.isRunning && was != nil && was != position {
-            session.commitConfiguration()
-            session.stopRunning()
-            DispatchQueue.main.async { self.preview?.removeFromSuperview(); self.preview = nil }
-            session.beginConfiguration()
-        }
         for input in session.inputs { session.removeInput(input) }
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) ?? AVCaptureDevice.default(for: .video),
               let videoIn = try? AVCaptureDeviceInput(device: camera), session.canAddInput(videoIn) else {
@@ -1379,6 +1387,14 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
     }
 
     // MARK: preview and level
+    /// the picture on the screen, made only when it is not there already (a camera swapped keeps it)
+    private func showPreviewIfNeeded() {
+        if let v = preview, v.superview != nil, v.previewLayer.session === session {
+            if let r = panel { v.frame = r }
+            return
+        }
+        showPreview()
+    }
     private func showPreview() {
         guard let host = host else { return }
         preview?.removeFromSuperview()
