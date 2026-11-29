@@ -375,14 +375,16 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
       const sidF = f.pizz && !realSet(sid, 'pizz') ? 'pizz' : sid, susF = sustained && !f.pizz;
       const fer = arts.some((a) => a === 'ferm' || a === 'fermS' || a === 'fermL') ? fermatas.find((q) => q.m === f.m) : null;
       let dur = f.dur + (fer ? fer.extra : 0);
-      const art = arts.find((a) => ['stacc', 'stacciss', 'ten', 'acc', 'marc'].includes(a)) || null;
+      let art = arts.find((a) => ['stacc', 'stacciss', 'ten', 'acc', 'marc'].includes(a)) || null;
       let pe = keyed ? pedEnd(f) : null;
       // (the pianist's own pedal: the note rings until the pedal changes, a little after it)
       if (!pe && keyed && AUTO_PED.has(part.id)) {
         const g = AUTO_PED.get(part.id).find((q) => f.t >= q.t0 - 0.01 && f.t < q.t1 - 0.005);
         if (g) pe = g.light ? Math.min(g.t1, f.t + dur + 0.18) : g.t1 + 0.03;
       }
-      if (pe && pe > f.t + dur) dur = pe - f.t;
+      // (held by the pedal: the dampers are off, so even a staccato note rings on until the pedal lifts)
+      const pedalled = !!(pe && pe > f.t + dur);
+      if (pedalled) { dur = pe - f.t; if (art === 'stacc' || art === 'stacciss' || art === 'ten') art = null; }
       if (arts.includes('breath')) dur = Math.max(0.06, dur - 0.18);
       const roll = arts.includes('arp');
       let gOff = 0;
@@ -415,11 +417,21 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
         const kv = (x) => (sid === 'piano' && (globalThis.__keyMap ?? 1) ? pianoKey(x) : x);
         let v = Math.max(0.05, Math.min(1, kv(f.vel) * (1 + (humanize ? rnd() * 0.05 : 0))));
         const head = n.head || ev.head;
-        // an artificial harmonic: the stopped note sounds two octaves up, the touched note is silent
-        if (head === 'harm' && !inst.unpitched) return;
-        const harmBelow = !inst.unpitched && sorted.some((q) => (q.head || ev.head) === 'harm') ? true : false;
-        let pm = midi;
-        if (harmBelow && ni === 0 && sorted.length > 1) pm = midi + 24;
+        // Harmonics, as a string player plays them. Artificial (a stopped note with a diamond above
+        // it): the touched note is silent and the stopped one sounds at the node the touch makes — a
+        // fourth above two octaves up, a fifth an octave and a fifth, a major third two octaves and a
+        // major third. Natural (a diamond alone): the open string touched there, the string the
+        // score names (I–IV) or the one where it is a node, the octave first. A note with the
+        // harmonic circle sounds as written. All three with the harmonic's glassy tone.
+        const isH = (q) => (q.head || ev.head) === 'harm';
+        const stopped = !inst.unpitched ? sorted.filter((q) => !isH(q)) : [];
+        const touched = !inst.unpitched ? sorted.filter(isH) : [];
+        let pm = midi, harmTone = !inst.unpitched && arts.includes('harm');
+        if (touched.length && stopped.length) {
+          if (head === 'harm') return;
+          if (n !== stopped[0]) { /* (other stopped notes of the chord: as written) */ }
+          else { const iv = midiOf(touched[0].s, touched[0].a) - midi; pm = midi + (HARM_NODE[iv] ?? (iv > 0 && iv < 12 ? 24 : iv)); harmTone = true; }
+        } else if (touched.length && head === 'harm') { pm = naturalHarmonic(midi, inst, ({ I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 })[String(ev.str || '').trim()] || +ev.str || 0); harmTone = true; }
         if (head === 'ghost') v *= 0.5;
         // a pianist's balance: in the right hand the top of a chord sings and the inner notes are
         // under it, the left hand stays under the right with its bass a little out, and quick
@@ -440,7 +452,7 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
         // which recording: plucked, short and bouncing (spiccato), or the bow held
         base.kind = f.pizz ? 'pizz' : (art === 'stacc' || art === 'stacciss') && dur < 0.5 ? 'spic' : 'sus';
         if (head === 'x' && !inst.unpitched) { base.dur = Math.min(base.dur, 0.12); base.art = 'stacciss'; }
-        if (harmBelow && ni === 0) { base.harm = true; base.vel = v * 0.7; }
+        if (harmTone) { base.harm = true; base.vel = v * 0.8; base.vib = 0; }
         if (expr && susF) {
           if (f.legato && !art) { base.dur = dur + 0.06; base.legato = true; }
           if (f.slurred && flat[flat.indexOf(f) - 1] && flat[flat.indexOf(f) - 1].legato) {
@@ -453,7 +465,7 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
           // (the solo strings recorded without vibrato: a separate bow is heard as a small break, larger than a slur's)
           const DT = globalThis.__detache ?? ((globalThis.__iowaS ?? 1) && /^(violin|viola|cello)$/.test(sid) ? [0.9, 0.95] : BOWED_SET.test(sid) ? [0.97, 0.99] : [0.9, 0.95]);
           if (!f.slurred && !art && dur > 0.12) base.dur = dur * (dur < 0.4 ? DT[0] : DT[1]);
-          if (VIBRATO[sid] && dur > 0.32 && art !== 'stacc' && art !== 'stacciss') base.vib = VIBRATO[sid];
+          if (VIBRATO[sid] && dur > 0.32 && art !== 'stacc' && art !== 'stacciss' && !harmTone) base.vib = VIBRATO[sid];
           // long notes breathe: a little swell, then ease off
           if (IOWA_STR && /^(violin|viola|cello)$/.test(sid)) {
             // a string player's swell: every note of some length grows into its middle and gives a
@@ -632,6 +644,22 @@ export function applyScoreSound(smp, score) {
     const ch = smp.channel(p.id, sid, p.mix || DEFAULT_MIX());
     smp.applyMix(ch, p.mix || DEFAULT_MIX(), anySolo);
   }
+}
+
+// ---------- harmonics ----------
+// the touched note's distance above the stopped one → how far above the stopped note it sounds
+const HARM_NODE = { 12: 12, 7: 19, 5: 24, 4: 28, 3: 31, 19: 19, 24: 24 };
+const OPEN = { violin: [55, 62, 69, 76], viola: [48, 55, 62, 69], cello: [36, 43, 50, 57], bass: [28, 33, 38, 43] };
+// a natural harmonic written where it is touched: the open string's partial that node gives
+export function naturalHarmonic(touch, inst, str) {
+  const sid = inst.sound || inst.id || '', key = /violin/.test(sid) ? 'violin' : /viola/.test(sid) ? 'viola' : /cello|gamba/.test(sid) ? 'cello' : /bass/.test(sid) ? 'bass' : null;
+  const open = (inst.tuning && inst.tuning.slice()) || (key && OPEN[key]);
+  if (!open) return touch;
+  const sounds = (o) => { const iv = touch - o; return HARM_NODE[iv] !== undefined ? o + HARM_NODE[iv] : null; };
+  // (the string the score names: I the highest)
+  if (str >= 1 && str <= open.length) { const r = sounds(open[open.length - str]); if (r !== null) return r; }
+  for (const iv of [12, 7, 19, 5, 24, 4, 3]) for (const o of open.slice().reverse()) if (touch - o === iv) return o + HARM_NODE[iv];
+  return touch;
 }
 
 // ---------- render the score to a sound file ----------

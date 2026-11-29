@@ -103,11 +103,32 @@ const midiToFreq = (m) => 440 * Math.pow(2, (m - 69) / 12);
 function makeLoop(buf, midi) {
   const sr = buf.sampleRate, d = buf.getChannelData(0), n = d.length;
   const P = sr / midiToFreq(midi);
-  const X = Math.round(sr * 0.11);
+  const X = Math.round(sr * 0.11), W = Math.max(256, Math.round(P * 6));
   let s = Math.round(sr * 1.0), e0 = Math.round(n - sr * 0.2);
   if (e0 - s < sr * 0.6) { s = Math.round(n * 0.35); e0 = Math.round(n * 0.92); }
+  // (the loop stays inside the held part of the note: many recordings end with the release and the
+  // room's quiet, and a loop through them made a long note die away and come back)
+  {
+    const F = Math.round(sr * 0.02), nf = Math.floor(n / F), env = new Float32Array(nf);
+    for (let k = 0; k < nf; k++) { let a = 0; for (let i = k * F; i < k * F + F; i += 4) a += d[i] * d[i]; env[k] = Math.sqrt(a / (F / 4)); }
+    // (smoothed over a tenth of a second: a bow's small unevenness is not the end of the note)
+    { const sm = new Float32Array(nf); for (let k = 0; k < nf; k++) { let a = 0, c = 0; for (let j = Math.max(0, k - 2); j <= Math.min(nf - 1, k + 2); j++) { a += env[j]; c++; } sm[k] = a / c; } env.set(sm); }
+    // (measured from the note's usual held strength, not from one loud moment: a knock or a breath
+    // in a recording is not the note)
+    let mx = 0; for (const v of env) mx = Math.max(mx, v);
+    const srt = Array.from(env).filter((v) => v > mx * 0.1).sort((a, b) => a - b), pk = srt[Math.floor(srt.length * 0.6)] || 0;
+    const thr = pk * 0.35;   // (about 9 dB under it)
+    const low = (a, b) => { for (let k = Math.floor(a / F); k < Math.min(nf, Math.ceil(b / F)); k++) if (env[k] < thr) return true; return false; };
+    if (pk > 0 && low(s, e0)) {
+      // (the longest stretch held near full strength)
+      let k0 = 0, k1 = 0;
+      for (let k = 0; k < nf;) { if (env[k] < thr) { k++; continue; } let j = k; while (j + 1 < nf && env[j + 1] >= thr) j++; if (j - k > k1 - k0) { k0 = k; k1 = j; } k = j + 1; }
+      const a = (k0 + 0.15 * sr / F) * F, b = (k1 - 0.03 * sr / F) * F;
+      if (b - a > sr * 0.25) { s = Math.round(Math.max(a, a + (b - a) * 0.25, X + W + 2)); e0 = Math.round(b); }
+      else { s = Math.round(Math.max(X + W + 2, (k0 + (k1 - k0) * 0.3) * F)); e0 = Math.round(Math.max(s + sr * 0.12, k1 * F)); }
+    }
+  }
   // choose the end that best matches the waveform just before the start
-  const W = Math.max(256, Math.round(P * 6));
   let best = e0, bestC = -2;
   const span = Math.round(P * 3);
   for (let e = e0 - span; e <= e0 + span; e++) {
@@ -522,6 +543,8 @@ export class Sampler {
       tone.frequency.setValueAtTime(Math.min(top, 1400 + midi * 8), t);
       tone.frequency.setTargetAtTime(top, t + 0.01, opts.art === 'acc' || opts.art === 'marc' ? 0.025 : 0.06);
     }
+    // a harmonic: the glassy, flute-like sound of a string touched at a node, its upper partials thin
+    if (opts.harm && !pure) { tone.frequency.cancelScheduledValues(t); tone.frequency.setValueAtTime(Math.min(20000, midiToFreq(midi) * 2.4), t); tone.Q.value = 0.4; }
     const g = ctx.createGain(); g.gain.value = 0;
     // A real recording's own start: the soft ones take up to half a second to reach their held sound
     // (the player easing the bow in), the loud ones overshoot it at first. In a line of notes both
@@ -719,10 +742,14 @@ export class Sampler {
       n.onended = () => { try { ng.disconnect(); } catch {} };
     }
     if (opts.env && opts.env.length) {
-      for (const [et, ev] of opts.env) if (et > t + atk && et < t + hold) {
+      // (a point a moment after the note is let go — a hairpin's goal at the end of a note played a
+      // little short — is reached as the note ends, so a swell on one note still arrives)
+      for (const [et0, ev] of opts.env) if (et0 > t + atk) {
+        const et = Math.min(et0, t + hold * 0.98);
         g.gain.linearRampToValueAtTime(level * ev, et);
         // louder is brighter: the tone opens up in a crescendo and closes in a diminuendo
-        if (!ownColour) tone.frequency.linearRampToValueAtTime(Math.min(20000, iowaS ? 6000 + Math.pow(Math.min(1, vel * ev), 1.4) * 17000 : (900 + Math.pow(Math.min(1, vel * ev), 1.7) * 17000)), et);
+        if (!ownColour && !opts.harm) tone.frequency.linearRampToValueAtTime(Math.min(20000, iowaS ? 6000 + Math.pow(Math.min(1, vel * ev), 1.4) * 17000 : (900 + Math.pow(Math.min(1, vel * ev), 1.7) * 17000)), et);
+        if (et0 >= t + hold) break;
       }
     }
     if ((opts.art === 'acc' || opts.art === 'marc' || opts.art === 'sfz' || opts.art === 'fp') && !decaying && !pure && hold > 0.25) {
