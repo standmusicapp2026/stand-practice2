@@ -121,7 +121,7 @@ export function toMusicXML(score0) {
           if (ev.dyn) w(`<direction placement="below"><direction-type><dynamics><${ev.dyn}/></dynamics></direction-type>${staffTag}</direction>`);
           if (ev.hp === '<' || ev.hp === '>') w(`<direction placement="below"><direction-type><wedge type="${ev.hp === '<' ? 'crescendo' : 'diminuendo'}"/></direction-type>${staffTag}</direction>`);
           if (ev.hp === 'end') w(`<direction placement="below"><direction-type><wedge type="stop"/></direction-type>${staffTag}</direction>`);
-          if (ev.txt) w(`<direction placement="above"><direction-type><words${ev.txtStyle === 'tech' || ev.txtStyle === 'box' || ev.txtStyle === 'plain' ? '' : ' font-style="italic"'}${ev.txtStyle === 'box' ? ' enclosure="rectangle"' : ''}>${esc(ev.txt)}</words></direction-type>${staffTag}</direction>`);
+          if (ev.txt) w(`<direction placement="${ev.txtBelow ? 'below' : 'above'}"><direction-type><words${ev.txtStyle === 'tech' || ev.txtStyle === 'box' || ev.txtStyle === 'plain' ? '' : ' font-style="italic"'}${ev.txtStyle === 'box' ? ' enclosure="rectangle"' : ''}>${esc(ev.txt)}</words></direction-type>${staffTag}</direction>`);
           // lines that start or stop here
           let pos0 = 0; for (const q of bar) { if (q === ev) break; pos0 += ticksOf(q, time); }
           for (const sp of score.spans || []) {
@@ -394,7 +394,8 @@ export async function readMusicFile(file) {
     if (head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46) throw new Error('This is a PDF. Add it to your library to read it, or open a MusicXML file here.');
     xml = decodeXml(buf);
   }
-  return fromMusicXML(xml);
+  globalThis.__mxName = name.split('/').pop();
+  try { return fromMusicXML(xml); } finally { globalThis.__mxName = ''; }
 }
 // A score written measure by measure (each measure holding every part) is turned around, part by
 // part, as most programs write it.
@@ -444,6 +445,12 @@ function gapRests(p, g, time) {
   }
   // (what is left is rounding in the file: the nearest length that can be written)
   return restsFor(p, Math.round(g / 15) * 15, time);
+}
+// a sensible speed for a tempo word (only to play it; nothing is printed)
+function tempoGuess(w) {
+  const t = String(w || '').toLowerCase();
+  for (const [re, bpm] of [[/grave|largo|lento|langsam/, 50], [/adagio/, 66], [/andante|gehend|mässig|massig|maessig|moderato/, 84], [/allegretto/, 104], [/allegro|schnell|lebhaft/, 132], [/vivace|presto/, 160]]) if (re.test(t)) return bpm;
+  return 96;
 }
 function valueFor(d) {
   const v = valueOf(d); if (v) return v;
@@ -541,7 +548,8 @@ export function fromMusicXML(xmlText) {
   const lyrNames = new Map();
   const q = (el, sel) => el.querySelector(sel);
   const txt = (el, sel) => { const e = sel ? q(el, sel) : el; return e ? e.textContent.trim() : ''; };
-  const title = txt(doc, 'work > work-title') || txt(doc, 'movement-title') || txt(doc, 'credit-words') || 'Imported score';
+  // (no title in the file: the name of the file, tidied — "opus74no1 movement1" — rather than a made-up one)
+  const title = txt(doc, 'work > work-title') || txt(doc, 'movement-title') || txt(doc, 'credit-words') || (globalThis.__mxName || '').replace(/\.(musicxml|mxl|xml)$/i, '').replace(/[_]+/g, ' ').trim() || 'Imported score';
   const composer = txt(doc, 'creator[type="composer"]');
   const lyricist = txt(doc, 'creator[type="lyricist"]') || txt(doc, 'creator[type="poet"]'), arranger = txt(doc, 'creator[type="arranger"]'), rights = txt(doc, 'identification > rights');
   const partEls = [...doc.querySelectorAll('score-partwise > part')].filter((p) => p.querySelector(':scope > measure'));
@@ -603,6 +611,9 @@ export function fromMusicXML(xmlText) {
       const R = Math.abs(L - Math.round(L / 15) * 15) <= 5 ? Math.round(L / 15) * 15 : L;
       if (noTime ? Math.abs(R - full) > 2 : R > full + 60) score.measures[m].len = R;
       else if (implicit[m] && R < full - 2) { if (m === 0) score.measures[0].pickup = R; else score.measures[m].len = R; }
+      // (a first bar shorter than its time, in every part, before a whole bar: the pickup, even when
+      // the file does not say so)
+      else if (m === 0 && R < full - 2 && nMeasures > 1 && lens[1] >= full - 2) score.measures[0].pickup = R;
     }
     // (a last bar that completes the pickup bar)
     const last = nMeasures - 1, tl = times[last] || [4, 4], fl = (tl[0] * WHOLE) / tl[1];
@@ -625,7 +636,11 @@ export function fromMusicXML(xmlText) {
     if (!inst && iname) inst = guessInst(iname, program, nG, true);
     if (!inst) inst = guessInst(pname, program, nG);
     const part = newPart(inst.id);
-    part.name = pname || inst.name; part.abbr = (sp && txt(sp, 'part-abbreviation')) || inst.abbr;
+    // (a name the exporter left as a placeholder — "MusicXML Part", "Part 1", "P1" — or one the file
+    // says not to print: the instrument's own name instead)
+    const pnEl = sp && q(sp, 'part-name'), placeholder = /^(musicxml part|part ?\d*|p\d+|staff ?\d*|instrument ?\d*|untitled.*)$/i.test(pname) || (pnEl && pnEl.getAttribute('print-object') === 'no');
+    const T2 = (x) => (globalThis.__tr ? globalThis.__tr(x) : x);
+    part.name = placeholder ? T2(inst.name) : pname || inst.name; part.abbr = (!placeholder && sp && txt(sp, 'part-abbreviation')) || T2(inst.abbr);
     // the staves come from the file
     part.staves = Array.from({ length: nSt }, (_, i) => ({ id: newId(), clef: inst.clefs[i] || (i > 0 && nSt === 2 ? 'bass' : inst.clefs[0]), bars: [] }));
     score.parts.push(part);
@@ -637,9 +652,8 @@ export function fromMusicXML(xmlText) {
     const pend = part.staves.map(() => ({}));
     const openSpans = [];
     const lastAt = part.staves.map(() => null);
-    // (each voice's own staff, where it plainly has one — nearly all its notes there: its notes
-    // written on the other staff are cross-staff notes. A file using the same voice on both
-    // staves has none.)
+    // (each voice's own staff, where the file numbers its voices by staff: its notes written on the
+    // other staff are cross-staff notes)
     const homeOf = new Map();
     if (part.staves.length > 1) {
       const cnt = new Map();
@@ -647,7 +661,7 @@ export function fromMusicXML(xmlText) {
       // (voices numbered by staff, 1–4 on the first and 5–8 on the second, as Stand and MuseScore write them)
       const byNumber = [...cnt.keys()].some((v) => +v >= 5) && [...cnt.keys()].every((v) => +v >= 1 && +v <= 4 * part.staves.length);
       if (byNumber) for (const v of cnt.keys()) homeOf.set(v, Math.floor((+v - 1) / 4));
-      else for (const [v, c] of cnt) { const tot = c.reduce((a, x) => a + (x || 0), 0), best = c.reduce((bi, x, i) => ((x || 0) > (c[bi] || 0) ? i : bi), 0); if ((c[best] || 0) >= tot * 0.8 && tot >= 4) homeOf.set(v, best); }
+      // (otherwise no guess: a voice that is mostly on one staff may still have notes of its own on the other)
     }
     score.spans = score.spans || [];
     for (let m = 0; m < nMeasures; m++) {
@@ -727,7 +741,10 @@ export function fromMusicXML(xmlText) {
           const k = Math.max(0, (+txt(el, 'staff') || 1) - 1); const P = pend[k] || pend[0];
           const pm = q(el, 'per-minute'); const snd = q(el, 'sound[tempo]');
           const words = txt(el, 'words');
-          if ((pm || snd) && pi === 0) ms.tempo = { bpm: Math.round(+(pm ? pm.textContent : snd.getAttribute('tempo'))) || 96, beat: { half: 2, eighth: 8 }[txt(el, 'beat-unit')] || 4, text: words };
+          if ((pm || snd) && pi === 0) ms.tempo = { bpm: Math.round(+(pm ? pm.textContent : snd.getAttribute('tempo'))) || 96, beat: { half: 2, eighth: 8 }[txt(el, 'beat-unit')] || 4, text: words, ...(pm ? {} : { show: false }) };
+          // (a tempo word with no metronome mark — "directive", as Sibelius and Finale write "Mässig" or
+          // "Allegro": the tempo of the bar, its word printed, no metronome mark made up)
+          else if (words && el.getAttribute('directive') === 'yes' && !q(el, 'dynamics')) { if (pi === 0 && !(ms.tempo && ms.tempo.text)) ms.tempo = { ...(ms.tempo || { bpm: tempoGuess(words), beat: 4 }), text: words, show: false }; }
           else if (q(el, 'segno') && pi === 0) ms.mark = 'segno';
           else if (q(el, 'coda') && pi === 0) ms.mark = 'coda';
           else if (q(el, 'rehearsal') && pi === 0) ms.rehearsal = txt(el, 'rehearsal');
@@ -749,7 +766,8 @@ export function fromMusicXML(xmlText) {
           } else if (words) {
             const jump = Object.entries(JUMP_WORDS).find(([, w]) => w.toLowerCase() === words.toLowerCase());
             if (jump && pi === 0) ms.jump = jump[0];
-            else { const we = q(el, 'words'); P.txt = words; P.txtStyle = we.getAttribute('enclosure') ? 'box' : we.getAttribute('font-style') === 'italic' ? 'expr' : 'tech'; }
+            // (words the file places under the staff — cresc., dolce — stay under it)
+            else { const we = q(el, 'words'); P.txt = words; P.txtStyle = we.getAttribute('enclosure') ? 'box' : we.getAttribute('font-style') === 'italic' ? 'expr' : 'tech'; if (el.getAttribute('placement') === 'below') P.txtBelow = true; }
           }
         } else if (tag === 'note') {
           if (q(el, 'grace')) {
@@ -789,6 +807,8 @@ export function fromMusicXML(xmlText) {
           if (!type) { const v = valueOf(dur); if (v) { ev.t = v.t; ev.dots = v.dots; } }
           if (q(el, 'rest') && q(el, 'rest').getAttribute('measure') === 'yes') ev = { id: newId(), rest: true, full: true, t: 1, dots: 0 };
           if (xs) ev.xs = xs;
+          // (a fermata over a rest: a general pause)
+          if (ev.rest && q(el, 'fermata')) ev.art = ['ferm'];
           if (tm) ev.tup = { n: +txt(tm, 'actual-notes') || 3, m: +txt(tm, 'normal-notes') || 2, base: ev.t };
           // (a cue: another part's notes, small and not played; small notes, played)
           if ([...el.children].some((c) => c.tagName === 'cue')) ev.cue = true;
@@ -857,7 +877,7 @@ export function fromMusicXML(xmlText) {
           // marks that were waiting for this note
           const P = pend[k];
           if (!isChord && !inV2) {
-            for (const key of ['dyn', 'hp', 'txt', 'txtStyle', 'chord', 'clef', 'fig']) if (P[key]) { if (key === 'fig' && ev.rest) continue; ev[key] = P[key]; delete P[key]; }
+            for (const key of ['dyn', 'hp', 'txt', 'txtStyle', 'txtBelow', 'chord', 'clef', 'fig']) if (P[key]) { if (key === 'fig' && ev.rest) continue; ev[key] = P[key]; delete P[key]; }
             if (P.grace) { if (!ev.rest && ev.notes) { ev.grace = { ...P.grace, dir: P.grace.s > ev.notes[0].s ? 1 : -1 }; if (P.graceMore) ev.graceMore = P.graceMore; } delete P.grace; delete P.graceMore; }
             if (!ev.rest) {
               // each verse (lyric number 1, 2…; a name instead of a number keeps the order of the file)
@@ -983,7 +1003,8 @@ export function fromMusicXML(xmlText) {
   score.spans = (score.spans || []).filter((sp) => sp.a && sp.b);
   if (!score.measures[0].time) score.measures[0].time = [4, 4];
   if (score.measures[0].key === undefined) score.measures[0].key = 0;
-  if (!score.measures[0].tempo) score.measures[0].tempo = { bpm: 96, beat: 4, text: '' };
+  // (no tempo in the file: Stand plays it at 96, but prints no metronome mark the music does not have)
+  if (!score.measures[0].tempo) score.measures[0].tempo = { bpm: 96, beat: 4, text: '', show: false };
   score.measures[score.measures.length - 1].bar = 'final';
   const n = score.parts.reduce((a, p) => a + p.staves.length, 0);
   score.layout.staffMm = n <= 2 ? 7 : n <= 4 ? 6.5 : n <= 8 ? 5.5 : 4.8;
