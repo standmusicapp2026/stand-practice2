@@ -2512,7 +2512,8 @@ function scrollToPage(i, glide = true) {
 // let go while moving: the column runs on and slows down
 function scrollMomentum(v) {
   cancelAnimationFrame(SC.mom);
-  if (Math.abs(v) < 0.15) { scheduleSharpen(); return; }
+  // (a calm flick runs on too, slowly, as on the iPhone: only a finger that had stopped leaves the pages still)
+  if (Math.abs(v) < 0.05) { scheduleSharpen(); return; }
   let last = performance.now();
   SC.speed = Math.abs(v);
   const step = () => {
@@ -3308,7 +3309,7 @@ document.addEventListener('keydown', (e) => {
 const Z = { s: 1, x: 0, y: 0, el: null, sharpT: 0, sharp: 1 };
 // A notebook page can be made a little smaller than the screen; a score never: pinched smaller it
 // settles back to fit the screen exactly.
-const ZOOM_MIN_NB = 0.7;
+const ZOOM_MIN_NB = 0.4;   // (a notebook seen small: several pages at once, as in Pages or GoodNotes)
 const zoomMin = () => (NBK() ? ZOOM_MIN_NB : 1);
 // Zoomed in on a score, the page can be pulled a little past its top and bottom edges, so the top
 // line can be brought down below the markings bar to write above it.
