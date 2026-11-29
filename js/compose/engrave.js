@@ -47,6 +47,61 @@ export const GL = {
   },
   parenL: '\uE0F5', parenR: '\uE0F6',
 };
+// Every mark on a note (ev.art): its SMuFL glyphs [above, below] and where engravers put it.
+//  near: by the note head, away from the stem (on the stem's side in a staff of two voices), the dot
+//        nearest the head; tall ones outside the staff
+//  far: above the staff and over a slur (below it for the lower voice), one over the other: bowings
+//       first, then ornaments, the fermata outermost
+//  left / right: beside the head (a scoop or plop into the note, a doit or fall out of it)
+//  breath / caes: after the note; stem: across the stem; arp: left of the chord; tremB: between two notes
+const U = (a, b) => [String.fromCharCode(a), String.fromCharCode(b ?? a)];
+export const MARKS = {
+  stacc: { g: U(0xE4A2, 0xE4A3), pos: 'near' }, stacciss: { g: U(0xE4A6, 0xE4A7), pos: 'near' }, staccW: { g: U(0xE4A8, 0xE4A9), pos: 'near' }, staccS: { g: U(0xE4AA, 0xE4AB), pos: 'near' },
+  ten: { g: U(0xE4A4, 0xE4A5), pos: 'near' }, port: { g: U(0xE4B2, 0xE4B3), pos: 'near' },
+  acc: { g: U(0xE4A0, 0xE4A1), pos: 'near' }, accStacc: { g: U(0xE4B0, 0xE4B1), pos: 'near' }, accTen: { g: U(0xE4B4, 0xE4B5), pos: 'near' },
+  marc: { g: U(0xE4AC, 0xE4AD), pos: 'near' }, marcStacc: { g: U(0xE4AE, 0xE4AF), pos: 'near' }, marcTen: { g: U(0xE4BC, 0xE4BD), pos: 'near' },
+  stress: { g: U(0xE4B6, 0xE4B7), pos: 'near' }, unstress: { g: U(0xE4B8, 0xE4B9), pos: 'near' }, softAcc: { g: U(0xED40, 0xED41), pos: 'near' },
+  // strings (and the open and stopped signs of brass)
+  harm: { g: U(0xE614), pos: 'far' }, halfHarm: { g: U(0xE615), pos: 'far' }, open: { g: U(0xE5E7), pos: 'far' }, stopped: { g: U(0xE5E5), pos: 'far' },
+  lhpizz: { g: U(0xE633), pos: 'far' }, snap: { g: U(0xE631, 0xE630), pos: 'far' }, thumb: { g: U(0xE624), pos: 'far' },
+  down: { g: U(0xE610), pos: 'far' }, up: { g: U(0xE612), pos: 'far' }, jete: { g: U(0xE620, 0xE621), pos: 'far' },
+  // ornaments
+  trill: { g: U(0xE566), pos: 'far', orn: 1 }, prall: { g: U(0xE56C), pos: 'far', orn: 1 }, mord: { g: U(0xE56D), pos: 'far', orn: 1 },
+  prallLong: { g: U(0xE56E), pos: 'far', orn: 1 }, mordLong: { g: U(0xE5BD), pos: 'far', orn: 1 },
+  turn: { g: U(0xE567), pos: 'far', orn: 1 }, turnInv: { g: U(0xE568), pos: 'far', orn: 1 }, turnSlash: { g: U(0xE569), pos: 'far', orn: 1 },
+  schleifer: { g: U(0xE587), pos: 'far', orn: 1 }, shake: { g: U(0xE589), pos: 'far', orn: 1 },
+  // jazz and brass
+  bend: { g: U(0xE5E3), pos: 'far' }, flip: { g: U(0xE5E1), pos: 'far' }, smear: { g: U(0xE5E2), pos: 'far' },
+  scoop: { g: U(0xE5D0), pos: 'left' }, plop: { g: U(0xE5E0), pos: 'left' },
+  doit: { g: U(0xE5D5), pos: 'right' }, fallS: { g: U(0xE5D7), pos: 'right' }, fallL: { g: U(0xE5D9), pos: 'right' },
+  // fermatas (outermost)
+  fermVS: { g: U(0xE4C2, 0xE4C3), pos: 'far', ferm: 0.25 }, fermS: { g: U(0xE4C4, 0xE4C5), pos: 'far', ferm: 0.5 }, fermHS: { g: U(0xE4CC, 0xE4CD), pos: 'far', ferm: 0.6 },
+  ferm: { g: U(0xE4C0, 0xE4C1), pos: 'far', ferm: 1 }, fermHL: { g: U(0xE4CA, 0xE4CB), pos: 'far', ferm: 1.6 }, fermL: { g: U(0xE4C6, 0xE4C7), pos: 'far', ferm: 2 }, fermVL: { g: U(0xE4C8, 0xE4C9), pos: 'far', ferm: 3 },
+  // breaths and pauses
+  breath: { g: U(0xE4CE), pos: 'breath' }, breathTick: { g: U(0xE4CF), pos: 'breath' },
+  caes: { g: U(0xE4D1), pos: 'caes' }, caesThick: { g: U(0xE4D2), pos: 'caes' }, caesShort: { g: U(0xE4D3), pos: 'caes' }, caesCurved: { g: U(0xE4D4), pos: 'caes' }, caesSingle: { g: U(0xE4D7), pos: 'caes' },
+  // on the stem, beside the chord, between two notes, a tie into the air
+  trem: { g: U(0xE220), pos: 'stem' }, trem2: { g: U(0xE221), pos: 'stem' }, trem3: { g: U(0xE222), pos: 'stem' }, buzz: { g: U(0xE22A), pos: 'stem' },
+  arp: { pos: 'arp' }, arpUp: { pos: 'arp' }, arpDown: { pos: 'arp' }, nonArp: { pos: 'arp' },
+  tremB1: { pos: 'tremB', n: 1 }, tremB2: { pos: 'tremB', n: 2 }, tremB3: { pos: 'tremB', n: 3 },
+  lv: { pos: 'lv' },
+};
+const posOf = (k) => (MARKS[k] ? MARKS[k].pos : null);
+export const NEAR = new Set(Object.keys(MARKS).filter((k) => posOf(k) === 'near'));
+export const FAR = new Set(Object.keys(MARKS).filter((k) => posOf(k) === 'far'));
+export const FERMATAS = Object.keys(MARKS).filter((k) => MARKS[k].ferm);
+export const ORNAMENTS = Object.keys(MARKS).filter((k) => MARKS[k].orn);
+// (the order out from the note: staccato and tenuto nearest, accents outside them; above the staff
+// the string signs, then the ornaments, the fermata outermost)
+const NEAR_ORDER = ['stacc', 'stacciss', 'staccW', 'staccS', 'ten', 'port', 'unstress', 'stress', 'acc', 'accStacc', 'accTen', 'softAcc', 'marc', 'marcStacc', 'marcTen'];
+const FAR_ORDER = ['harm', 'halfHarm', 'open', 'stopped', 'lhpizz', 'snap', 'thumb', 'down', 'up', 'jete', ...ORNAMENTS, 'bend', 'flip', 'smear', ...FERMATAS];
+const hasFar = (art) => !!art && art.some((a) => FAR.has(a));
+const countNear = (art) => (art || []).filter((a) => NEAR.has(a)).length;
+// (how far a mark by the head reaches out: a combined mark is taller than a dot)
+const nearStep = (a) => { const m = gm(MARKS[a].g[0]); return Math.max(1.0, m.a + m.d + 0.35); };
+// (how high the marks above the staff reach, one over the other, with an ornament's accidentals)
+const farReach = (ev) => (ev.art || []).filter((a) => FAR.has(a)).reduce((h, a) => { const m = gm(MARKS[a].g[0]); return h + Math.max(1.4, m.a + m.d + 0.5); }, 0) + (ev.ornAcc ? ['a', 'b'].filter((k) => ev.ornAcc[k] !== undefined && ev.ornAcc[k] !== null).length * 1.3 : 0);
+const nearReach = (art) => (art || []).filter((a) => NEAR.has(a)).reduce((h, a) => h + nearStep(a), 0);
 let MUSIC_FONT = 'Bravura';
 // for testing the reader against other engravings (dev pages only)
 export function setMusicFont(f) { MUSIC_FONT = f; metricCache.clear(); }
@@ -155,6 +210,7 @@ export function layoutScore(score, opts = {}) {
         if (ev.full) o.full = true;
         if (ev.rpt && ev.full) o.rpt = true;   // (a ％ bar is music, never merged into a long rest)
         if (ev.dots) o.dots = Math.max(o.dots, ev.dots);
+        if (ev.art && ev.notes && !ev.rest) for (const a of ev.art) { const ps = posOf(a); if (ps === 'left') o.pre2 = Math.max(o.pre2 || 0, 1.7); else if (ps === 'right') o.post = Math.max(o.post || 0, a === 'fallL' ? 2.6 : 1.7); else if (ps === 'arp' && a !== 'arp') o.pre2 = Math.max(o.pre2 || 0, 1.0); else if (ps === 'caes' || ps === 'breath') o.post = Math.max(o.post || 0, 1.2); }
         if (ev.notes && ev.notes.some((n) => n.a || n.cau)) { o.acc = Math.max(o.acc, n0acc(ev)); hasAcc = true; }
         if (ev.notes && ev.notes.length > 1) o.acc = Math.max(o.acc, ev.notes.filter((n) => n.a).length > 2 ? 2 : o.acc);
         onsets.set(p, o);
@@ -166,7 +222,7 @@ export function layoutScore(score, opts = {}) {
     const segs = times.map((t, i) => {
       const next = i + 1 < times.length ? times[i + 1] : total;
       const o = onsets.get(t);
-      return { t, w: space(next - t) + (o.dots ? 0.45 * o.dots : 0), pre: (o.acc ? 1.1 * o.acc : 0) + (o.grace ? 2.3 + 1.45 * (o.grace - 1) : 0) + (o.clef ? 2.8 : 0) };
+      return { t, w: space(next - t) + (o.dots ? 0.45 * o.dots : 0) + (o.post || 0), pre: (o.acc ? 1.1 * o.acc : 0) + (o.pre2 || 0) + (o.grace ? 2.3 + 1.45 * (o.grace - 1) : 0) + (o.clef ? 2.8 : 0) };
     });
     // words under the notes need their room: a syllable never runs into the next one
     for (let i = 0; i < segs.length; i++) {
@@ -380,14 +436,18 @@ function staffExtent(score, s, sy, concert) {
   for (const mm of sy.measures) for (let m = mm.m; m <= mm.end; m++) {
     const clef0 = clefAt(s.st, m);
     const time = timeAt(score, m), all = [];
-    for (const bar of [s.st.bars[m] || [], ...VOICES.filter((v) => hasVoice(s.st, v, m)).map((v) => s.st[voiceKey(v)][m])]) { let pos = 0, c = clef0; for (const ev of bar) { if (ev.clef) c = ev.clef; all.push([ev, pos, c]); pos += ticksOf(ev, time); } }
-    for (const [ev, pos, clef] of all) {
+    if (score.measures[m] && score.measures[m].fermBar) above = Math.max(above, 2.6);
+    for (const [vn, bar] of [[1, s.st.bars[m] || []], ...VOICES.filter((v) => hasVoice(s.st, v, m)).map((v) => [v, s.st[voiceKey(v)][m]])]) { let pos = 0, c = clef0; for (const ev of bar) { if (ev.clef) c = ev.clef; all.push([ev, pos, c, vn]); pos += ticksOf(ev, time); } }
+    const lowVoice = all.some((x) => x[3] > 1);
+    for (const [ev, pos, clef, vn] of all) {
+      // (a lower voice's marks: under the staff, beyond its stems)
+      if (lowVoice && vn % 2 === 0 && ev.art && ev.notes) { if (hasFar(ev.art)) below = Math.max(below, 3.4 + farReach(ev) + (countNear(ev.art) ? nearReach(ev.art) : 0)); else if (countNear(ev.art)) below = Math.max(below, 3.2 + nearReach(ev.art)); }
       const ott = ottavaAt(score, s.st.id, m, pos);
       if (ev.dyn && !ev.hp && !(ev.txt && ev.txtBelow) && s.inst && s.inst.voice) above = Math.max(above, 3.0);   // (a voice's dynamics: above the staff)
       else if (ev.dyn || ev.hp || (ev.txt && ev.txtBelow)) { below = Math.max(below, 3.2); hasDyn = true; }
       if (ev.txt) above = Math.max(above, 2.8);
       // (a fermata, bowing, harmonic or ornament over the note: above the staff)
-      if (ev.art && ev.art.some((a) => ['ferm', 'fermS', 'fermL', 'up', 'down', 'harm', 'trill', 'mord', 'prall', 'turn', 'turnInv', 'stopped', 'open', 'snap'].includes(a))) above = Math.max(above, 2.6);
+      if (hasFar(ev.art) && !(lowVoice && vn % 2 === 0)) above = Math.max(above, 2.6, 1.8 + farReach(ev) + (lowVoice && countNear(ev.art) ? nearReach(ev.art) + 2.4 : 0));
       if (ev.fing || ev.str) above = Math.max(above, 1.6 + (ev.fing ? 1.45 * String(ev.fing).split(/[\s,]+/).filter(Boolean).length : 0) + (ev.str ? 1.6 : 0));
       if (ev.chord) above = Math.max(above, (ev.txt ? 5.2 : 3.4) + (score.layout && score.layout.chordDiagrams && chordShape(ev.chord) ? 5.0 : 0));
       if (ev.fig) figN = Math.max(figN, figRows(ev.fig).length);
@@ -566,8 +626,7 @@ function drawSystem(ctx, lay, sys, hit, opts) {
       // …unless that would reach into the staff below; then they stay just under the notes
       if (hs.dynLine > gap - 0.6) hs.dynLine = Math.max(3.0, low + 2.9);
       // (…and when the staff below has fermatas or bowings over it on this line, just under the notes too)
-      const FAR = ['ferm', 'fermS', 'fermL', 'up', 'down', 'harm', 'trill', 'mord', 'prall', 'turn', 'turnInv'];
-      if (sys.measures.some((mm) => { for (let mq = mm.m; mq <= (mm.end ?? mm.m); mq++) if ((next.st.bars[mq] || []).some((e) => e.art && e.art.some((a) => FAR.includes(a)))) return true; return false; })) hs.dynLine = Math.max(3.0, low + 2.9);
+      if (sys.measures.some((mm) => { for (let mq = mm.m; mq <= (mm.end ?? mm.m); mq++) if ((next.st.bars[mq] || []).some((e) => hasFar(e.art))) return true; return false; })) hs.dynLine = Math.max(3.0, low + 2.9);
       hs.dynMax = Math.max(hs.dynLine, gap - 1.2);
     }
     // (on one line: one after another, never one into the next; and never past the end of the line,
@@ -649,7 +708,7 @@ function drawSpans(ctx, lay, sys, hitStaves) {
     for (const q of evs) for (const n of q.notes) { top = Math.min(top, n.y - (q.up ? STEM_LEN + 0.6 : 1.4)); bot = Math.max(bot, n.y + (q.up ? 1.4 : STEM_LEN + 0.6)); }
     // above words and ornaments of those notes
     let dynUnder = false;
-    for (const q of evs) { const f = findEv(score, q.id); if (!f) continue; if (f.txt) top = Math.min(top, hs.y - 3.6); if (f.art && f.art.some((a) => ['mord', 'prall', 'turn', 'turnInv', 'stopped', 'open', 'snap', 'ferm', 'fermS', 'fermL', 'trill', 'up', 'down', 'harm'].includes(a))) top = Math.min(top, hs.y - 3.4); if (f.dyn || f.hp) { bot = Math.max(bot, hs.y + 7.6); dynUnder = true; } }
+    for (const q of evs) { const f = findEv(score, q.id); if (!f) continue; if (f.txt) top = Math.min(top, hs.y - 3.6); if (hasFar(f.art)) top = Math.min(top, hs.y - 3.4); if (f.dyn || f.hp) { bot = Math.max(bot, hs.y + 7.6); dynUnder = true; } }
     // (a hairpin of its own under these notes counts as a dynamic too)
     if (!dynUnder) dynUnder = spans.some((q) => q.kind === 'hairpin' && q.st === sp.st && !(q.b.m < sp.a.m || q.a.m > sp.b.m));
     const k = sp.kind;
@@ -799,8 +858,9 @@ function drawSlurOrHairpin(ctx, lay, sys, hs, sp, startsHere, endsHere, contentX
     }
     // (clear of the staccato, tenuto or accent on that side: the slur goes round them)
     const f = findEv(lay.score, q.id), arts = (f && f.art) || [];
-    const near = arts.filter((x) => ['stacc', 'stacciss', 'ten', 'acc', 'marc'].includes(x)).length;
-    const y = (above ? topY(q) - 0.75 : botY(q) + 0.75) + dir * (near ? near * 1.3 + 0.55 : 0);
+    // (marks of a lower or upper voice sit at the stem's end, not here)
+    const near = countNear(arts);
+    const y = (above ? topY(q) - 0.75 : botY(q) + 0.75) + dir * (near ? nearReach(arts) + 0.3 * near + 0.55 : 0);
     return { x: q.x + HEAD_W / 2 + (isStart ? 0.1 : -0.1), y };
   };
   const inner0 = withNotes.filter((q) => q !== a && q !== b);
@@ -1013,6 +1073,13 @@ function drawMeasure(ctx, lay, sys, mm, mi, hitStaves, hit, opts) {
   const keyNext = nextMs && nextMs.key !== undefined && nextMs.key !== null && nextMs.key !== keyAt(score, endM);
   drawBarline(ctx, ms.bar || (lastInSys && mm.end === score.measures.length - 1 ? 'final' : keyNext ? 'double' : 'single'), bx, sys.staves, lay);
   if (ms.bar && ms.bar !== 'single' && !(ms.bar === 'final' && m === score.measures.length - 1)) hitBox({ id: 'bar' + m, kind: 'barline', name: ms.bar, m }, bx - 2.4, bx + 0.25, top, bot);
+  // a fermata over the barline (a pause between two bars): over it on every staff
+  if ((score.measures[endM] || {}).fermBar) {
+    const g = MARKS.ferm.g[0], fm = gm(g);
+    CUR_MARK = { id: 'fb' + endM, kind: 'barferm', name: 'ferm', m: endM };
+    for (const s of sys.staves) if (!s.tab) glyph(ctx, g, bx - 0.08 - (fm.l + fm.r) / 2, s.y - 1.0);
+    CUR_MARK = null;
+  }
   if (ms.start === 'repeat') { const rx = isFirst ? sys.x0 + sys.head - 0.2 : mm.x0 + (!isFirst && clefNext(m) ? 2.6 : 0); drawRepeatStart(ctx, rx, sys.staves); hitBox({ id: 'rs' + m, kind: 'repstart', name: 'repeat', m }, rx - 0.2, rx + 2.4, top, bot); }
   { const BN = (lay.opts && lay.opts.barNums) || 'system', n = barNumber(score, m);
     if (!isFirst && n > 0 && (BN === 'every' || (BN === 'five' && n % 5 === 0)) && !ms.rehearsal) text(ctx, String(n), mm.x0 + 0.2, top - 1.6, 1.3, TEXT_FONT, 'italic'); }
@@ -1174,6 +1241,14 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     evs.push(e);
     p += len;
   }
+  // a tremolo between two notes: both written at twice their value (two quarters shown as halves, as
+  // engravers write a half note's worth of tremolo), the strokes between them
+  for (let i = 0; i + 1 < evs.length; i++) {
+    const e = evs[i], e2 = evs[i + 1], k = (e.ev.art || []).find((a) => posOf(a) === 'tremB');
+    if (!k || !e.notes.length || !e2.notes.length || e.ev.t !== e2.ev.t || ![2, 4, 8].includes(e.ev.t) || e.ev.tup || e2.ev.tup || e.ev.grace) continue;
+    const shown = (ev) => Object.create(ev, { t: { value: ev.t / 2, enumerable: true }, nobeam: { value: true, enumerable: true }, beam: { value: undefined, enumerable: true } });
+    e.ev = shown(e.ev); e2.ev = shown(e2.ev); e.tremTo = e2; e.tremN = MARKS[k].n; e.tremK = k; i++;
+  }
   // ties coming in from the previous bar mark notes that need no accidental
   const prevBar = m > 0 ? s.st.bars[m - 1] : null;
   if (prevBar && prevBar.length) {
@@ -1193,7 +1268,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     e.up = e.ev.stem ? e.ev.stem === 'up' : percUp || avg < 4;
   }
   for (const e of evs) if (e.cross && e.notes.length) e.up = e.cross.dp > 0;
-  if (opts.voiceDir) for (const e of evs) { e.up = opts.voiceDir === 'up'; e.restDy = (opts.voiceDir === 'up' ? -2 : 2) * ((opts.voiceNo || 1) > 2 ? 2 : 1); }
+  if (opts.voiceDir) for (const e of evs) { e.vDir = opts.voiceDir; e.up = opts.voiceDir === 'up'; e.restDy = (opts.voiceDir === 'up' ? -2 : 2) * ((opts.voiceNo || 1) > 2 ? 2 : 1); }
   // (voices resting together at the same moment for the same time: one rest, in the middle of the
   // staff, as engravers write it — the other voices' copies are not drawn)
   if (opts.voiceDir) {
@@ -1226,6 +1301,8 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     // its own side — a "kneed" beam, as piano music has it)
     if (xc && !forced && g.some((e) => !e.cross && e.notes.length)) { g.kneed = xc.cross.dp > 0 ? 1 : -1; for (const e of g) e.up = e.cross ? g.kneed > 0 : g.kneed < 0; }
   }
+  // (the two notes of a tremolo: stems the same way)
+  for (const e of evs) if (e.tremTo && !e.vDir && !e.ev.stem && !e.tremTo.ev.stem) { const ps = [...e.notes, ...e.tremTo.notes].map((n) => n.p); const far = ps.reduce((a, q) => (Math.abs(q - 4) > Math.abs(a - 4) ? q : a), 4); e.up = e.tremTo.up = far < 4; }
   // draw events
   const color = (e) => (sel.has(e.ev.id) ? (opts.selInk || '#2b6fd6') : (opts.playing && opts.playing.has(e.ev.id) ? (opts.playInk || '#1e8e55') : null));
   for (const e of evs) {
@@ -1252,7 +1329,8 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
   for (const g of groups) { sized(g.every((e) => e.ev.cue || e.ev.small) ? g[0].ev : null); drawBeam(ctx, g, s.y, sel, opts); }
   // flags and stems for unbeamed notes
   for (const e of evs) if (e.notes.length && !e.beamed) { sized(e.ev); drawStemFlag(ctx, e, s.y, color(e)); }
-  for (const e of evs) if (e.notes.length && e.ev.art) { sized(e.ev); drawTrem(ctx, e, s.y); }
+  for (const e of evs) if (e.notes.length && e.ev.art) { sized(e.ev); const tk = e.ev.art.find((a) => posOf(a) === 'stem'); CUR_MARK = tk ? { id: e.ev.id, kind: 'art', name: tk } : null; try { drawTrem(ctx, e, s.y); } finally { CUR_MARK = null; } }
+  for (const e of evs) if (e.tremTo) { sized(e.ev); CUR_MARK = { id: e.ev.id, kind: 'art', name: e.tremK }; try { drawTremB(ctx, e, s.y); } finally { CUR_MARK = null; } }
   sized(null);
   // where each stem ends (slurs on the stem side attach there)
   for (const e of evs) if (e.hitRef && e.stemTip !== undefined) { e.hitRef.stemTip = e.stemTip; e.hitRef.stemX = e.stemX; }
@@ -1262,8 +1340,16 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
   for (let i = 0; i < evs.length; i++) {
     const e = evs[i];
     for (const n of e.notes) {
-      if (!n.src.tie) continue;
       const nx = evs[i + 1];
+      if (!n.src.tie && e.ev.art && e.ev.art.includes('lv')) {
+        // (a chord's ties go outwards: the upper notes' up, the lower notes' down)
+        const k = e.notes.indexOf(n), below = e.notes.length > 1 ? k < e.notes.length / 2 : e.up;
+        const x0 = e.x + HEAD_W * (e.ev.cue || e.ev.small ? CUE_K : 1) + 0.15 + (e.ev.dots ? 0.3 + 0.55 * e.ev.dots : 0) + (e.up && !below && e.ev.t > 1 ? 0.2 : 0), y0 = yOf(s.y, n.p) + (below ? 0.45 : -0.45);
+        const x1 = Math.max(x0 + 1.0, Math.min(x0 + 2.2, nx ? nx.x - 0.4 : mm.x1 - 0.4));
+        drawTie(ctx, x0, x1, y0, below);
+        hitBox({ id: ev0Id(e), kind: 'art', name: 'lv', m }, x0, x1, y0 + (below ? 0 : -1.0), y0 + (below ? 1.0 : 0));
+      }
+      if (!n.src.tie) continue;
       const below = e.up;
       const x0 = e.x + HEAD_W * (e.ev.cue || e.ev.small ? CUE_K : 1) + 0.15, y0 = yOf(s.y, n.p) + (below ? 0.45 : -0.45);
       const x1 = nx ? nx.x - 0.15 : mm.x1 - 0.4;
@@ -1301,7 +1387,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     if (ev.art && ev.art.length && e.notes.length) {
       // (under a slur drawn above the notes, bowings and fermatas go over the slur, outside it)
       e.slurLift = 0;
-      if (ev.art.some((a) => ['up', 'down', 'harm', 'ferm', 'fermS', 'fermL', 'trill'].includes(a))) {
+      if (hasFar(ev.art)) {
         const here = { m, pos: e.pos }, stId = (s.st.base || s.st).id, v = opts.voice2 ? (opts.voiceNo || 2) : 1;
         for (const sp of score.spans || []) {
           if (sp.kind !== 'slur' || sp.st !== stId || (sp.v || 1) !== v) continue;
@@ -1315,7 +1401,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
       }
       try { drawArts(ctx, e, s.y); } finally { CUR_MARK = null; }
     }
-    if (ev.art && ev.art.includes('ferm') && ev.rest) glyph(ctx, GL.art.ferm[0], e.x, s.y - 1);
+    if (ev.art && ev.rest) for (const a of FERMATAS) if (ev.art.includes(a)) { CUR_MARK = { id: ev.id, kind: 'art', name: a }; const g = MARKS[a].g[0]; glyph(ctx, g, a === 'ferm' ? e.x : e.x + (gm(GL.art.ferm[0]).r - gm(g).r) / 2, s.y - 1); CUR_MARK = null; }
     // dynamics are drawn once the whole line is known, all on one level with the hairpins
     // (each as wide as it really is, so the words after a dynamic never run into it)
     const dynW = ev.dyn ? gm(DYN_LETTERS(ev.dyn)).w : 0;
@@ -1327,8 +1413,8 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
       const parts = String(ev.fing).split(/[\s,]+/).filter(Boolean);
       // above the articulations and ornaments that are over the note (never on top of them)
       const arts = ev.art || [];
-      const nearUp = !e.up && arts.some((a) => ['stacc', 'stacciss', 'ten', 'acc', 'marc'].includes(a));
-      const far = arts.filter((a) => ['ferm', 'fermS', 'fermL', 'trill', 'mord', 'prall', 'turn', 'turnInv', 'up', 'down', 'harm', 'stopped', 'open', 'snap'].includes(a)).length;
+      const nearUp = !e.up && arts.some((a) => NEAR.has(a));
+      const far = arts.filter((a) => FAR.has(a)).length + (ev.ornAcc ? 0.5 : 0);
       const topNote = (e.notes[e.notes.length - 1].p - 8) / 2;
       const cxF = e.x + HEAD_W / 2, base = s.y - Math.max(1.0, highestAbove(e, s.y) + 0.6, nearUp ? topNote + 2.6 : 0) - far * 2.9 - (far ? e.slurLift || 0 : 0);
       parts.forEach((d, k) => {
@@ -1340,12 +1426,12 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     if (ev.str && e.notes.length) {
       // the string to play it on (I to IV), above the fingering
       const arts = ev.art || [];
-      const nearUp = !e.up && arts.some((a) => ['stacc', 'stacciss', 'ten', 'acc', 'marc'].includes(a));
-      const far = arts.filter((a) => ['ferm', 'fermS', 'fermL', 'trill', 'mord', 'prall', 'turn', 'turnInv', 'up', 'down', 'harm', 'stopped', 'open', 'snap'].includes(a)).length;
+      const nearUp = !e.up && arts.some((a) => NEAR.has(a));
+      const far = arts.filter((a) => FAR.has(a)).length + (ev.ornAcc ? 0.5 : 0);
       const topNote = (e.notes[e.notes.length - 1].p - 8) / 2;
       const nF = ev.fing ? String(ev.fing).split(/[\s,]+/).filter(Boolean).length : 0;
       const yS = s.y - Math.max(1.0, highestAbove(e, s.y) + 0.6, nearUp ? topNote + 2.6 : 0) - far * 2.9 - (far ? e.slurLift || 0 : 0) - nF * 1.45 - (nF ? 0.25 : 0);
-      const gN = tabTuning(s.part) && { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 }[ev.str];
+      const gN = /^[1-6]$/.test(String(ev.str)) ? +ev.str : tabTuning(s.part) && { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 }[ev.str];   // (a string number in a circle, as chosen, or a guitar's)
       if (gN) {
         // a guitar's string: its number in a circle
         const cx = e.x + HEAD_W / 2, cy = yS - 0.55;
@@ -1430,7 +1516,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
 // "C#m7/Bb" with real sharp and flat signs
 export const prettyChord = (c) => c.replace(/([A-G])#/g, '$1♯').replace(/([A-G])b/g, '$1♭').replace(/maj/i, 'maj').replace(/\bo\b/, '°');
 const highestAbove = (e, sy) => { let h = 0; for (const n of e.notes) h = Math.max(h, (n.p - 8) / 2 + (e.up ? STEM_LEN : 0.5)); if (e.up && e.stemTip !== undefined) h = Math.max(h, sy - e.stemTip + 0.2); return h; };
-const lowestBelow = (e, sy) => { let h = 0; for (const n of e.notes) h = Math.max(h, -n.p / 2 + (!e.up ? STEM_LEN + (e.ev.tup ? 2.3 : 0) : 0.5)); const near = (e.ev.art || []).filter((a) => ['stacc', 'stacciss', 'ten', 'acc', 'marc'].includes(a)).length; if (near && e.up) h += near * 1.0; return h; };
+const lowestBelow = (e, sy) => { let h = 0; for (const n of e.notes) h = Math.max(h, -n.p / 2 + (!e.up ? STEM_LEN + (e.ev.tup ? 2.3 : 0) : 0.5)); const near = countNear(e.ev.art); if (near && e.up) h += nearReach(e.ev.art); return h; };
 // ---------- tablature ----------
 // the lines of a tablature in the height of a staff: l from the bottom line (the lowest string)
 // (a space and a half between the lines, as engravers set a tablature, so the numbers have room)
@@ -1620,10 +1706,35 @@ function drawStemFlag(ctx, e, sy) {
     glyph(ctx, fg, st.x - STEM_T / 2, st.y1);
   }
 }
+// A tremolo between two notes: strokes from one stem to the other, clear of both (between the heads of whole notes)
+function drawTremB(ctx, e, sy) {
+  const b = e.tremTo, n = e.tremN || 1, th = 0.5 * BEAM_K, step = 0.75 * BEAM_K;
+  let xa, xb, ya, yb, dirIn;
+  if (e.ev.t <= 1) {
+    xa = e.x + 1.69 + 0.45; xb = b.x - 0.45;
+    const mid = (q) => (yOf(sy, q.notes[0].p) + yOf(sy, q.notes[q.notes.length - 1].p)) / 2;
+    ya = mid(e) - (n - 1) * step / 2 - th / 2; yb = mid(b) - (n - 1) * step / 2 - th / 2; dirIn = 1;
+  } else {
+    if (e.stemTip === undefined || b.stemTip === undefined) return;
+    xa = e.stemX + 0.35; xb = b.stemX - 0.35;
+    dirIn = e.up ? 1 : -1;
+    // (from the end of each stem, inwards, as beams are)
+    ya = e.stemTip + dirIn * 0.9; yb = b.stemTip + dirIn * 0.9;
+    if (!e.up) { ya -= th; yb -= th; }
+  }
+  // (a gentle slope at most)
+  const lim = 0.9; if (Math.abs(yb - ya) > lim) { const m = (ya + yb) / 2, d = Math.sign(yb - ya) * lim / 2; ya = m - d; yb = m + d; }
+  if (xb - xa < 0.8) { const c = (xa + xb) / 2; xa = c - 0.4; xb = c + 0.4; }
+  for (let k = 0; k < n; k++) {
+    const o = (e.ev.t <= 1 ? 1 : dirIn) * k * step;
+    ctx.beginPath(); ctx.moveTo(xa, ya + o); ctx.lineTo(xb, yb + o); ctx.lineTo(xb, yb + o + th); ctx.lineTo(xa, ya + o + th); ctx.closePath(); ctx.fill();
+  }
+  if (CUR_HIT && CUR_HIT.marks) CUR_HIT.marks.push({ ...CUR_MARK, x0: xa, x1: xb, y0: Math.min(ya, yb) - (dirIn < 0 ? n * step : 0) - 0.2, y1: Math.max(ya, yb) + (dirIn > 0 ? n * step : 0) + th + 0.2 });
+}
 // Tremolo strokes: across the stem (also on beamed notes), or over a whole note
 function drawTrem(ctx, e, sy) {
   const a = e.ev.art; if (!a) return;
-  const tg = a.includes('trem3') ? GL.orn.trem3 : a.includes('trem2') ? GL.orn.trem2 : a.includes('trem') ? GL.art.trem[0] : null;
+  const tg = a.includes('trem3') ? GL.orn.trem3 : a.includes('trem2') ? GL.orn.trem2 : a.includes('trem') ? GL.art.trem[0] : a.includes('buzz') ? MARKS.buzz.g[0] : null;
   if (!tg) return;
   const m = gm(tg), w = (m.r - m.l) || 1.2;
   if (e.ev.t <= 1) {
@@ -1759,51 +1870,103 @@ function drawSlur(ctx, xa, ya, xb, yb, above, height) {
   // round the very tips a touch
   ctx.save(); ctx.lineWidth = 0.05; ctx.lineJoin = 'round'; ctx.stroke(); ctx.restore();
 }
-const ART_ORDER = ['stacc', 'stacciss', 'ten', 'acc', 'marc'];
+// a small accidental over or under an ornament (a trill or turn to a raised or lowered note)
+const ORN_ACC_K = 0.62;
 function drawArts(ctx, e, sy) {
-  // staccato and tenuto sit nearest the note head, accents outside them
-  const arts = [...e.ev.art].sort((a, b) => (ART_ORDER.indexOf(a) + 1 || 99) - (ART_ORDER.indexOf(b) + 1 || 99));
-  // close to the head, on the side away from the stem; fermata and bowings above the staff
-  let yNear = e.up ? yOf(sy, e.notes[0].p) + 1.3 : yOf(sy, e.notes[e.notes.length - 1].p) - 1.3;
-  const nearSide = e.up ? 1 : 0;   // 1 = below
+  const rank = (a) => { const i = NEAR_ORDER.indexOf(a); if (i >= 0) return i; const j = FAR_ORDER.indexOf(a); return j >= 0 ? 100 + j : 300; };
+  const arts = [...e.ev.art].filter((a) => MARKS[a]).sort((a, b) => rank(a) - rank(b));
   const cx = e.x + HEAD_W / 2;
-  let aboveStack = 0;
-  // (over the stem's real end: a beam may lift it above its usual length)
+  const topP = e.notes[e.notes.length - 1].p, botP = e.notes[0].p;
+  // marks by the head: on the side away from the stem; in a staff of two voices, at the stem's end
+  // (the upper voice's marks above, the lower voice's below)
+  const nearSide = e.vDir ? (e.vDir === 'down' ? 1 : 0) : e.up ? 1 : 0;   // 1 = below
+  const onStem = !!e.vDir && e.stemTip !== undefined;
+  let yNear = onStem ? e.stemTip + (nearSide ? 0.6 : -0.6) : nearSide ? yOf(sy, botP) + 1.3 : yOf(sy, topP) - 1.3;
+  // marks above the staff (below it for a lower voice): over the stem's real end (a beam may lift it
+  // above its usual length), over a slur, over the marks by the head on that side
+  const farBelow = e.vDir === 'down';
   const tipAbove = e.up && e.stemTip !== undefined ? e.stemTip - 1.4 : Infinity;
-  const topY = Math.min(sy - 1.2, yOf(sy, e.notes[e.notes.length - 1].p) - (e.up ? STEM_LEN + 1.2 : 1.6), tipAbove);
+  const tipBelow = !e.up && e.stemTip !== undefined ? e.stemTip + 1.4 : -Infinity;
+  let stack = 0, farY = null;
+  const farStart = () => farBelow
+    ? Math.max(sy + 5.2, yOf(sy, botP) + (!e.up ? STEM_LEN + 1.2 : 1.6), tipBelow, nearSide ? yNear + 1.0 : -Infinity)
+    : Math.min(sy - 1.2, yOf(sy, topP) - (e.up ? STEM_LEN + 1.2 : 1.6) - (e.slurLift || 0), tipAbove, nearSide ? Infinity : yNear - 1.0);
+  const lead = e.notes.some((n) => n.acc !== undefined && n.acc !== null) ? 1.2 : 0;
   for (const a of arts) {
     CUR_MARK = { id: e.ev.id, kind: 'art', name: a };
-    // ornaments and string or brass signs: above the staff, one over the other
-    const orn = { mord: 'mord', prall: 'prall', turn: 'turn', turnInv: 'turnInv', stopped: 'stopped', open: 'open', snap: 'snapA', fermS: 'fermSA', fermL: 'fermLA' }[a];
-    if (orn) { const g = GL.orn[orn], m = gm(g); glyph(ctx, g, cx - (m.l + m.r) / 2, topY - aboveStack); aboveStack += Math.max(1.4, m.a + m.d + 0.5); continue; }
-    if (a === 'caes') { glyph(ctx, GL.orn.caes, e.x + 2.4, sy + 1); continue; }
-    if (a === 'arp') {
-      // a wavy line up the left of the chord
-      const yLo = yOf(sy, e.notes[0].p) + 0.6, yHi = yOf(sy, e.notes[e.notes.length - 1].p) - 0.6;
-      const xa = e.x - 1.1 - (e.notes.some((n) => n.acc !== undefined && n.acc !== null) ? 1.2 : 0);
-      ctx.save(); ctx.translate(xa, yLo); ctx.rotate(-Math.PI / 2);
-      const segW = gm(GL.orn.arp).r || 1; for (let x = 0; x < yLo - yHi; x += segW) glyph(ctx, GL.orn.arp, x, 0.4);
-      ctx.restore(); continue;
-    }
-    if (!GL.art[a] || a === 'trem') continue;
-    const farAbove = a === 'ferm' || a === 'up' || a === 'down' || a === 'trill' || a === 'harm' || a === 'breath';
-    if (farAbove) {
-      // (and above any staccato, tenuto or accent already on that side)
-      const yy = Math.min(sy - 1.2, yOf(sy, e.notes[e.notes.length - 1].p) - (e.up ? STEM_LEN + 1.2 : 1.6) - (e.slurLift || 0), tipAbove, nearSide ? Infinity : yNear - 1.0) - aboveStack;
-      const g = GL.art[a][0];
-      const m = gm(g);
-      glyph(ctx, g, a === 'breath' ? e.x + 2.2 : cx - (m.l + m.r) / 2, yy);
-      if (a !== 'breath') aboveStack += Math.max(1.4, m.a + m.d + 0.5);
+    const mk = MARKS[a], pos = mk.pos;
+    if (pos === 'near') {
+      const g = mk.g[nearSide], m = gm(g), h = m.a + m.d;
+      let yy = yNear;
+      if (!onStem) {
+        if (h > 1.15) {
+          // (a tall mark — an accent with a dot or a line — stands outside the staff)
+          if (nearSide && yy < sy + 4.5) yy = sy + 4.5; else if (!nearSide && yy > sy - 0.5) yy = sy - 0.5;
+        } else {
+          // inside the staff, keep off the lines
+          const rel = (sy + 4 - yy) * 2;
+          if (rel > 0 && rel < 8 && Math.abs(rel - Math.round(rel)) < 0.3 && Math.round(rel) % 2 === 0) yy += nearSide ? 0.5 : -0.5;
+        }
+      }
+      glyph(ctx, g, cx - (m.l + m.r) / 2, nearSide ? yy + m.a : yy - m.d);
+      yNear = nearSide ? yy + Math.max(1.0, h + 0.35) : yy - Math.max(1.0, h + 0.35);
       continue;
     }
-    const g = GL.art[a][nearSide];
-    const m = gm(g);
-    let yy = yNear;
-    // inside the staff, keep off the lines
-    const rel = (sy + 4 - yy) * 2;
-    if (rel > 0 && rel < 8 && Math.abs(rel - Math.round(rel)) < 0.3 && Math.round(rel) % 2 === 0) yy += nearSide ? 0.5 : -0.5;
-    glyph(ctx, g, cx - (m.l + m.r) / 2, nearSide ? yy + m.a : yy + m.d);
-    yNear += nearSide ? 1.0 : -1.0;
+    if (pos === 'far') {
+      if (farY === null) farY = farStart();
+      const g = mk.g[farBelow ? 1 : 0], m = gm(g), h = m.a + m.d;
+      const acc = mk.orn && e.ev.ornAcc && stack === 0 ? e.ev.ornAcc : null;
+      const dir = farBelow ? 1 : -1;
+      let y = farY + dir * stack;   // (the edge of the mark nearest the note)
+      const smallAcc = (k, yEdge) => {
+        // a small accidental, its edge at yEdge, centred over the mark
+        const ag = GL.acc[k], am = gm(ag), kk = ORN_ACC_K;
+        glyph(ctx, ag, cx - (am.l + am.r) / 2 * kk, farBelow ? yEdge + am.a * kk : yEdge - am.d * kk, GSZ * kk);
+        return (am.a + am.d) * kk + 0.2;
+      };
+      // (the accidental under the sign sits between it and the note)
+      const accN = acc ? (farBelow ? acc.a : acc.b) : null, accF = acc ? (farBelow ? acc.b : acc.a) : null;
+      if (accN !== null && accN !== undefined) { const used = smallAcc(accN, y); y += dir * used; stack += used; }
+      glyph(ctx, g, cx - (m.l + m.r) / 2, farBelow ? y + m.a : y - m.d);
+      stack += Math.max(1.4, h + 0.5);
+      if (accF !== null && accF !== undefined) stack += smallAcc(accF, y + dir * (h + 0.2));
+      continue;
+    }
+    if (pos === 'left' || pos === 'right') {
+      // into or out of the top note (the line a jazz player plays), clear of the dots
+      const g = mk.g[0], m = gm(g), ny = yOf(sy, topP);
+      const dotW = e.ev.dots ? 0.45 + 0.55 * e.ev.dots : 0;
+      const x = pos === 'left' ? e.x - 0.25 - lead - m.r : e.x + HEAD_W + 0.25 + dotW - m.l;
+      // scoop and fall start at the head and go down; plop and doit at the head and go up
+      const fromBelow = a === 'scoop' || a === 'fallS' || a === 'fallL';
+      glyph(ctx, g, x, fromBelow ? ny + m.a - 0.15 : ny - m.d + 0.15);
+      continue;
+    }
+    // (after the note, clear of its dots: a caesura through the top line, a breath above it)
+    const after = e.x + HEAD_W + 0.9 + (e.ev.dots ? 0.3 + 0.55 * e.ev.dots : 0);
+    if (pos === 'caes') { glyph(ctx, mk.g[0], Math.max(e.x + 2.4, after), sy + 1); continue; }
+    if (pos === 'breath') {
+      const yy = Math.min(sy - 1.2, yOf(sy, topP) - (e.up ? STEM_LEN + 1.2 : 1.6) - (e.slurLift || 0), tipAbove);
+      glyph(ctx, mk.g[0], Math.max(e.x + 2.2, after), yy);
+      continue;
+    }
+    if (pos === 'arp') {
+      // a wavy line up the left of the chord (with an arrow for its direction), or a bracket: not spread
+      const yLo = yOf(sy, botP) + 0.6, yHi = yOf(sy, topP) - 0.6;
+      const xa = e.x - 1.1 - lead;
+      if (a === 'nonArp') {
+        ctx.save(); ctx.lineWidth = 0.16; ctx.beginPath(); ctx.moveTo(xa + 0.55, yHi - 0.1); ctx.lineTo(xa, yHi - 0.1); ctx.lineTo(xa, yLo + 0.1); ctx.lineTo(xa + 0.55, yLo + 0.1); ctx.stroke(); ctx.restore();
+        if (CUR_HIT && CUR_HIT.marks) CUR_HIT.marks.push({ ...CUR_MARK, x0: xa - 0.4, x1: xa + 0.8, y0: yHi - 0.3, y1: yLo + 0.3 });
+        continue;
+      }
+      ctx.save(); ctx.translate(xa, yLo); ctx.rotate(-Math.PI / 2);
+      const seg = GL.orn.arp, segW = gm(seg).r || 1, len = yLo - yHi;
+      const tipG = a === 'arpUp' ? '' : a === 'arpDown' ? '' : null, tipW = tipG ? (gm(tipG).r - gm(tipG).l) || 1.2 : 0;
+      if (a === 'arpDown') { glyph(ctx, tipG, -gm(tipG).l - tipW * 0.45, 0.4); for (let x = tipW * 0.55; x < len; x += segW) glyph(ctx, seg, x, 0.4); }
+      else { let x = 0; for (; x < len - (tipG ? tipW * 0.45 : 0); x += segW) glyph(ctx, seg, x, 0.4); if (tipG) glyph(ctx, tipG, x - gm(tipG).l, 0.4); }
+      ctx.restore(); continue;
+    }
+    // (stem: drawn with the stems; tremB: with the stems of the two notes; lv: with the ties)
   }
 }
 function drawTuplets(ctx, evs, sy) {

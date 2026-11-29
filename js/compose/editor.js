@@ -7,7 +7,7 @@ import * as M from './model.js';
 import { NOTE_NAMES as NOTE_NAMES_L } from '../temperament.js';
 import { toMidi } from './midi.js';
 import { INST, INSTRUMENTS, FAMILIES, ENSEMBLES, STAFF_SIZES, defaultStaffSize } from './instruments.js';
-import { layoutScore, drawPage, hitTest, timeAtX, xAtTime, drawGhost, HEAD_W, DYNAMICS, GL, clearMetrics, glyph, text, textWidth, gm, drawClef, drawKey, drawTime, drawBarline, drawRepeatStart, drawLine, TEXT_FONT } from './engrave.js';
+import { layoutScore, drawPage, hitTest, timeAtX, xAtTime, drawGhost, HEAD_W, DYNAMICS, GL, clearMetrics, glyph, text, textWidth, gm, drawClef, drawKey, drawTime, drawBarline, drawRepeatStart, drawLine, TEXT_FONT, MARKS, ORNAMENTS } from './engrave.js';
 import { ScorePlayer, applyScoreSound, renderAudio } from './playback.js';
 import { tabTuning } from './tab.js';
 import { ARRANGE_FOR, arrangeScore } from './arrange.js';
@@ -794,7 +794,7 @@ function tapSelect(cx, cy, add) {
 }
 function clearSel() { C.extend = false; if (C.markSel) { C.markSel = null; syncSelBar(); drawHover(); } if (!C.sel.size && !C.selBars) return; C.sel.clear(); C.selBars = null; relayout(); syncSelBar(); renderTab(); }
 
-const KEEP_MARKS = ['art', 'dyn', 'txt', 'txtStyle', 'fing', 'lyric', 'lyricV', 'chord', 'fig', 'stem', 'cue', 'small'];
+const KEEP_MARKS = ['art', 'ornAcc', 'dyn', 'txt', 'txtStyle', 'fing', 'lyric', 'lyricV', 'chord', 'fig', 'stem', 'cue', 'small'];
 // Write the note (or rest) the pen just placed.
 function commitWrite(tg) {
   const st = M.voiceView(tg.staff.st, C.tool.voice || 1, C.score), m = tg.meas.m, pos = tg.t;
@@ -1077,10 +1077,48 @@ function setDuration(t) {
   }
   renderTab();
 }
+// (one of a kind on a note: a second fermata, tremolo or arpeggio replaces the first)
+const ART_GROUPS = [['ferm', 'fermS', 'fermL', 'fermVS', 'fermVL', 'fermHS', 'fermHL'], ['trem', 'trem2', 'trem3', 'buzz', 'tremB1', 'tremB2', 'tremB3'], ['arp', 'arpUp', 'arpDown', 'nonArp'],
+  ['breath', 'breathTick'], ['caes', 'caesThick', 'caesShort', 'caesCurved', 'caesSingle'], ['doit', 'fallS', 'fallL'], ['scoop', 'plop'], ['up', 'down'], ['stacc', 'stacciss', 'staccW', 'staccS']];
+// (a combined mark in place of its two parts; a part already in a combined mark is there)
+const ART_COMBO = { port: ['ten', 'stacc'], accStacc: ['acc', 'stacc'], accTen: ['acc', 'ten'], marcStacc: ['marc', 'stacc'], marcTen: ['marc', 'ten'] };
 function toggleArt(a) {
-  const evs = selEvents(); if (!evs.length) { hint('Select notes first (tap them), then choose the articulation.'); return; }
+  let evs = selEvents(); if (!evs.length) { hint('Select notes first (tap them), then choose the articulation.'); return; }
+  if (/^tremB/.test(a)) {
+    // (a tremolo between two notes: on the first of two notes of the same value, side by side in a bar)
+    const ok = (f) => { const bar = f.st.bars[f.m] || [], nx = bar[f.i + 1]; return f.ev.notes && !f.ev.rest && nx && nx.notes && !nx.rest && nx.t === f.ev.t && (nx.dots || 0) === (f.ev.dots || 0) && [2, 4, 8].includes(f.ev.t); };
+    const all = evs; evs = evs.filter((f, i) => ok(f) && !(i > 0 && all[i - 1].ev === (f.st.bars[f.m] || [])[f.i - 1] && (all[i - 1].ev.art || []).some((x) => /^tremB/.test(x))));
+    if (!evs.length) { hint('A tremolo between two notes goes on the first of two halves, quarters or eighths side by side in a bar. They are shown at twice their value, as written for a tremolo.', 3600); return; }
+  }
   const on = !evs.every((f) => (f.ev.art || []).includes(a));
-  edit(() => { for (const f of evs) { const s = new Set(f.ev.art || []); if (on) s.add(a); else s.delete(a); f.ev.art = [...s]; } }, { keepSel: true });
+  edit(() => {
+    for (const f of evs) {
+      const s = new Set(f.ev.art || []);
+      if (on) {
+        if (Object.entries(ART_COMBO).some(([c, parts]) => s.has(c) && parts.includes(a))) continue;
+        for (const g of ART_GROUPS) if (g.includes(a)) for (const x of g) s.delete(x);
+        if (ART_COMBO[a]) for (const [c, parts] of Object.entries(ART_COMBO)) { if (c !== a && parts.some((x) => ART_COMBO[a].includes(x))) s.delete(c); for (const x of ART_COMBO[a]) s.delete(x); }
+        s.add(a);
+      } else s.delete(a);
+      f.ev.art = [...s];
+      if (f.ev.ornAcc && !f.ev.art.some((x) => ORNAMENTS.includes(x))) delete f.ev.ornAcc;
+    }
+  }, { keepSel: true });
+}
+// an accidental over (or under) the ornament: the note it goes to, raised or lowered
+function setOrnAcc(k, v) {
+  const evs = selEvents().filter((f) => (f.ev.art || []).some((x) => ORNAMENTS.includes(x)));
+  if (!evs.length) { hint('Put a trill, mordent or turn on the note first, then its accidental.', 2400); return; }
+  const on = !evs.every((f) => f.ev.ornAcc && f.ev.ornAcc[k] === v);
+  edit(() => { for (const f of evs) { const o = { ...(f.ev.ornAcc || {}) }; if (on) o[k] = v; else delete o[k]; if (Object.keys(o).length) f.ev.ornAcc = o; else delete f.ev.ornAcc; } }, { keepSel: true });
+}
+// a fermata over the barline at the end of the selected bar (a pause between two bars)
+function toggleBarFermata() {
+  const evs = selEvents(), bars = C.selBars ? Array.from({ length: C.selBars.to - C.selBars.from + 1 }, (_, i) => C.selBars.from + i) : [...new Set(evs.map((f) => f.m))];
+  if (!bars.length) { hint('Select a note in the bar before the barline, then the fermata.'); return; }
+  const on = !bars.every((m) => C.score.measures[m].fermBar);
+  edit(() => { for (const m of bars) { if (on) C.score.measures[m].fermBar = true; else delete C.score.measures[m].fermBar; } }, { keepSel: true });
+  hint(on ? 'A fermata over the barline at the end of the bar.' : 'Fermata over the barline removed.', 1600);
 }
 function setDyn(d) {
   const evs = selEvents(); if (!evs.length) { hint('Select a note first, then the dynamic.'); return; }
@@ -1526,11 +1564,22 @@ const SCORE_MARKS = {
   jump: { label: (mk) => mk.name, del: (mk) => { delete C.score.measures[mk.m].jump; } },
   barline: { label: (mk) => ({ double: 'Double barline', repeat: 'End repeat', final: 'Final barline' }[mk.name] || 'Barline'), del: (mk) => { delete C.score.measures[mk.m].bar; } },
   repstart: { label: () => 'Start repeat', del: (mk) => { delete C.score.measures[mk.m].start; } },
+  barferm: { label: () => 'Fermata over the barline', del: (mk) => { delete C.score.measures[mk.m].fermBar; } },
 };
 // Names of the markings (a marking tapped on its own shows its name in the bar, with Delete)
 const MARK_NAME = { stacc: 'Staccato', stacciss: 'Staccatissimo', ten: 'Tenuto', acc: 'Accent', marc: 'Marcato', ferm: 'Fermata', fermS: 'Short fermata', fermL: 'Long fermata',
-  down: 'Down bow', up: 'Up bow', harm: 'Harmonic', stopped: 'Stopped', open: 'Open', snap: 'Snap pizzicato', trill: 'Trill', mord: 'Mordent', prall: 'Short trill', turn: 'Turn', turnInv: 'Inverted turn',
-  caes: 'Caesura', breath: 'Breath', slur: 'Slur', hairpin: 'Hairpin', cresc: 'cresc.', dim: 'dim.', rit: 'rit.', accel: 'accel.', '8va': '8va', '15ma': '15ma', '8vb': '8vb', '15mb': '15mb', ped: 'Pedal', gliss: 'Glissando', tr: 'Trill line', volta: 'Ending' };
+  down: 'Down bow', up: 'Up bow', harm: 'Harmonic', stopped: 'Stopped', open: 'Open (o)', snap: 'Snap pizzicato', trill: 'Trill', mord: 'Mordent', prall: 'Short trill', turn: 'Turn', turnInv: 'Inverted turn',
+  caes: 'Caesura', breath: 'Breath',
+  port: 'Portato', staccW: 'Staccatissimo wedge', staccS: 'Staccatissimo stroke', stress: 'Stress', unstress: 'Unstress', softAcc: 'Soft accent',
+  accStacc: 'Accent and staccato', accTen: 'Accent and tenuto', marcStacc: 'Marcato and staccato', marcTen: 'Marcato and tenuto',
+  halfHarm: 'Half harmonic', lhpizz: 'Left-hand pizzicato', thumb: 'Thumb position', jete: 'Jeté (bouncing bow)',
+  scoop: 'Scoop', plop: 'Plop', doit: 'Doit', fallS: 'Fall, short', fallL: 'Fall, long', bend: 'Bend', flip: 'Flip (jazz)', smear: 'Smear', shake: 'Shake',
+  turnSlash: 'Turn with a slash', mordLong: 'Long mordent', prallLong: 'Inverted long mordent', schleifer: 'Slide (schleifer)',
+  fermVS: 'Very short fermata', fermVL: 'Very long fermata', fermHS: 'Short fermata (Henze)', fermHL: 'Long fermata (Henze)',
+  breathTick: 'Breath (tick)', caesThick: 'Caesura, thick', caesShort: 'Caesura, short', caesCurved: 'Caesura, curved', caesSingle: 'Caesura, single stroke',
+  trem: 'Tremolo, 1 stroke', trem2: 'Tremolo, 2 strokes', trem3: 'Tremolo, 3 strokes', buzz: 'Buzz roll', tremB1: 'Tremolo between two notes, 1 stroke', tremB2: 'Tremolo between two notes, 2 strokes', tremB3: 'Tremolo between two notes, 3 strokes',
+  arp: 'Arpeggio', arpUp: 'Arpeggio up', arpDown: 'Arpeggio down', nonArp: 'No arpeggio (bracket)', lv: 'Let ring (l.v.)',
+  slur: 'Slur', hairpin: 'Hairpin', cresc: 'cresc.', dim: 'dim.', rit: 'rit.', accel: 'accel.', '8va': '8va', '15ma': '15ma', '8vb': '8vb', '15mb': '15mb', ped: 'Pedal', gliss: 'Glissando', tr: 'Trill line', volta: 'Ending' };
 // words moved to the next (or previous) note on the same staff, even into the next bar
 function moveWords(mk, dir) {
   const f = M.findEvent(C.score, mk.id); if (!f || !f.ev.txt) return;
@@ -1560,7 +1609,7 @@ function deleteMark(mk) {
   edit(() => {
     if (mk.kind === 'span') { C.score.spans = (C.score.spans || []).filter((q) => q.id !== mk.id); return; }
     const f = M.findEvent(C.score, mk.id); if (!f) return;
-    if (mk.kind === 'art') f.ev.art = (f.ev.art || []).filter((a) => a !== mk.name);
+    if (mk.kind === 'art') { f.ev.art = (f.ev.art || []).filter((a) => a !== mk.name); if (f.ev.ornAcc && !f.ev.art.some((x) => ORNAMENTS.includes(x))) delete f.ev.ornAcc; }
     else if (mk.kind === 'dyn') f.ev.dyn = null;
     else if (mk.kind === 'txt') { f.ev.txt = null; delete f.ev.txtBelow; delete f.ev.txtStyle; }
     else if (mk.kind === 'fing') delete f.ev.fing;
@@ -1823,6 +1872,13 @@ function renderTabBody() {
   const T = C.tool;
   const evs = selEvents();
   const hasArt = (a) => evs.length > 0 && evs.every((f) => (f.ev.art || []).includes(a));
+  // a mark's button: its glyph (a scoop or fall beside a note, so it reads as one) and its name
+    const markBtn = (a, o = {}) => {
+    const mk = MARKS[a], side = mk.pos === 'left' || mk.pos === 'right';
+    const draw = side ? (gg, W, H) => { const g = mk.g[0], m = gm(g), hx = W / 2 - 0.4 + (mk.pos === 'left' ? 0.9 : -0.9), hy = H / 2 + 0.3; glyph(gg, GL.noteBlack, hx, hy, 3.2);
+      const down = a === 'scoop' || a === 'fallS' || a === 'fallL', k = 0.8; glyph(gg, g, mk.pos === 'left' ? hx - 0.2 - m.r * k : hx + 1.15 + 0.2 - m.l * k, down ? hy + m.a * k - 0.1 : hy - m.d * k + 0.1, 3.2); } : null;
+    return mbtn('', MARK_NAME[a] || a, hasArt(a), () => toggleArt(a), draw ? { draw } : { glyph: mk.g[0], size: o.size || 4 });
+  };
   if (C.tab === 'notes') {
     const vs = el('div', 'seg full cp-voices');
     // (four voices on a staff, as engraved music has them: 1 and 3 with stems up, 2 and 4 down)
@@ -1895,19 +1951,36 @@ function renderTabBody() {
     gz.append(mbtn('Cue notes', 'Cue notes: small, to show another part (not played)', zOn('cue'), () => setSize('cue'), { draw: zIcon('cue'), small: 'not played' }));
     gz.append(mbtn('Small notes', 'Small notes: played, drawn small (an optional note, an ossia)', zOn('small'), () => setSize('small'), { draw: zIcon('small'), small: 'played' }));
   } else if (C.tab === 'art') {
-    // (fermatas and the breath are with the pauses, under Ornaments)
+    // (fermatas, breaths and ornaments are under Ornaments)
     const g = grid('five');
-    for (const [a, name] of [['stacc', 'Staccato'], ['stacciss', 'Staccatissimo'], ['ten', 'Tenuto'], ['acc', 'Accent'], ['marc', 'Marcato']]) g.append(mbtn('', name, hasArt(a), () => toggleArt(a), { glyph: GL.art[a][0], size: 4.2 }));
-    lab('Bowing and technique');
-    const gb = grid();
-    for (const [a, name] of [['down', 'Down bow'], ['up', 'Up bow'], ['harm', 'Harmonic'], ['stopped', 'Stopped'], ['open', 'Open'], ['snap', 'Snap pizzicato']]) {
-      const gl = { stopped: GL.orn.stopped, open: GL.orn.open, snap: GL.orn.snapA }[a] || GL.art[a][0];
-      gb.append(mbtn('', name, hasArt(a), () => toggleArt(a), { glyph: gl, size: 4.2 }));
-    }
+    for (const a of ['stacc', 'stacciss', 'ten', 'acc', 'marc', 'port', 'staccW', 'staccS', 'stress', 'unstress', 'softAcc', 'accStacc', 'accTen', 'marcStacc', 'marcTen']) g.append(markBtn(a, { size: 4.2 }));
+    lab('Strings');
+    const gb = grid('five');
+    for (const a of ['down', 'up', 'harm', 'halfHarm', 'open', 'snap', 'lhpizz', 'thumb', 'jete']) gb.append(a === 'open' ? mbtn('', 'Open string', hasArt('open'), () => toggleArt('open'), { glyph: MARKS.open.g[0], size: 4.2 }) : markBtn(a, { size: 4.2 }));
+    lab('Winds and jazz');
+    const gw = grid();
+    gw.append(markBtn('stopped', { size: 4.2 }));
+    gw.append(mbtn('', 'Open (brass)', hasArt('open'), () => toggleArt('open'), { glyph: MARKS.open.g[0], size: 4.2 }));
+    for (const a of ['scoop', 'plop', 'doit', 'fallS', 'fallL', 'bend', 'flip', 'smear', 'shake']) gw.append(markBtn(a, { size: 4 }));
     lab('Tremolo and arpeggio');
-    const g2 = grid('four');
-    for (const [a, name] of [['trem', 'Tremolo, 1 stroke'], ['trem2', 'Tremolo, 2 strokes'], ['trem3', 'Tremolo, 3 strokes']]) g2.append(mbtn('', name, hasArt(a), () => toggleArt(a), { draw: (gg, W, H) => { const gl = a === 'trem' ? GL.art.trem[0] : GL.orn[a]; gC(gg, NOTE_GLYPH[4], W, H, 3.2); const m = gm(gl); glyph(gg, gl, W / 2 + 0.05 - (m.l + m.r) / 2 * 0.8, H / 2 - 0.4, 3.2); } }));
-    g2.append(mbtn('', 'Arpeggio', hasArt('arp'), () => toggleArt('arp'), { draw: (gg, W, H) => { gg.save(); gg.translate(W / 2 - 0.3, H / 2 + 1.6); gg.rotate(-Math.PI / 2); for (let x = 0; x < 3.2; x += gm(GL.orn.arp).r || 0.8) glyph(gg, GL.orn.arp, x, 0.4, 3.4); gg.restore(); } }));
+    const g2 = grid();
+    for (const a of ['trem', 'trem2', 'trem3']) g2.append(mbtn('', MARK_NAME[a], hasArt(a), () => toggleArt(a), { draw: (gg, W, H) => { const gl = MARKS[a].g[0]; gC(gg, NOTE_GLYPH[4], W, H, 3.2); const m = gm(gl); glyph(gg, gl, W / 2 + 0.05 - (m.l + m.r) / 2 * 0.8, H / 2 - 0.4, 3.2); } }));
+    g2.append(mbtn('', MARK_NAME.buzz, hasArt('buzz'), () => toggleArt('buzz'), { draw: (gg, W, H) => { const gl = MARKS.buzz.g[0]; gC(gg, NOTE_GLYPH[4], W, H, 3.2); const m = gm(gl); glyph(gg, gl, W / 2 + 0.25 - (m.l + m.r) / 2 * 0.8, H / 2 - 0.2, 3.2); } }));
+    // (two notes, their stems joined by the strokes, not touching)
+    for (const a of ['tremB1', 'tremB2', 'tremB3']) g2.append(mbtn('', MARK_NAME[a], hasArt(a), () => toggleArt(a), { small: 'two notes', draw: (gg, W, H) => {
+      const k = 0.8, x1 = W * 0.18, x2 = W * 0.66, y = H / 2 + 1.0, sx1 = x1 + 1.18 * k - 0.05, sx2 = x2 + 1.18 * k - 0.05;
+      glyph(gg, GL.noteHalf, x1, y, 4 * k); glyph(gg, GL.noteHalf, x2, y, 4 * k); drawLine(gg, sx1, y - 0.1, sx1, y - 2.6, 0.1); drawLine(gg, sx2, y - 0.1, sx2, y - 2.6, 0.1);
+      for (let i = 0; i < +a.slice(5); i++) { const yy = y - 2.4 + i * 0.6; gg.fillRect(sx1 + 0.3, yy, sx2 - sx1 - 0.6, 0.36); } } }));
+    const arpIcon = (a) => (gg, W, H) => {
+      if (a === 'nonArp') { gg.lineWidth = 0.14; gg.beginPath(); gg.moveTo(W / 2 + 0.3, H / 2 - 1.5); gg.lineTo(W / 2 - 0.2, H / 2 - 1.5); gg.lineTo(W / 2 - 0.2, H / 2 + 1.5); gg.lineTo(W / 2 + 0.3, H / 2 + 1.5); gg.stroke(); return; }
+      gg.save(); gg.translate(W / 2 - 0.3, H / 2 + 1.6); gg.rotate(-Math.PI / 2); const sw = gm(GL.orn.arp).r || 0.8; let x = 0;
+      if (a === 'arpDown') { glyph(gg, '', -0.6, 0.4, 3.4); x = 0.6; }
+      for (; x < (a === 'arpUp' ? 2.4 : 3.2); x += sw) glyph(gg, GL.orn.arp, x, 0.4, 3.4);
+      if (a === 'arpUp') glyph(gg, '', x - 0.2, 0.4, 3.4);
+      gg.restore(); };
+    for (const a of ['arp', 'arpUp', 'arpDown', 'nonArp']) g2.append(mbtn('', MARK_NAME[a], hasArt(a), () => toggleArt(a), { draw: arpIcon(a) }));
+    g2.append(mbtn('', MARK_NAME.lv, hasArt('lv'), () => toggleArt('lv'), { small: 'l.v.', draw: (gg, W, H) => { glyph(gg, GL.noteBlack, W * 0.2, H / 2 + 0.3, 3.4); gg.beginPath(); const x0 = W * 0.2 + 1.2, x1 = W * 0.75, y = H / 2 + 0.7; gg.moveTo(x0, y); gg.bezierCurveTo(x0 + 0.6, y + 0.9, x1 - 0.6, y + 0.9, x1, y); gg.bezierCurveTo(x1 - 0.6, y + 0.65, x0 + 0.6, y + 0.65, x0, y); gg.fill(); } }));
+    body.append(el('p', 'hint', 'Articulations go on the selected notes; tap again to take one off.'));
   } else if (C.tab === 'dyn') {
     const cur = evs[0];
     const g = grid('five');
@@ -1950,14 +2023,25 @@ function renderTabBody() {
     body.append(el('p', 'hint', 'Select the notes (or bars) first; the line goes from the first to the last.'));
   } else if (C.tab === 'orn') {
     const g = grid('five');
-    for (const [a, name, gl] of [['trill', 'Trill', GL.orn.tr], ['mord', 'Mordent', GL.orn.mord], ['prall', 'Short trill', GL.orn.prall], ['turn', 'Turn', GL.orn.turn], ['turnInv', 'Inverted turn', GL.orn.turnInv]]) {
-      g.append(mbtn('', name, hasArt(a), () => toggleArt(a), { glyph: gl, size: 4 }));
+    for (const a of ['trill', 'mord', 'prall', 'turn', 'turnInv', 'turnSlash', 'mordLong', 'prallLong', 'schleifer']) g.append(markBtn(a, { size: 4 }));
+    // (a trill or turn to a raised or lowered note: the accidental over or under it)
+    lab('Accidental on the ornament');
+    const ga = grid();
+    const oa = evs[0] && evs[0].ev.ornAcc;
+    for (const [k, where] of [['a', 'above'], ['b', 'below']]) for (const [v, nm] of [[-1, 'Flat'], [0, 'Natural'], [1, 'Sharp']]) {
+      ga.append(mbtn('', `${nm} ${where} the ornament`, !!oa && oa[k] === v, () => setOrnAcc(k, v), { small: where, draw: (gg, W, H) => {
+        const og = MARKS.turn.g[0], om = gm(og), ag = GL.acc[v], am = gm(ag), kk = 0.55;
+        glyph(gg, og, W / 2 - (om.l + om.r) / 2 * 0.85, H / 2 + (k === 'a' ? 0.7 : -0.8), 3.4);
+        glyph(gg, ag, W / 2 - (am.l + am.r) / 2 * 3.4 / 4 * kk * 1.4, k === 'a' ? H / 2 - 0.9 : H / 2 + 1.1, 3.4 * kk * 1.4); } }));
     }
-    lab('Fermatas and pauses');
-    const gp = grid('five');
-    for (const [a, name, gl] of [['ferm', 'Fermata', GL.art.ferm[0]], ['fermS', 'Short fermata', GL.orn.fermSA], ['fermL', 'Long fermata', GL.orn.fermLA], ['caes', 'Caesura', GL.orn.caes], ['breath', 'Breath', GL.art.breath[0]]]) {
-      gp.append(mbtn('', name, hasArt(a), () => toggleArt(a), { glyph: gl, size: 4 }));
-    }
+    lab('Fermatas');
+    const gp = grid('four');
+    for (const a of ['fermVS', 'fermS', 'fermHS', 'ferm', 'fermHL', 'fermL', 'fermVL']) gp.append(markBtn(a, { size: 4 }));
+    const barOn = (C.selBars ? [C.selBars.from] : evs.map((f) => f.m)).some((m) => C.score.measures[m] && C.score.measures[m].fermBar);
+    gp.append(mbtn('', 'Fermata over the barline', barOn, toggleBarFermata, { small: 'barline', draw: (gg, W, H) => { const fg = MARKS.ferm.g[0], fm = gm(fg); glyph(gg, fg, W / 2 - (fm.l + fm.r) / 2 * 0.85, H / 2 - 0.4, 3.4); const y = H / 2; for (let i = 0; i < 3; i++) drawLine(gg, W * 0.22, y + i * 0.55, W * 0.78, y + i * 0.55, 0.08); drawLine(gg, W / 2, y, W / 2, y + 1.1, 0.12); } }));
+    lab('Breaths and pauses');
+    const gq = grid('four');
+    for (const a of ['breath', 'breathTick', 'caes', 'caesThick', 'caesShort', 'caesCurved', 'caesSingle']) gq.append(markBtn(a, { size: 4 }));
     lab('Grace notes');
     const gg4 = grid('four');
     const graceIcon = (dy, slash) => (gg, W, H) => {
@@ -1967,9 +2051,9 @@ function renderTabBody() {
       glyph(gg, GL.noteBlack, W / 2 + 0.4, H / 2 + 1.2, 3.4); drawLine(gg, W / 2 + 0.4 + 1.18 * 0.85 - 0.05, H / 2 + 1.1, W / 2 + 0.4 + 1.18 * 0.85 - 0.05, H / 2 - 1.8, 0.11);
     };
     const curGrace = evs[0] && evs[0].ev.grace;
-    gg4.append(mbtn('', 'Grace note above', !!curGrace && curGrace.dir === 1 && curGrace.slash !== false, () => setGrace(1, true), { draw: graceIcon(1, true), small: 'above' }));
-    gg4.append(mbtn('', 'Grace note below', !!curGrace && curGrace.dir === -1, () => setGrace(-1, true), { draw: graceIcon(-1, true), small: 'below' }));
-    gg4.append(mbtn('', 'Appoggiatura', !!curGrace && curGrace.slash === false, () => setGrace(1, false), { draw: graceIcon(1, false), small: 'appoggiatura' }));
+    gg4.append(mbtn('', 'Acciaccatura above', !!curGrace && curGrace.dir === 1 && curGrace.slash !== false, () => setGrace(1, true), { draw: graceIcon(1, true), small: 'before, above' }));
+    gg4.append(mbtn('', 'Acciaccatura below', !!curGrace && curGrace.dir === -1, () => setGrace(-1, true), { draw: graceIcon(-1, true), small: 'before, below' }));
+    gg4.append(mbtn('', 'Appoggiatura', !!curGrace && curGrace.slash === false, () => setGrace(1, false), { draw: graceIcon(1, false), small: 'on the beat' }));
     gg4.append(mbtn('', 'No grace note', false, () => setGrace(0), { svg: 'i-trash', small: 'remove' }));
     if (curGrace) {
       lab('Grace note: ' + M.noteName(curGrace.s, curGrace.a || 0));
@@ -2051,11 +2135,11 @@ function renderTabBody() {
       fr2.append(fin, fset); body.append(fr2);
       // (a guitar, a bass, a ukulele: its strings ① to ⑥, as guitarists mark them; bowed strings: I to IV)
       const fPart = evs[0] && (M.staffInfo(C.score).find((x) => x.st === (evs[0].st.base || evs[0].st)) || {}).part, fT = fPart && tabTuning(fPart);
-      lab(fT ? 'String' : 'String (I to IV)');
+      lab(fT ? 'String' : 'String (I to IV, or ① to ④)');
       const sr = el('div', 'cp-row cp-fing');
-      for (const [i, w] of ['I', 'II', 'III', 'IV', 'V', 'VI'].slice(0, fT ? Math.min(6, fT.length) : 4).entries()) {
-        const b = el('button', 'btn small' + (cur && cur.str === w ? ' on' : ''), fT ? '①②③④⑤⑥'[i] : w);
-        if (fT) b.setAttribute('aria-label', `String ${i + 1}`);
+      for (const [i, w] of [...['I', 'II', 'III', 'IV', 'V', 'VI'].slice(0, fT ? Math.min(6, fT.length) : 4).entries(), ...(fT ? [] : ['1', '2', '3', '4'].map((d, k) => [k + 10, d]))]) {
+        const b = el('button', 'btn small' + (cur && cur.str === w ? ' on' : ''), fT ? '①②③④⑤⑥'[i] : /^\d$/.test(w) ? '①②③④'[+w - 1] : w);
+        if (fT || /^\d$/.test(w)) b.setAttribute('aria-label', `String ${fT ? i + 1 : w}`);
         b.addEventListener('click', () => { const sel = selEvents().filter((f) => !f.ev.rest); if (!sel.length) { hint('Select a note first, then its string.'); return; } edit(() => { for (const f of sel) { if (f.ev.str === w) delete f.ev.str; else f.ev.str = w; } }, { keepSel: true }); renderTab(); });
         sr.append(b);
       }
@@ -2534,6 +2618,8 @@ function wireKeys() {
     if ((k === 's' || k === 'S') && !e.shiftKey && C.sel.size) { e.preventDefault(); setSlur(); return; }
     if ((k === '<' || k === '>') && C.sel.size) { e.preventDefault(); setHairpin(k); return; }
     if (k === '/' && C.sel.size) { e.preventDefault(); setGrace(1, true); return; }
+    // Dorico's keys for these: { stress, " unstress, | tenuto and staccato together (portato)
+    if (C.sel.size && !e.altKey) { const art = { '{': 'stress', '"': 'unstress', '|': 'port' }[k]; if (art) { e.preventDefault(); toggleArt(art); return; } }
     // ⇧ with a letter that is no note: articulations (MuseScore) — S staccato, N tenuto, V accent, O marcato
     if (e.shiftKey && C.sel.size) { const art = { S: 'stacc', N: 'ten', V: 'acc', O: 'marc' }[k.toUpperCase()]; if (art) { e.preventDefault(); toggleArt(art); return; } }
     // ⌥2–9: a note that interval above the selected one, added to its chord (⇧⌥: below)
@@ -2556,7 +2642,7 @@ function keysSheet() {
   const rows = [
     ['Writing', [['A – G', 'A note after the selected one'], ['0', 'A rest'], ['1 – 7', 'Note value (64th to whole)'], ['.', 'Dot'], ['⇧ A – G', 'Add that note to the chord'], ['⌥ 2 – 9', 'Add an interval above (⇧⌥ below)'], ['T', 'Tie'], ['R', 'Repeat the selection'], ['/', 'Grace note before']]],
     ['Pitch', [['↑ ↓', 'Up or down a semitone'], ['⇧ ↑ ↓', 'Up or down a step of the scale'], ['⌘ ↑ ↓', 'Up or down an octave'], ['-  =', 'Flat, sharp'], ['J', 'Spell the other way']]],
-    ['Marks', [['S', 'Slur'], ['<  >', 'Crescendo, diminuendo'], ['⇧ S  N  V  O', 'Staccato, tenuto, accent, marcato'], ['⌘ E', 'Dynamics'], ['⌘ L', 'Lyrics'], ['⌘ K', 'Chord symbol']]],
+    ['Marks', [['S', 'Slur'], ['<  >', 'Crescendo, diminuendo'], ['⇧ S  N  V  O', 'Staccato, tenuto, accent, marcato'], ['{  "  |', 'Stress, unstress, portato'], ['⌘ E', 'Dynamics'], ['⌘ L', 'Lyrics'], ['⌘ K', 'Chord symbol']]],
     ['Score', [['← →', 'Select the next or previous note (⇧ to extend)'], ['⌘ A', 'Select everything'], ['⌘ C  X  V', 'Copy, cut, paste'], ['⌘ Z', 'Undo (⇧ to redo)'], ['⌘ B', 'Add a bar (⇧ before)'], ['⌘⌥ 1 – 4', 'Voice 1 to 4'], ['Q  W', 'Twice as long, half as long'], ['X', 'Flip stems'], ['Space', 'Play or stop'], ['Delete', 'Delete'], ['Esc', 'Nothing selected']]],
   ];
   const box = el('div', 'cp-keys'); box.id = 'cpKeys'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Keyboard');
