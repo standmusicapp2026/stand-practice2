@@ -307,7 +307,10 @@ export function layoutScore(score, opts = {}) {
     const need = ext[i - 1].below + ext[i].above + 0.6;
     // (lyrics always get their room, every verse: words must never run into the next staff)
     // (a tablature moves down as far as the notes above it reach: they must never touch its numbers)
-    const g = Math.max(base, s.tab ? need : Math.min(need, base + GROW), ext[i - 1].lyrB ? ext[i - 1].lyrB + 1.4 + Math.min(ext[i].above, 2.5) : 0);
+    // (the two staves of one instrument — a piano's hands — move apart as far as their marks need:
+    // dynamics between them and a fermata over the lower one never meet)
+    const same = shown[i - 1].pi === s.pi && !userStaff;
+    const g = Math.max(base, s.tab || same ? need : Math.min(need, base + GROW), ext[i - 1].lyrB ? ext[i - 1].lyrB + 1.4 + Math.min(ext[i].above, 4) : 0);
     gapAbove.set(s.k, Math.max(gapAbove.get(s.k) || 0, g));
   });
   // the distance from one system to the next: one for the whole score
@@ -380,8 +383,11 @@ function staffExtent(score, s, sy, concert) {
     for (const bar of [s.st.bars[m] || [], ...VOICES.filter((v) => hasVoice(s.st, v, m)).map((v) => s.st[voiceKey(v)][m])]) { let pos = 0, c = clef0; for (const ev of bar) { if (ev.clef) c = ev.clef; all.push([ev, pos, c]); pos += ticksOf(ev, time); } }
     for (const [ev, pos, clef] of all) {
       const ott = ottavaAt(score, s.st.id, m, pos);
-      if (ev.dyn || ev.hp || (ev.txt && ev.txtBelow)) { below = Math.max(below, 3.2); hasDyn = true; }
+      if (ev.dyn && !ev.hp && !(ev.txt && ev.txtBelow) && s.inst && s.inst.voice) above = Math.max(above, 3.0);   // (a voice's dynamics: above the staff)
+      else if (ev.dyn || ev.hp || (ev.txt && ev.txtBelow)) { below = Math.max(below, 3.2); hasDyn = true; }
       if (ev.txt) above = Math.max(above, 2.8);
+      // (a fermata, bowing, harmonic or ornament over the note: above the staff)
+      if (ev.art && ev.art.some((a) => ['ferm', 'fermS', 'fermL', 'up', 'down', 'harm', 'trill', 'mord', 'prall', 'turn', 'turnInv', 'stopped', 'open', 'snap'].includes(a))) above = Math.max(above, 2.6);
       if (ev.fing || ev.str) above = Math.max(above, 1.6 + (ev.fing ? 1.45 * String(ev.fing).split(/[\s,]+/).filter(Boolean).length : 0) + (ev.str ? 1.6 : 0));
       if (ev.chord) above = Math.max(above, (ev.txt ? 5.2 : 3.4) + (score.layout && score.layout.chordDiagrams && chordShape(ev.chord) ? 5.0 : 0));
       if (ev.fig) figN = Math.max(figN, figRows(ev.fig).length);
@@ -559,6 +565,9 @@ function drawSystem(ctx, lay, sys, hit, opts) {
       hs.dynLine = Math.max(hs.dynLine, gap / 2 + 0.75);
       // …unless that would reach into the staff below; then they stay just under the notes
       if (hs.dynLine > gap - 0.6) hs.dynLine = Math.max(3.0, low + 2.9);
+      // (…and when the staff below has fermatas or bowings over it on this line, just under the notes too)
+      const FAR = ['ferm', 'fermS', 'fermL', 'up', 'down', 'harm', 'trill', 'mord', 'prall', 'turn', 'turnInv'];
+      if (sys.measures.some((mm) => { for (let mq = mm.m; mq <= (mm.end ?? mm.m); mq++) if ((next.st.bars[mq] || []).some((e) => e.art && e.art.some((a) => FAR.includes(a)))) return true; return false; })) hs.dynLine = Math.max(3.0, low + 2.9);
       hs.dynMax = Math.max(hs.dynLine, gap - 1.2);
     }
     // (on one line: one after another, never one into the next; and never past the end of the line,
@@ -571,7 +580,9 @@ function drawSystem(ctx, lay, sys, hit, opts) {
     for (const d of ds) {
       if (d.c) { ctx.save(); ctx.fillStyle = d.c; }
       if (d.txt) { const ty = hs.y + 4 + hs.dynLine; text(ctx, d.txt, d.x, ty, 1.7, TEXT_FONT, d.it ? 'italic' : ''); if (d.id) hitBox({ id: d.id, kind: 'txt', name: d.txt }, d.x - 0.2, d.x + Math.max(1.5, d.w || String(d.txt).length * 0.8) + 0.2, ty - 1.5, ty + 0.5); if (d.c) ctx.restore(); continue; }
-      CUR_MARK = d.id ? { id: d.id, kind: 'dyn', name: d.dyn } : null; glyph(ctx, DYN_LETTERS(d.dyn), d.x, hs.y + 4 + hs.dynLine); CUR_MARK = null;
+      // (a voice's dynamics go above its staff, clear of the words under it, as vocal music has them)
+      const dy = hs.inst && hs.inst.voice ? Math.min(hs.y - 1.6, skyTop(hit, hs, sys, d.x, d.x + (d.w || 2)) - 0.5) : hs.y + 4 + hs.dynLine;
+      CUR_MARK = d.id ? { id: d.id, kind: 'dyn', name: d.dyn } : null; glyph(ctx, DYN_LETTERS(d.dyn), d.x, dy); CUR_MARK = null;
       if (d.c) ctx.restore();
     }
   }
@@ -1183,6 +1194,15 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
   }
   for (const e of evs) if (e.cross && e.notes.length) e.up = e.cross.dp > 0;
   if (opts.voiceDir) for (const e of evs) { e.up = opts.voiceDir === 'up'; e.restDy = (opts.voiceDir === 'up' ? -2 : 2) * ((opts.voiceNo || 1) > 2 ? 2 : 1); }
+  // (voices resting together at the same moment for the same time: one rest, in the middle of the
+  // staff, as engravers write it — the other voices' copies are not drawn)
+  if (opts.voiceDir) {
+    const base = s.st.base || s.st, mine = opts.voice2 ? opts.voiceNo || 2 : 1;
+    const others = voiceBarsOf(base).filter(([v]) => v !== mine).map(([, bars]) => bars[m] || []);
+    const restAt = (bar) => { const out = new Map(); let q = 0; for (const x of bar) { const l = ticksOf(x, time); if (x.rest) out.set(q, l); q += l; } return out; };
+    const oth = others.map(restAt);
+    for (const e of evs) if (e.ev.rest && oth.length && oth.every((r) => r.get(e.pos) === e.len)) { if (mine === 1) e.restDy = 0; else e.hideRest = true; }
+  }
   if (opts.voice2) {
     // a second-voice note a step from (or on) a first-voice note at the same moment moves aside
     // (voice 3 and 4: against voices 1 and 2 as well; each further voice a little further aside)
@@ -1213,7 +1233,8 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     if (c) { ctx.save(); ctx.fillStyle = c; ctx.strokeStyle = c; }
     sized(e.ev);
     // (on a one-line staff a whole-bar rest hangs from its line)
-    if (e.ev.rest && e.ev.full && !opts.voice2 && crossedInto(sys, s, m)) { /* the other hand's notes are written here: no rest under them */ }
+    if (e.hideRest) { /* (drawn once, by the first voice) */ }
+    else if (e.ev.rest && e.ev.full && !opts.voice2 && crossedInto(sys, s, m)) { /* the other hand's notes are written here: no rest under them */ }
     else if (e.ev.rest) drawRest(ctx, e, s.y + (e.restDy || 0) / 2 + (linesOf(s) === 1 && (e.ev.full || e.ev.t === 1) ? 1 : 0), time);
     else {
       // notes the instrument cannot play are shown in red while writing (never in print)
@@ -1337,7 +1358,8 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
       if (CUR_HIT) (CUR_HIT.sky = CUR_HIT.sky || []).push({ x0: e.x - 0.6, x1: e.x + HEAD_W + 0.6, y0: yS - 1.6, y1: yS + 0.3 });
     }
     if (ev.txt && !ev.txtBelow) {
-      const ty = s.y - Math.max(1.6, highestAbove(e, s.y) + 1.2) - (ev.fing ? 1.5 * String(ev.fing).split(/[\s,]+/).filter(Boolean).length : 0) - (ev.str ? 1.6 : 0);
+      // (over a tuplet whose number is above the notes: the words go over the number)
+      const ty = s.y - Math.max(1.6, highestAbove(e, s.y) + 1.2) - (ev.fing ? 1.5 * String(ev.fing).split(/[\s,]+/).filter(Boolean).length : 0) - (ev.str ? 1.6 : 0) - (ev.tup && e.up ? 2.0 : 0);
       const st2 = ev.txtStyle === 'plain' || ev.txtStyle === 'tech' || ev.txtStyle === 'box' ? '' : 'italic';
       text(ctx, ev.txt, e.x, ty, 1.7, TEXT_FONT, st2);
       if (CUR_HIT && CUR_HIT.marks) CUR_HIT.marks.push({ id: ev.id, kind: 'txt', name: ev.txt, x0: e.x - 0.2, x1: e.x + Math.max(1.5, String(ev.txt).length * 0.8), y0: ty - 1.5, y1: ty + 0.5 });
@@ -1352,7 +1374,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     }
     if (i === 0 && ev.notes && !ev.rest && !(ev.lyric || ev.lyricV)) {
       // (a melisma coming in from the bar before: its line goes on under these notes)
-      const ly0 = s.y + 4 + Math.max(s.lyr || 4.2, dynLine + (evs.some((q) => q.ev.dyn || q.ev.hp) ? 2.6 : 0));
+      const ly0 = s.y + 4 + (sI && sI.voice ? s.lyr || 4.2 : Math.max(s.lyr || 4.2, dynLine + (evs.some((q) => q.ev.dyn || q.ev.hp) ? 2.6 : 0)));
       for (let v = 1; v <= 6; v++) {
         if (!melismaIn(s.st, m, v)) continue;
         let j = 0; while (j < evs.length && evs[j].ev.notes && !evs[j].ev.rest && !lyricOf(evs[j].ev, v)) j++;
@@ -1363,7 +1385,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
     }
     if (ev.lyric || ev.lyricV) {
       // a syllable under the note, centred; a hyphen joins it to the next one; each verse on its own line
-      const ly0 = s.y + 4 + Math.max(s.lyr || 4.2, dynLine + (evs.some((q) => q.ev.dyn || q.ev.hp) ? 2.6 : 0));
+      const ly0 = s.y + 4 + (sI && sI.voice ? s.lyr || 4.2 : Math.max(s.lyr || 4.2, dynLine + (evs.some((q) => q.ev.dyn || q.ev.hp) ? 2.6 : 0)));
       for (let v = 1, nv = versesOf(ev); v <= nv; v++) {
         const sy = lyricOf(ev, v); if (!sy) continue;
         const ly = ly0 + (v - 1) * LYR_LINE, word = sy.replace(/-$/, '');
