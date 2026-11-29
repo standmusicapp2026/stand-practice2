@@ -13006,6 +13006,7 @@ function serviceLinks(q) {
     ['yt', 'YouTube', `https://www.youtube.com/results?search_query=${e}`],
     ['sp', 'Spotify', `https://open.spotify.com/search/${e}`],
     ['am', 'Apple Music', `https://music.apple.com/search?term=${e}`],
+    ['ym', 'YouTube Music', `https://music.youtube.com/search?q=${e}`],
   ];
 }
 function renderServices(box, q, small) {
@@ -13056,6 +13057,9 @@ const SVC = {
   // (Spotify lets no other app search it: the recordings come from Apple's catalogue, which has the
   // same ones, and the one chosen opens in Spotify at that recording)
   sp: { name: 'Spotify', cap: 'amFind', ask: 'am', test: '__amFindTest', link: 1, looking: 'Looking for recordings…', choose: 'Choose a recording', failed: 'Recordings could not be searched just now.', none: 'No recording found for this.', more: 'More on Spotify', noWho: (w) => `No recording with ${w} found. These are the closest:` },
+  // (YouTube Music is YouTube's own catalogue: found the same way, and played here in the little
+  // player like a video; the recording chosen can open in YouTube Music too)
+  ym: { name: 'YouTube Music', cap: 'ytFind', ask: 'yt', test: '__ytFindTest', link: 3, looking: 'Looking on YouTube Music…', choose: 'Choose a recording', failed: 'YouTube Music could not be searched just now.', none: 'Nothing found on YouTube Music for this.', more: 'More on YouTube Music', noWho: (w) => `No recording with ${w} found. These are the closest:` },
   am: { name: 'Apple Music', cap: 'amFind', test: '__amFindTest', link: 2, looking: 'Looking on Apple Music…', choose: 'Choose a recording', failed: 'Apple Music could not be searched just now.', none: 'Nothing found on Apple Music for this.', more: 'More on Apple Music', noWho: (w) => `No recording with ${w} found. These are the closest:` },
 };
 function ytCanFind(svc = 'yt') { const v = SVC[svc]; return !!((NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps[v.cap]) || window[v.test]); }
@@ -13080,7 +13084,7 @@ function ytFound(m) {
 const ytWords = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 1);
 function ytPicks(state) {
   const box = $('#lsPicks'); box.textContent = ''; box.hidden = false;
-  const svc = YF.svc, V = SVC[svc], yt = svc === 'yt', sp = svc === 'sp', am = svc === 'am';
+  const svc = YF.svc, V = SVC[svc], ym = svc === 'ym', yt = svc === 'yt' || ym, sp = svc === 'sp', am = svc === 'am';
   // (videos with their picture; recordings as words only)
   box.classList.toggle('words', !yt);
   const who = ($('#lsCustom').value.trim() || LS.who || '').trim();
@@ -13123,7 +13127,7 @@ function ytPicks(state) {
     t.append(el('span', 'yp-title', it.title), el('span', 'yp-by', (yt ? [it.by, it.views] : [it.by, it.album]).filter(Boolean).join(' · ')));
     b.append(t);
     if (!yt && it.len) b.append(el('span', 'yp-dur num', it.len));
-    if (yt) b.addEventListener('click', () => { hidePanel(); openMedia('https://www.youtube.com/watch?v=' + it.id, it.title, it.by); });
+    if (yt) b.addEventListener('click', () => { hidePanel(); openMedia((ym ? 'https://music.youtube.com/watch?v=' : 'https://www.youtube.com/watch?v=') + it.id, it.title, it.by); });
     // Spotify: opens in Spotify at that recording (its title and who plays it)
     else if (sp) { b.setAttribute('aria-label', it.title + ' — Spotify'); b.addEventListener('click', () => openApp(['spotify:search:' + encodeURIComponent(it.title + ' ' + it.by), serviceLinks(it.title + ' ' + it.by)[1][2]])); }
     // Apple Music: plays here (with the bar at the bottom); or, beside it, in the Music app
