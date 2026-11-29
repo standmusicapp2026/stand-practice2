@@ -574,6 +574,17 @@ export function findComposer(text, composers) {
     for (const g of c.g) if (f.includes(' ' + g + ' ')) sc += 5;
     if (sc > score) { score = sc; best = c; }
   }
+  // (a name read off a picture can come in pieces, "Bra. hms": with nothing found as words, a long
+  // enough name is looked for in the letters run together)
+  if (!best) {
+    const run = f.replace(/ /g, '');
+    for (const c of composers) for (const k of c.k) {
+      if (k.length < 6 || !run.includes(k.replace(/ /g, ''))) continue;
+      let sc = k.length + c.p * 3;
+      for (const g of c.g) if (run.includes(g.replace(/ /g, ''))) sc += 5;
+      if (sc > score) { score = sc; best = c; }
+    }
+  }
   return best;
 }
 

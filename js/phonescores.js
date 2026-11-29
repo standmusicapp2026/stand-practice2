@@ -17,7 +17,8 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const copyId = (id) => 'ipadcopy:' + id;
 const toBlob = async (dataUrl) => (dataUrl ? (await fetch(dataUrl)).blob() : null);
 
-export function initPhoneScores({ askIpad, toast, connected, share }) {
+export function initPhoneScores({ askIpad, toast, connected, share, readInfo }) {
+  const H = { readInfo };
   const PS = { list: null, at: 0, busy: false, view: null, ink: true, urls: [], removed: new Set(), editing: false, sync: null, folder: null, org: { folders: [], place: {} }, drag: null, own: [] };
   // every score shown: the iPad's, and the ones added on this iPhone (scanned, from Photos or Files)
   const allScores = () => [...(PS.list || []), ...PS.own];
@@ -689,7 +690,8 @@ export function initPhoneScores({ askIpad, toast, connected, share }) {
   const stage = $('#phvStage'), list = $('#phvList');
   const RD = { key: '', slots: [], z: 1, near: new Set(), aspect: 1.414, raf: 0, fillT: 0, io: null, mid: -1 };
   const keyOf = (v) => v.copy.id + ':' + v.copy.stamp + ':' + countOf(v.copy);
-  const baseW = () => Math.max(100, stage.clientWidth - 16);
+  // (the width inside the stage's padding, which clears the notch when the iPhone is held sideways)
+  const baseW = () => { const cs = getComputedStyle(stage); return Math.max(100, stage.clientWidth - (parseFloat(cs.paddingLeft) || 8) - (parseFloat(cs.paddingRight) || 8)); };
   function applyZoom() { list.style.width = Math.round(baseW() * RD.z) + 'px'; list.style.setProperty('--z', RD.z); }
   function build(v) {
     if (RD.io) RD.io.disconnect();
@@ -1269,11 +1271,14 @@ export function initPhoneScores({ askIpad, toast, connected, share }) {
       const [pw, ph] = doc.sizes[0]; const c = document.createElement('canvas');
       await doc.render(0, c, 240, Math.round((240 * ph) / pw)); thumb = c.toDataURL('image/jpeg', 0.75); c.width = c.height = 0;
     } catch {}
+    // (the title and composer printed on the first page, read as on the iPad; else the file's name)
+    let info = null; try { if (H.readInfo) info = await H.readInfo(doc, name || ''); } catch {}
     const n = doc.pages; try { doc.destroy(); } catch {}
-    const title = String(name || 'Score').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Score';
+    const title = (info && info.title) || String(name || 'Score').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Score';
+    const composer = (info && info.composer) || '';
     await db.put('files', { id: srcKey(id, stamp), kind: 'pdf', data: buf });
     await db.put('files', { id: copyId(id), kind: 'ipadcopy', mode: 'pdf', stamp, title, n, struct: {}, ink: [], at: Date.now(), own: true });
-    const rec = { id, title, composer: '', pages: n, stamp, thumb, own: true, added: Date.now() };
+    const rec = { id, title, composer, pages: n, stamp, thumb, own: true, added: Date.now() };
     PS.own.push(rec); await setSetting('phoneOwn', PS.own);
     if (PS.folder) { PS.org.place[id] = PS.folder; await saveOrg(); }
     sub(); if (!pane.hidden) render();
