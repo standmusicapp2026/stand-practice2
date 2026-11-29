@@ -925,6 +925,16 @@ function crossedInto(sys, s, m) {
   for (const dir of [-1, 1]) { const q = crossStaff(sys, s, dir); if (!q) continue; for (const [, bars] of voiceBarsOf(q.st)) if ((bars[m] || []).some((ev) => ev.xs === -dir && ev.notes)) return true; }
   return false;
 }
+// a melisma in verse v runs on into bar m (its first event a note with no syllable, after a word's
+// last syllable with only notes between) / comes into bar m from before
+function melismaOn(st, m, v) { const b = st.bars && st.bars[m]; const e = b && b[0]; return !!(e && e.notes && !e.rest && !lyricOf(e, v)) && melismaIn(st, m, v); }
+function melismaIn(st, m, v) {
+  for (let mm = m - 1, guard = 0; mm >= 0 && guard < 16; mm--, guard++) {
+    const b = (st.bars && st.bars[mm]) || [];
+    for (let i = b.length - 1; i >= 0; i--) { const e = b[i]; if (e.rest || !e.notes) return false; const sy = lyricOf(e, v); if (sy) return !/-$/.test(sy); }
+  }
+  return false;
+}
 // the staff a cross-staff note is written on: the next (1) or previous (-1) staff of the same
 // instrument in this system, or none
 function crossStaff(sys, s, dir) {
@@ -1324,6 +1334,17 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
       if (lay.score.layout && lay.score.layout.chordDiagrams) { const sh = chordShape(ev.chord); if (sh) drawFretDiagram(ctx, sh, e.x - 0.1, cy - 2.3); }
       hitBox({ id: ev.id, kind: 'chord', name: ev.chord, m }, e.x - 0.3, e.x + textWidth(ctx, prettyChord(ev.chord), 2.0, '"Helvetica Neue", Arial, sans-serif', '600') + 0.3, cy - 2.0, cy + 0.5);
     }
+    if (i === 0 && ev.notes && !ev.rest && !(ev.lyric || ev.lyricV)) {
+      // (a melisma coming in from the bar before: its line goes on under these notes)
+      const ly0 = s.y + 4 + Math.max(s.lyr || 4.2, dynLine + (evs.some((q) => q.ev.dyn || q.ev.hp) ? 2.6 : 0));
+      for (let v = 1; v <= 6; v++) {
+        if (!melismaIn(s.st, m, v)) continue;
+        let j = 0; while (j < evs.length && evs[j].ev.notes && !evs[j].ev.rest && !lyricOf(evs[j].ev, v)) j++;
+        const goesOn = j === evs.length && melismaOn(s.st, m + 1, v);
+        const x0 = Math.max(mm.x0, hm.cx0 - 1.4), x1 = goesOn ? mm.x1 : evs[Math.max(0, j - 1)].x + HEAD_W;
+        if (x1 - x0 > 0.5) ctx.fillRect(x0, ly0 + (v - 1) * LYR_LINE + 0.1, x1 - x0, 0.12);
+      }
+    }
     if (ev.lyric || ev.lyricV) {
       // a syllable under the note, centred; a hyphen joins it to the next one; each verse on its own line
       const ly0 = s.y + 4 + Math.max(s.lyr || 4.2, dynLine + (evs.some((q) => q.ev.dyn || q.ev.hp) ? 2.6 : 0));
@@ -1333,6 +1354,12 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
         const w = textWidth(ctx, word, 1.8);
         text(ctx, word, e.x + HEAD_W / 2 - w / 2, ly, 1.8);
         hitBox({ id: ev.id, kind: 'lyric', name: sy, verse: v, m }, e.x + HEAD_W / 2 - w / 2 - 0.3, e.x + HEAD_W / 2 + w / 2 + 0.3, ly - 1.7, ly + 0.5);
+        // a word sung over several notes (a melisma): a line under them from the end of the word
+        if (!/-$/.test(sy)) {
+          let j = i + 1; while (j < evs.length && evs[j].ev.notes && !evs[j].ev.rest && !lyricOf(evs[j].ev, v)) j++;
+          const goesOn = j === evs.length && melismaOn(s.st, m + 1, v);
+          if (j > i + 1 || goesOn) { const x0 = e.x + HEAD_W / 2 + w / 2 + 0.25, x1 = goesOn ? mm.x1 : evs[j - 1].x + HEAD_W; if (x1 - x0 > 0.5) ctx.fillRect(x0, ly + 0.1, x1 - x0, 0.12); }
+        }
         if (/-$/.test(sy)) {
           const nx = evs.slice(i + 1).find((q) => lyricOf(q.ev, v));
           const x0 = e.x + HEAD_W / 2 + w / 2 + 0.3, x1 = nx ? nx.x + HEAD_W / 2 - textWidth(ctx, lyricOf(nx.ev, v).replace(/-$/, ''), 1.8) / 2 - 0.3 : mm.x1 - 0.4;
