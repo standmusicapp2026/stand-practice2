@@ -1802,7 +1802,8 @@ export function timeAtX(meas, x, grid) {
     }
   }
   // snap: prefer the onset under the pen, else the grid
-  const near = pts.find((o) => Math.abs(o.x - x) < 1.3);
+  // (a note or rest with room after it: the room just after it counts as on it, up to 2.4 spaces)
+  const near = pts.find((o, i) => { const nx = i + 1 < pts.length ? pts[i + 1].x : meas.x1 - 1; const r = Math.max(1.3, Math.min(2.4, 0.45 * (nx - o.x))); return x - o.x < r && o.x - x < 1.3; });
   if (near) return near.t;
   const g = grid || WHOLE / 8;
   let snapped = Math.round(t / g) * g;
