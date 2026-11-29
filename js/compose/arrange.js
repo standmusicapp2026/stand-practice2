@@ -278,7 +278,7 @@ function harmonyAt(S, t, t1, outerSrc) {
   return { pcs, chordAttack, inner, count: new Set(sounding.map((n) => n.midi)).size, spell, attackedPcs: new Set(struck.map((n) => n.midi % 12)), soundMidi: new Set(sounding.map((n) => n.midi)), voicesAt: (() => { const v = new Map(); for (const n of sounding) { const k = n.pi + ':' + n.si + ':' + n.v; if (!v.has(n.midi)) v.set(n.midi, new Set()); v.get(n.midi).add(k); } return v; })(), struckMidi: new Set(struck.map((n) => n.midi)), struckChord: struck.some((n) => n.chordSize > 1) };
 }
 // K voices of harmony between bass and tune, chosen slice by slice with voice leading.
-function innerVoices(S, mel, bass, ranges, { free = false, close = false } = {}) {
+function innerVoices(S, mel, bass, ranges, { free = false, close = false, sustain = false } = {}) {
   const K = ranges.length; const lines = ranges.map(() => []);
   if (!K) return lines;
   const times = sliceTimes(S, [mel, bass]);
@@ -379,7 +379,9 @@ function innerVoices(S, mel, bass, ranges, { free = false, close = false } = {})
       if (p === null) return;
       const last = l[l.length - 1];
       // the same note goes on (tied) unless the music strikes it again here
-      const again = h.chordAttack && h.attackedPcs.has(p % 12) || (strongBeat(S, t) && h.attackedPcs.has(p % 12) && h.struckChord);
+      // (a voice that only fills in — a horn added to a quartet's lines — holds its note while the
+      // harmony stays, striking it again only at the start of a bar)
+      const again = sustain ? (t - S.start[barOf(S, t)] === 0 && h.attackedPcs.has(p % 12)) : h.chordAttack && h.attackedPcs.has(p % 12) || (strongBeat(S, t) && h.attackedPcs.has(p % 12) && h.struckChord);
       if (last && last.midi === p && last.e === t && !again) { last.e = t1; return; }
       const sp = h.spell.get(p % 12);
       let s, acc;
@@ -551,7 +553,7 @@ export function arrangeScore(score, opts = {}) {
     melL = lines[use[0]]; bassL = lines[use[use.length - 1]];
     const spare = slots.filter((i) => !use.includes(i));
     if (spare.length) {
-      const inner = innerVoices(S, melL, bassL, spare.map((i) => comfort(ens.insts[i], 'in')));
+      const inner = innerVoices(S, melL, bassL, spare.map((i) => comfort(ens.insts[i], 'in')), { sustain: true });
       spare.forEach((i, k) => { lines[i] = inner[k]; });
     }
     roles.forEach((r, i) => { if (r === 'bass8') { const [lo] = comfort(ens.insts[i], 'bass'); lines[i] = (bassL || []).map((q) => (q.midi - 12 >= lo ? { ...q, midi: q.midi - 12, s: q.s - 7 } : { ...q })); } });
