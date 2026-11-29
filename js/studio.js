@@ -1857,7 +1857,7 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
   // (the playing may also pass three steps at a moment anywhere, at a price: a pace that jumps — a
   // slow opening, then quick — more than the steps held to the pace allow. Only when every pace is
   // tried: at the one pace the key is first looked for, a slow piece would rush through its page)
-  const F3 = fast3 && (globalThis.__fast3 ?? 1), F3P = globalThis.__fast3P ?? 0.1;
+  const F3 = fast3 && (globalThis.__fast3 ?? 1), F3P = globalThis.__fast3P ?? 0.1, SP2 = globalThis.__stepP2 ?? 0, SP3 = globalThis.__stepP3 ?? 0;
   for (let j = 0; j <= m; j++) D1[j] = j * SKIP * 0.5;   // (the music may begin later)
   const pk = sn.pick || 0;   // (a pickup: the playing may begin at its notes, the bar's start unplayed)
   for (let i = 1; i <= n; i++) {
@@ -1870,9 +1870,9 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
       const c = ri[j - 1] + (pi ? pi[j - 1] : 0);
       let v = D1[j - 1] + c, how = 1;
       if (pk && i === pk + 1) { const v6 = (j - 1) * SKIP * 0.5 + c; if (v6 < v) { v = v6; how = 6; } }
-      if (rp) { const v2 = D2[j - 1] + rp[j - 1] + (pp ? pp[j - 1] : 0) + c; if (v2 < v) { v = v2; how = 2; } }
+      if (rp) { const v2 = D2[j - 1] + rp[j - 1] + (pp ? pp[j - 1] : 0) + c + SP2; if (v2 < v) { v = v2; how = 2; } }
       if (r3) { const v7 = D3[j - 1] + r3[j - 1] + rp[j - 1] + c + p3; if (v7 < v) { v = v7; how = 7; } }
-      if (j >= 2) { const v3 = D1[j - 2] + ri[j - 2] + c; if (v3 < v) { v = v3; how = 3; } }
+      if (j >= 2) { const v3 = D1[j - 2] + ri[j - 2] + c + SP3; if (v3 < v) { v = v3; how = 3; } }
       // (a note held three times as long: a pause, the end of a phrase)
       if (j >= 3) { const v4 = D1[j - 3] + ri[j - 3] + ri[j - 2] + c + 0.35; if (v4 < v) { v = v4; how = 4; } }
       // (a step held longer still — a pause, a held last chord: each moment more at a small price)
@@ -1881,7 +1881,10 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
     }
     const t = D3; D3 = D2; D2 = D1; D1 = D0; D0 = t;
   }
-  let bj = m, bc = 1e9; for (let j = 1; j <= m; j++) { const v = D1[j] + (m - j) * SKIP * 0.5; if (v < bc) { bc = v; bj = j; } }
+  // (a recording cut while the music plays: what sounds after the page's end is the music going on, so
+  // leaving it out costs less — else the last bars are drawn out over it)
+  const TK = cutTail != null && fr0[fr0.length - 1].t >= cutTail - 0.05 ? (globalThis.__cutSkip ?? 1) : 1;
+  let bj = m, bc = 1e9; for (let j = 1; j <= m; j++) { const v = D1[j] + (m - j) * SKIP * 0.5 * TK; if (v < bc) { bc = v; bj = j; } }
   const at = new Float64Array(n).fill(-1), sc = new Float32Array(n);
   let i = n, j = bj, cells = 0;
   while (i > 0 && j > 0) {
@@ -1901,9 +1904,10 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
     notes++; if (sum / (e - q) < 0.5) heard++;
   }
   const pts = [];
-  for (let q = 0; q < n; q++) if (sn[q] && (q === 0 || sn[q - 1] !== sn[q]) && at[q] >= 0) pts.push({ k: Math.floor(q / PSTEPS), f: (q % PSTEPS) / PSTEPS, t: at[q], w: 1 });
+  const FW = globalThis.__firstW ?? 1;
+  for (let q = 0; q < n; q++) if (sn[q] && (q === 0 || sn[q - 1] !== sn[q]) && at[q] >= 0) pts.push({ k: Math.floor(q / PSTEPS), f: (q % PSTEPS) / PSTEPS, t: at[q], w: 1, b: q % PSTEPS === 0 ? FW : 1 });
   if (anch) for (const a of anch) if (a.k >= 0 && a.k <= nb) pts.push({ k: a.k, f: 0, t: a.t, w: 40 });
-  const T = smoothFit(pts, nb, 0.08);
+  const T = smoothFit(pts, nb, globalThis.__sfLam ?? 0.08);
   if (T && anch) fixAnchors(T, anch, nb);
   return T ? { T, at, sc, cost: per, costN: bc / n, heard: heard / Math.max(1, notes) } : null;
 }
@@ -1915,7 +1919,7 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
 // octave lower has every other partial of the note itself)
 // (a page of more than one staff — a piano's, both hands — is played as written: another key, much less
 // likely than for a singer or a B-flat instrument)
-let shExtra = 0, onDense = 0;   // (onDense: a piano's running notes, see pacedSalience)
+let shExtra = 0, onDense = 0, cutTail = null;   // (onDense: a piano's running notes, see pacedSalience)
 const shPen = (sh) => (sh === 0 ? 0 : 0.01 + shExtra + (sh % 12 && !shExtra ? (globalThis.__transPen ?? 0) : 0) + (sh <= -12 ? (globalThis.__octPen ?? 0.035) * Math.floor(-sh / 12) : 0) + (sh >= 24 ? 0.03 : 0));
 // how much of what sounds is what the page has at that moment, with the bars at times T (from each
 // small frame of the recording: the page's notes there, how strongly they sound; a moment of the
@@ -1939,10 +1943,11 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
   globalThis.__salPowAuto = (L.staffsN || 1) > 1 ? 1 : 2;
   // (the AI's hearing first; the old way if the network cannot run on this device)
   const MIX = globalThis.__aiMix ?? 0.25;   // (measured on 96 recordings with their bar times)
-  let fr = (globalThis.__useAI ?? 1) ? (MIX >= 1 ? await salienceFramesAI(ST.pcm, ST.sr, A, B, onProgress, stop) : await salienceFramesBoth(ST.pcm, ST.sr, A, B, onProgress, stop, MIX)) : null;
+  let fr = globalThis.__frGive ? globalThis.__frGive.fr : (globalThis.__useAI ?? 1) ? (MIX >= 1 ? await salienceFramesAI(ST.pcm, ST.sr, A, B, onProgress, stop) : await salienceFramesBoth(ST.pcm, ST.sr, A, B, onProgress, stop, MIX)) : null;
   if (stop && stop()) return null;
-  const ai = !!fr;
+  const ai = globalThis.__frGive ? globalThis.__frGive.ai : !!fr;
   if (!fr) fr = await salienceFrames(ST.pcm, ST.sr, A, B, onProgress);
+  if (globalThis.__frDumpOn) globalThis.__frDumped = { fr, ai, A, B, sr: ST.sr, L: JSON.stringify({ bars: L.bars, notes: L.notes, events: L.events, rests: L.rests, staffsN: L.staffsN, clef: L.clef, key: L.key }) };
   // (with the AI, where each note begins counts for more: the network hears beginnings well)
   const onw = ai ? (globalThis.__onWai ?? 1.6) : undefined;
   if (stop && stop()) return null;
@@ -1958,6 +1963,7 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
   // (as long as a few bars: music for longer past the end is the following lost, not the page ended)
   const feOf = (T) => { const d = []; for (let k = 0; k + 1 < T.length; k++) d.push(T[k + 1] - T[k]); d.sort((a, b) => a - b); return (globalThis.__cutGap ?? 4) * (d[d.length >> 1] || 1); };
   const fe = cutEnd && (globalThis.__cutAgree ?? 1);
+  cutTail = cutEnd ? fr[fr.length - 1].t : null;
   let best = null;
   // (the key the music sounds in: every key from a little over an octave below to a little over an
   // octave above the page — an instrument that sounds as written, a B-flat or E-flat instrument, a
@@ -2125,7 +2131,7 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
   // pace — a song whose tempo changes from one part to the next is followed at one pace no more —
   // and kept where it hears more of the page than the whole-piece following did)
   const sn0 = best.sn;
-  const redo = (ka, kb, ta, tb) => {
+  const redo = (ka, kb, ta, tb, free = 0) => {
       const n = kb - ka; if (n < 2) return;
       // (with the bar after the stretch, when there is one: the stretch's end is that bar's start)
       // (at the music's end, an empty bar after it, so that the end can be held)
@@ -2141,10 +2147,11 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
       let bl = null;
       for (const f of (ta != null && tb != null ? [0.8, 0.9, 1, 1.12, 1.25] : [0.6, 0.75, 0.9, 1, 1.12, 1.3, 1.6])) {
         const r = pacedSalience(sub, m, frs, p0 * f, onw, loc); if (!r) continue;
-        const ag = agreeOf(r.T.slice(0, n + 1), sub, n, frs); if (!bl || ag > bl.ag) bl = { ag, T: r.T };
+        const ag = agreeOf(r.T.slice(0, n + 1), sub, n, frs, free); if (!bl || ag > bl.ag) bl = { ag, T: r.T };
       }
       if (!bl) return;
-      const agG = agreeOf(T.slice(ka, kb + 1), sub, n, frs);
+      const agG = agreeOf(T.slice(ka, kb + 1), sub, n, frs, free);
+      if (free > 0 && !(bl.ag > agG + 0.002)) return;
       if (bl.ag > agG + 0.002) for (let j = 1; j < n; j++) T[ka + j] = bl.T[j];
       if (ta == null) T[ka] = bl.T[0]; if (tb == null) T[kb] = bl.T[n];
       return true;
@@ -2172,7 +2179,18 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
       const opens = sn0.slice(0, Math.max(1, PSTEPS >> 3)).some(Boolean);
       if (tOn != null && opens && T[0] - tOn > 0.6 && T[0] - tOn < 20) { const k2 = Math.min(nb, 4); redo(0, k2, tOn, T[k2]); T[0] = tOn; }
       // (the more music past where the following ended, the more bars before the end followed again)
-      if (tOff - T[nb] > 1 && tOff - T[nb] < 30) { const dd = []; for (let k = 0; k < nb; k++) dd.push(T[k + 1] - T[k]); dd.sort((a, b) => a - b); const md = dd[nb >> 1] || 1; const k1 = Math.max(0, nb - 4 - 2 * Math.ceil((tOff - T[nb]) / md)); T[nb] = tOff; redo(k1, nb, T[k1], tOff); }
+      // (a recording cut while the music plays: the sound to its end is the music going on past the page,
+      // not the page's last bars held. The last bars drawn out over it — longer than the bars before
+      // them — are followed again at the pace of those bars, the music after the page's end left free.
+      // Measured on 245 recordings cut from longer pieces: 25 fewer bars wrong of 8156)
+      const ECK = cutEnd ? (globalThis.__endCutKeep ?? 3) : 0;
+      if (ECK === 3 && nb >= 12) {
+        const NE = globalThis.__endCutN ?? 8, k1 = nb - NE, dd = []; for (let k = Math.max(0, k1 - 8); k < k1; k++) dd.push(T[k + 1] - T[k]); dd.sort((a, b) => a - b);
+        const md = dd[dd.length >> 1] || 1; let mx = 0; for (let k = k1; k < nb; k++) mx = Math.max(mx, (T[k + 1] - T[k]) / md);
+        if (mx > (globalThis.__endCutR ?? 1.4)) { const keep = T[nb]; T[nb] = T[k1] + NE * md; if (!redo(k1, nb, T[k1], null, 1e9) || T[nb] === T[k1] + NE * md) T[nb] = keep; }
+      }
+      else if (ECK === 2 && tOff - T[nb] > 1 && tOff - T[nb] < 30) { const k1 = Math.max(0, nb - (globalThis.__endCutN ?? 6)); redo(k1, nb, T[k1], null); }
+      if (!ECK && tOff - T[nb] > 1 && tOff - T[nb] < 30) { const dd = []; for (let k = 0; k < nb; k++) dd.push(T[k + 1] - T[k]); dd.sort((a, b) => a - b); const md = dd[nb >> 1] || 1; const k1 = Math.max(0, nb - 4 - 2 * Math.ceil((tOff - T[nb]) / md)); T[nb] = tOff; redo(k1, nb, T[k1], tOff); }
       // (a first bar of a note or two after the clef — an upbeat: it lasts only as long as those notes,
       // and the first full bar begins where its own first notes are struck)
       const kz = sn0.xAt ? [...sn0.xAt.entries()].filter(([q]) => q < PSTEPS) : [];
@@ -2254,7 +2272,7 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
   }
   // (where the page has only rests, the others play: their bars pass as their notes are struck — a
   // held chord or a pause takes time but few bars — partly, and partly as the clock runs)
-  const WA = globalThis.__restWarp ?? 0.6;
+  const WA = globalThis.__restWarp ?? 0.3;
   const osC = []; { let c = 0; const NP = SAL_HI - SAL_LO + 1; for (let j = 0; j < fr.length; j++) { const f2 = fr[j]; let v = 0; for (let p = 0; p < NP; p++) v += f2.on[p]; c += v; osC.push(c); } }
   const tIdx = (t) => { let lo = 0, hi = fr.length - 1; while (lo < hi) { const md = (lo + hi) >> 1; if (fr[md].t < t) lo = md + 1; else hi = md; } return lo; };
   const warpAt = (ta, tb, u) => {
@@ -2641,7 +2659,7 @@ function smoothFit(pts, nb, lam = 0.6) {
     const res = pts.map((q) => q.t - (T[q.k] + q.f * (T[q.k + 1] - T[q.k])));
     const ab = res.map(Math.abs).sort((a, b) => a - b), med = ab[ab.length >> 1] || 0;
     const c = Math.max(0.12, med * 2.5);
-    pts.forEach((q, i) => { const r = Math.abs(res[i]); q.w = it < 2 ? 1 : r <= c ? 1 : r > c * 4 ? 0.02 : c / r; });
+    pts.forEach((q, i) => { const r = Math.abs(res[i]); q.w = (q.b ?? 1) * (it < 2 ? 1 : r <= c ? 1 : r > c * 4 ? 0.02 : c / r); });
     // the normal equations (banded): data terms and the even-pace terms
     const M = Array.from({ length: n }, () => new Float64Array(n)), v = new Float64Array(n);
     for (const q of pts) {
@@ -5124,6 +5142,7 @@ function wire() {
   });
 }
 export const _studio = ST;
+export const _followSalience = (...a) => followSalience(...a);
 export const _posAt = (o, t) => posAt(o, t);
 export const _alignChords = (e, o) => alignChords(e, o);
 // (for the tests: a score put on the video without the picker)
