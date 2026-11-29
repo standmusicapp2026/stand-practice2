@@ -11465,6 +11465,8 @@ async function recPreview(on = true) {
     await vrec.open(S.cam, sh, { canvas: PHONE || sh !== devShape() });
     if (openPanel !== 'record' || box.hidden) return;
     v.srcObject = vrec.stream; v.classList.toggle('mirror', S.cam === 'user'); v.play().catch(() => {});
+    // (for a problem report: how the camera's frames came and what was done with them)
+    try { const sv = vrec.src; NATIVE && NATIVE.standDiag && NATIVE.standDiag.postMessage({ op: 'log', text: `record preview: frames ${sv ? sv.videoWidth + 'x' + sv.videoHeight : '?'}, held ${devShape()}, video ${sh}, ${vrec.direct ? 'direct' : vrec.turnFrames ? 'turned' : vrec.cropUpright ? 'middle' : 'drawn'}` }); } catch {}
   } catch (e) {
     box.hidden = true;
     // said, never just hidden: what stopped the camera, and that Video still records

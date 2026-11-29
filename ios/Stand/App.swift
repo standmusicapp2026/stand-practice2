@@ -1151,10 +1151,16 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
     // (where the Record panel shows the camera, before anything is recorded; nil: the small floating picture)
     private var panel: CGRect?
 
+    // (a camera being opened: asked again meanwhile, only the place of the picture changes)
+    private var opening = false
     func preview(front: Bool, rect: CGRect, in host: UIView) {
         if output.isRecording { return }
         panel = rect
-        if session.isRunning && self.front == front && self.host === host && !output.isRecording { showPreview(); return }
+        if (opening || session.isRunning) && self.front == front && self.host === host {
+            // already there: moved, never made again
+            if let v = preview { v.frame = rect; orientationChanged() } else if !opening { showPreview(); orientationChanged() }
+            return
+        }
         open(front: front, shape: nil, in: host, keepPanel: true)
     }
 
@@ -1169,9 +1175,10 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         self.shape = shape
         self.front = front
         self.host = host
+        opening = true
         AVCaptureDevice.requestAccess(for: .video) { video in
             AVCaptureDevice.requestAccess(for: .audio) { audio in
-                guard video && audio else { self.emit(["type": "error", "reason": "permission"]); return }
+                guard video && audio else { DispatchQueue.main.async { self.opening = false }; self.emit(["type": "error", "reason": "permission"]); return }
                 self.queue.async { self.configure() }
             }
         }
@@ -1185,13 +1192,13 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         standApplyRoute()
         session.beginConfiguration()
         session.automaticallyConfiguresApplicationAudioSession = false   // keep the app's audio (metronome) playing
-        if #available(iOS 16.0, *), session.isMultitaskingCameraAccessSupported { session.isMultitaskingCameraAccessEnabled = true }
         if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 } else { session.sessionPreset = .high }
         for input in session.inputs { session.removeInput(input) }
         let position: AVCaptureDevice.Position = front ? .front : .back
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) ?? AVCaptureDevice.default(for: .video),
               let videoIn = try? AVCaptureDeviceInput(device: camera), session.canAddInput(videoIn) else {
             session.commitConfiguration()
+            DispatchQueue.main.async { self.opening = false }
             emit(["type": "error", "reason": "camera"])
             return
         }
@@ -1209,6 +1216,7 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         session.commitConfiguration()
         if !session.isRunning { session.startRunning() }
         DispatchQueue.main.async {
+            self.opening = false
             self.showPreview()
             self.orientationChanged()
             self.startLevels()
@@ -1379,8 +1387,12 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
     private func startLevels() {
         levelTimer?.invalidate()
         levelTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            guard let self = self, let c = self.output.connection(with: .audio), let ch = c.audioChannels.first else { return }
-            self.onEvent?(["type": "level", "db": Double(ch.peakHoldLevel)])
+            guard let self = self else { return }
+            self.queue.async {
+                guard let c = self.output.connection(with: .audio), let ch = c.audioChannels.first else { return }
+                let db = Double(ch.peakHoldLevel)
+                DispatchQueue.main.async { self.onEvent?(["type": "level", "db": db]) }
+            }
         }
     }
 
