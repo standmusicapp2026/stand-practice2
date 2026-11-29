@@ -2355,7 +2355,9 @@ const SC = { boxes: [], doc: null, token: 0, spread: null, raf: 0, mom: 0, anim:
 // (Scroll down is for notebooks only, chosen for each one: a score always turns like a book, and so
 // does a notebook until Scroll down is chosen for it)
 const isNotebook = () => !!(V.base && V.base.paper);
-const SCROLL = () => !!(V.score && V.score.scroll && (isNotebook() || window.__scrollAny) && V.doc && !TURN() && !(typeof DUO !== 'undefined' && DUO.on));
+// (a notebook's pages are one under the other unless it was set to turn like a book)
+const scrollOn = () => !!(V.score && (V.score.scroll ?? (isNotebook() && !globalThis.__nbBookDefault)));
+const SCROLL = () => !!(V.score && scrollOn() && (isNotebook() || window.__scrollAny) && V.doc && !TURN() && !(typeof DUO !== 'undefined' && DUO.on));
 function scrollWidth(sr) { return Math.floor(Math.min(sr.width - 16, Math.max(sr.height * 1.05, 560))); }
 // (where a page is in the column; a moved column is the pages' own frame for offsetTop, a still one is not)
 const scTop0 = (b) => (b.pg.offsetParent === SC.spread ? b.pg.offsetTop : b.pg.offsetTop - SC.spread.offsetTop);
@@ -2571,14 +2573,14 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 function setScrollPages(on) {
   if (!V.score || !(isNotebook() || window.__scrollAny)) return;
-  if (!!V.score.scroll === !!on) { syncFlowSeg(); return; }
+  if (scrollOn() === !!on) { syncFlowSeg(); return; }
   V.score.scroll = !!on; db.put('scores', V.score).catch(() => {});
   syncFlowSeg();
   if (V.doc) { V.half = false; clearCache(); layout(); }
 }
 for (const b of $$('[data-flow]')) b.addEventListener('click', () => setScrollPages(b.dataset.flow === 'scroll'));
 function syncFlowSeg() {
-  const nb = isNotebook() || !!window.__scrollAny, on = !!(V.score && V.score.scroll);
+  const nb = isNotebook() || !!window.__scrollAny, on = scrollOn();
   for (const s2 of $$('.flow-seg')) s2.hidden = !nb;
   for (const b of $$('[data-flow]')) b.classList.toggle('on', (b.dataset.flow === 'scroll') === on);
 }
