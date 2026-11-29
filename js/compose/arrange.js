@@ -499,7 +499,7 @@ function chooseClefs(score, st, instId) {
 
 // ---------------------------------------------------------------------------------------------
 const STRING_IDS = new Set(['violin', 'violin1', 'violin2', 'viola', 'violas', 'cello', 'cellos', 'contrabass', 'contrabasses']);
-const KEEP_ART = ['stacc', 'stacciss', 'ten', 'acc', 'marc', 'ferm', 'fermS', 'fermL', 'trill', 'mord', 'prall', 'turn', 'turnInv', 'breath', 'caes'];
+const KEEP_ART = ['stacc', 'stacciss', 'staccW', 'staccS', 'ten', 'port', 'acc', 'marc', 'stress', 'unstress', 'softAcc', 'accStacc', 'accTen', 'marcStacc', 'marcTen', 'ferm', 'fermS', 'fermL', 'fermVS', 'fermVL', 'fermHS', 'fermHL', 'trill', 'mord', 'prall', 'turn', 'turnInv', 'turnSlash', 'mordLong', 'prallLong', 'schleifer', 'breath', 'breathTick', 'caes', 'caesThick', 'caesShort', 'caesCurved', 'caesSingle'];
 
 // The arrangement. opts: { ensemble: id (or { insts, roles }), melodyPart: part index or null }
 export function arrangeScore(score, opts = {}) {

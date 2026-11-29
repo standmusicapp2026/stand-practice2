@@ -271,6 +271,9 @@ function showPanel(name, tab) {
     syncLink();
     // the camera is opened ahead when the last recording was a video, so Record starts at once
     clearTimeout(VW.t);
+    // (each time Record opens, the video takes the shape the iPhone or iPad is held in — upright held
+    // upright, as a selfie — until Vertical or Horizontal is chosen here)
+    if (S.cam !== 'iphone') S.vidShape = null;
     recPreview();
   }
 }
@@ -8224,7 +8227,7 @@ function hideEraserDot() { if (eraserDot) eraserDot.hidden = true; }
 function startNav(e) {
   if (SC.mom || SC.anim) scrollStop();
   nbSlideEnd();
-  GS = { kind: 'nav', id: e.pointerId, x: e.clientX, y: e.clientY, t0: now(), zx: Z.x, zy: Z.y, moved: false, vs: [[e.timeStamp || now(), e.clientY]] };
+  GS = { kind: 'nav', id: e.pointerId, x: e.clientX, y: e.clientY, t0: now(), zx: Z.x, zy: Z.y, moved: false, vs: [] };
   // a finger held still on a page (notebooks and markings): copy, paste and the like
   if (e.pointerType === 'touch' && (V.inking || NBK()) && !V.perform && entryAt(e.clientX, e.clientY)) {
     const g = GS;
@@ -8383,9 +8386,6 @@ window.addEventListener('pointermove', (e) => {
   if (GS.kind === 'nav' && GS.id === e.pointerId) {
     const dx = e.clientX - GS.x, dy = e.clientY - GS.y;
     if (Math.hypot(dx, dy) > 8) { GS.moved = true; clearTimeout(GS.holdT); }
-    // (the finger's path kept from its first move: a short quick flick has only a move or two past
-    // the first few points, and was read as no speed at all — the pages stayed where they were)
-    if (scrollReady() && !GS.moved) { GS.vs.push([e.timeStamp || now(), e.clientY]); while (GS.vs.length > 24) GS.vs.shift(); }
     if (scrollReady() && GS.moved) {
       // (pages one under the other: one finger moves the column, once a screen picture however many
       // moves of the finger come in; the column starts from where the finger is, without a jump)
@@ -8457,24 +8457,15 @@ function pointerEnd(e) {
       // fitted through all the moves in it), or, pulled past an end, springs back
       // (a finger lifted a moment after its last move still flicks: iOS waits as long)
       // (busy a moment, few moves come in: the last two are used, if they are recent enough)
-      // (where the finger was lifted counts too: iOS often hands the last stretch of a flick over with it)
-      if (g.vs.length && e.timeStamp && e.timeStamp > g.vs[g.vs.length - 1][0] + 1 && Math.abs(e.clientY - g.vs[g.vs.length - 1][1]) > 0.5) g.vs.push([e.timeStamp, e.clientY]);
       const tEnd = e.timeStamp || now(), lastT = g.vs.length ? g.vs[g.vs.length - 1][0] : 0;
-      // (Stand busy drawing pages: the finger's moves come in far apart, and so does its lifting — the
-      // pauses allowed grow with how far apart the moves came, or a flick at a busy moment stopped dead)
-      const gaps = []; for (let i = Math.max(1, g.vs.length - 6); i < g.vs.length; i++) gaps.push(g.vs[i][0] - g.vs[i - 1][0]);
-      gaps.sort((p1, p2) => p1 - p2);
-      const step = gaps.length ? gaps[gaps.length >> 1] : 0, win = Math.max(120, step * 2.5), wait = Math.max(140, step * 2.5);
-      let vs = g.vs.filter((q) => lastT - q[0] < win);
-      if (vs.length < 2 && g.vs.length >= 2 && lastT - g.vs[g.vs.length - 2][0] < Math.max(220, step * 3)) vs = g.vs.slice(-2);
+      let vs = g.vs.filter((q) => lastT - q[0] < 120);
+      if (vs.length < 2 && g.vs.length >= 2 && lastT - g.vs[g.vs.length - 2][0] < 220) vs = g.vs.slice(-2);
       let v = 0;
-      if (vs.length >= 2 && tEnd - lastT < wait) {
+      if (vs.length >= 2 && tEnd - lastT < 140) {
         const mt = vs.reduce((a, q) => a + q[0], 0) / vs.length, my = vs.reduce((a, q) => a + q[1], 0) / vs.length;
         let num = 0, den = 0; for (const q of vs) { num += (q[0] - mt) * (q[1] - my); den += (q[0] - mt) * (q[0] - mt); }
         v = den > 0 ? num / den : 0;
       }
-      // (a short sharp flick, too few moves to fit: its speed from where it started to where it ended)
-      if (Math.abs(v) < 0.3 && dt > 0 && dt < 260 && Math.abs(dy) > 24 && tEnd - lastT < wait) v = dy / dt;
       SC.rubber = false;
       if (Z.y > SC.hi + 0.5 || Z.y < SC.lo - 0.5) { scrollSpringBack(); return; }
       // (flicked again the same way while the pages still fly: faster still, as on the iPhone — each
@@ -11613,7 +11604,11 @@ async function recPreview(on = true) {
       NV.preview = true;
       NATIVE.standVideo.postMessage({ cmd: 'preview', front: S.cam === 'user', rect: [r.left, r.top, r.width, r.height] });
     };
-    place(); clearTimeout(recPreview.pt); recPreview.pt = setTimeout(place, 380);
+    // (the box changes shape with a short animation: the camera's picture follows it frame by frame,
+    // instead of waiting and jumping)
+    place(); cancelAnimationFrame(recPreview.pf); const t0 = performance.now();
+    const follow = () => { place(); if (performance.now() - t0 < 450) recPreview.pf = requestAnimationFrame(follow); };
+    recPreview.pf = requestAnimationFrame(follow);
     return;
   }
   const want = on && openPanel === 'record' && S.cam !== 'iphone' && !recState && !!(navigator.mediaDevices && window.MediaRecorder);

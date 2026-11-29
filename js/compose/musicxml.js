@@ -12,8 +12,19 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const TYPE = { 0.5: 'breve', 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th', 128: '128th' };
 const TYPE_BACK = Object.fromEntries(Object.entries(TYPE).map(([k, v]) => [v, +k]));
 const CLEF_XML = { tab: ['TAB', 5, 0], treble: ['G', 2, 0], bass: ['F', 4, 0], alto: ['C', 3, 0], tenor: ['C', 4, 0], treble8: ['G', 2, -1], bass8: ['F', 4, -1], perc: ['percussion', 0, 0], treble8va: ['G', 2, 1], bass8va: ['F', 4, 1], soprano: ['C', 1, 0], mezzo: ['C', 2, 0], baritoneC: ['C', 5, 0], baritoneF: ['F', 3, 0], frenchviolin: ['G', 1, 0] };
-const ART_XML = { stacc: 'staccato', stacciss: 'staccatissimo', ten: 'tenuto', acc: 'accent', marc: 'strong-accent', breath: 'breath-mark', caes: 'caesura' };
-const ORN_XML = { trill: 'trill-mark', mord: 'mordent', prall: 'inverted-mordent', turn: 'turn', turnInv: 'inverted-turn' };
+const ART_XML = { stacc: 'staccato', stacciss: 'staccatissimo', ten: 'tenuto', acc: 'accent', marc: 'strong-accent', breath: 'breath-mark', caes: 'caesura',
+  port: 'detached-legato', staccS: 'spiccato', stress: 'stress', unstress: 'unstress', softAcc: 'soft-accent', scoop: 'scoop', plop: 'plop', doit: 'doit' };
+const ORN_XML = { trill: 'trill-mark', mord: 'mordent', prall: 'inverted-mordent', turn: 'turn', turnInv: 'inverted-turn', schleifer: 'schleifer', shake: 'shake' };
+// (written as two marks, as other programs read them; read back as the one combined mark)
+const ART_PAIR = { accStacc: ['accent', 'staccato'], accTen: ['accent', 'tenuto'], marcStacc: ['strong-accent', 'staccato'], marcTen: ['strong-accent', 'tenuto'] };
+// the values of elements that have several kinds
+const BREATH_XML = { breath: 'comma', breathTick: 'tick' }, CAES_XML = { caes: 'normal', caesThick: 'thick', caesShort: 'short', caesCurved: 'curved', caesSingle: 'single' };
+const FERM_XML = { ferm: '', fermS: 'angled', fermL: 'square', fermVS: 'double-angled', fermVL: 'double-square', fermHS: 'half-curve', fermHL: 'double-dot' };
+const TECH_XML = { stopped: '<stopped/>', open: '<open-string/>', snap: '<snap-pizzicato/>', up: '<up-bow/>', down: '<down-bow/>', harm: '<harmonic/>', thumb: '<thumb-position/>',
+  lhpizz: '<stopped smufl="pluckedLeftHandPizzicato"/>', halfHarm: '<other-technical smufl="stringsHalfHarmonic"/>', jete: '<other-technical smufl="stringsJeteAbove"/>',
+  bend: '<brass-bend/>', flip: '<flip/>', smear: '<smear/>' };
+const ACC_MARK = { '-2': 'flat-flat', '-1': 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp' };
+let TREMSTOP = new Map();
 const OTT = { '8va': 1, '8vb': 1, '15ma': 1, '15mb': 1 };
 const JUMP_WORDS = { dc: 'D.C.', dcfine: 'D.C. al Fine', dccoda: 'D.C. al Coda', ds: 'D.S.', dsfine: 'D.S. al Fine', dscoda: 'D.S. al Coda', tocoda: 'To Coda', fine: 'Fine' };
 const GM = { piano: 1, harpsichord: 7, celesta: 9, glockenspiel: 10, vibraphone: 12, marimba: 13, xylophone: 14, bells: 15, organ: 20, accordion: 22, guitar: 25, steelguitar: 26, eguitar: 28, jazzbass: 33, ebass: 34, violin: 41, viola: 42, cello: 43, bass: 44, violins: 49, violas: 49, cellos: 49, basses: 49, tremolo: 45, pizz: 46, harp: 47, timpani: 48, strings: 49, choir: 53, oohs: 54, trumpet: 57, trombone: 58, tuba: 59, horn: 61, brass: 62, sopsax: 65, altosax: 66, tenorsax: 67, barisax: 68, oboe: 69, englishhorn: 70, bassoon: 71, clarinet: 72, piccolo: 73, flute: 74, recorder: 75, banjo: 106, woodblock: 116, drum: 119, snare: 119, bassdrum: 119, toms: 119, cymbals: 120, suspcymbal: 120, tambourine: 119, bongos: 119, triangle: 114,  epiano: 5 };
@@ -104,6 +115,9 @@ export function toMusicXML(score0) {
           while (j < bar.length && bar[j].tup && bar[j].tup.n === e0.tup.n) { acc += ticksOf(bar[j], time); j++; if (acc >= target - 1) break; }
           TUPM.set(bar[i], 'start'); if (j - 1 > i) TUPM.set(bar[j - 1], 'stop'); i = j;
         }
+        // (the second note of a tremolo between two notes)
+        TREMSTOP = new Map();
+        bar.forEach((e0, i) => { const k = (e0.art || []).find((a) => /^tremB[123]$/.test(a)); if (k && bar[i + 1] && bar[i + 1].notes && !bar[i + 1].rest) TREMSTOP.set(bar[i + 1], +k.slice(5)); });
         // (the beams as drawn, so other programs show the same: also those set by hand)
         const BEAMM = beamPlan(bar, time);
         for (const ev of bar) {
@@ -175,11 +189,14 @@ export function toMusicXML(score0) {
       if (ms.jump && pi === 0) w(`<direction placement="above"><direction-type><words font-style="italic">${JUMP_WORDS[ms.jump] || ''}</words></direction-type>${ms.jump === 'fine' ? '<sound fine="yes"/>' : ms.jump.startsWith('dc') ? '<sound dacapo="yes"/>' : ''}</direction>`);
       const bl = ms.bar;
       const vEnd = (score.spans || []).find((q) => q.kind === 'volta' && q.b.m === m);
-      if (vEnd) w(`<barline location="right">${bl === 'repeat' ? '<bar-style>light-heavy</bar-style>' : ''}<ending number="${vEnd.n || 1}" type="${vEnd.closed === false ? 'discontinue' : 'stop'}"/>${bl === 'repeat' ? '<repeat direction="backward"/>' : ''}</barline>`);
+      // (a fermata over the barline: in the barline, after its style)
+      const bf = ms.fermBar ? '<fermata type="upright"/>' : '';
+      if (bf && !vEnd && !['final', 'double', 'repeat'].includes(bl)) w(`<barline location="right"><bar-style>regular</bar-style>${bf}</barline>`);
+      if (vEnd) w(`<barline location="right">${bl === 'repeat' ? '<bar-style>light-heavy</bar-style>' : ''}${bf}<ending number="${vEnd.n || 1}" type="${vEnd.closed === false ? 'discontinue' : 'stop'}"/>${bl === 'repeat' ? '<repeat direction="backward"/>' : ''}</barline>`);
       if (vEnd && bl === 'repeat') { /* written above with the ending */ }
-      else if (bl === 'final') w('<barline location="right"><bar-style>light-heavy</bar-style></barline>');
-      else if (bl === 'double') w('<barline location="right"><bar-style>light-light</bar-style></barline>');
-      else if (bl === 'repeat') w('<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>');
+      else if (bl === 'final') w(`<barline location="right"><bar-style>light-heavy</bar-style>${bf}</barline>`);
+      else if (bl === 'double') w(`<barline location="right"><bar-style>light-light</bar-style>${bf}</barline>`);
+      else if (bl === 'repeat') w(`<barline location="right"><bar-style>light-heavy</bar-style>${bf}<repeat direction="backward"/></barline>`);
       w('</measure>');
     }
     w('</part>');
@@ -237,34 +254,109 @@ function notations(ev, n, first, tieIn, extra) {
   if (extra) parts.push(extra);
   if (n && n.tie) parts.push('<tied type="start"/>');
   if (n && tieIn) parts.push('<tied type="stop"/>');
+  const A = ev.art || [];
+  if (n && !n.tie && A.includes('lv')) parts.push('<tied type="let-ring"/>');
   if (first) {
     if (ev.slur === 'start') parts.push('<slur type="start" number="1"/>');
     if (ev.slur === 'end') parts.push('<slur type="stop" number="1"/>');
-    const arts = (ev.art || []).filter((a) => ART_XML[a]).map((a) => `<${ART_XML[a]}/>`);
+    const arts = [];
+    for (const a of A) {
+      if (BREATH_XML[a]) arts.push(`<breath-mark>${BREATH_XML[a]}</breath-mark>`);
+      else if (CAES_XML[a]) arts.push(a === 'caes' ? '<caesura/>' : `<caesura>${CAES_XML[a]}</caesura>`);
+      else if (ART_XML[a]) arts.push(`<${ART_XML[a]}/>`);
+      else if (ART_PAIR[a]) arts.push(...ART_PAIR[a].map((x) => `<${x}/>`));
+      else if (a === 'staccW') arts.push('<staccatissimo smufl="articStaccatissimoWedgeAbove"/>');
+      else if (a === 'fallS' || a === 'fallL') arts.push(`<falloff line-length="${a === 'fallS' ? 'short' : 'long'}"/>`);
+    }
     if (arts.length) parts.push(`<articulations>${arts.join('')}</articulations>`);
-    if ((ev.art || []).includes('ferm')) parts.push('<fermata type="upright"/>');
-    if ((ev.art || []).includes('fermS')) parts.push('<fermata type="upright">angled</fermata>');
-    if ((ev.art || []).includes('fermL')) parts.push('<fermata type="upright">square</fermata>');
-    if ((ev.art || []).includes('arp')) parts.push('<arpeggiate/>');
-    const tech = [];
-    if ((ev.art || []).includes('stopped')) tech.push('<stopped/>');
-    if ((ev.art || []).includes('open')) tech.push('<open-string/>');
-    if ((ev.art || []).includes('snap')) tech.push('<snap-pizzicato/>');
-    if ((ev.art || []).includes('up')) tech.push('<up-bow/>');
-    if ((ev.art || []).includes('down')) tech.push('<down-bow/>');
-    if ((ev.art || []).includes('harm')) tech.push('<harmonic/>');
+    for (const a of A) if (FERM_XML[a] !== undefined) parts.push(FERM_XML[a] ? `<fermata type="upright">${FERM_XML[a]}</fermata>` : '<fermata type="upright"/>');
+    if (A.includes('arp')) parts.push('<arpeggiate/>');
+    if (A.includes('arpUp')) parts.push('<arpeggiate direction="up"/>');
+    if (A.includes('arpDown')) parts.push('<arpeggiate direction="down"/>');
+    if (A.includes('nonArp')) parts.push('<non-arpeggiate type="bottom"/>');
+    const tech = A.filter((a) => TECH_XML[a]).map((a) => TECH_XML[a]);
     if (ev.fing) for (const d of String(ev.fing).split(/[\s,]+/).filter(Boolean)) tech.push(`<fingering>${esc(d)}</fingering>`);
     if (ev.str) { const k = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 }[ev.str]; if (k) tech.push(`<string>${k}</string>`); }
     if (tech.length) parts.push(`<technical>${tech.join('')}</technical>`);
-    const orn = (ev.art || []).filter((a) => ORN_XML[a]).map((a) => `<${ORN_XML[a]}/>`);
-    const tr = (ev.art || []).find((a) => a === 'trem' || a === 'trem2' || a === 'trem3');
+    const orn = [];
+    for (const a of A) {
+      if (ORN_XML[a]) orn.push(`<${ORN_XML[a]}/>`);
+      else if (a === 'mordLong') orn.push('<mordent long="yes"/>');
+      else if (a === 'prallLong') orn.push('<inverted-mordent long="yes"/>');
+      else if (a === 'turnSlash') orn.push('<turn slash="yes"/>');
+    }
+    // (the accidental over or under the ornament)
+    if (orn.length && ev.ornAcc) for (const [k, pl] of [['a', 'above'], ['b', 'below']]) if (ev.ornAcc[k] !== undefined && ev.ornAcc[k] !== null) orn.push(`<accidental-mark placement="${pl}">${ACC_MARK[ev.ornAcc[k]]}</accidental-mark>`);
+    const tr = A.find((a) => a === 'trem' || a === 'trem2' || a === 'trem3');
     if (tr) orn.push(`<tremolo type="single">${tr === 'trem' ? 1 : tr === 'trem2' ? 2 : 3}</tremolo>`);
+    if (A.includes('buzz')) orn.push('<tremolo type="unmeasured" smufl="buzzRoll">0</tremolo>');
+    const tb = A.find((a) => /^tremB[123]$/.test(a));
+    if (tb && !TREMSTOP.has(ev)) orn.push(`<tremolo type="start">${tb.slice(5)}</tremolo>`);
+    if (TREMSTOP.has(ev)) orn.push(`<tremolo type="stop">${TREMSTOP.get(ev)}</tremolo>`);
     if (orn.length) parts.push(`<ornaments>${orn.join('')}</ornaments>`);
     const tm = ev.tup && TUPM.get(ev);
     if (tm === 'start') parts.push(`<tuplet type="start" bracket="yes"/>`);
     if (tm === 'stop') parts.push('<tuplet type="stop"/>');
   }
   return parts.length ? `<notations>${parts.join('')}</notations>` : '';
+}
+
+// The marks on a note, read from its <notations>
+function readMarks(el, q) {
+  const arts = [], all = (sel) => [...el.querySelectorAll(sel)];
+  const artEls = all('articulations > *').map((x) => x.tagName);
+  const has = (x) => artEls.includes(x);
+  for (const [a, x] of Object.entries(ART_XML)) if (has(x) && !BREATH_XML[a] && !CAES_XML[a]) arts.push(a);
+  for (const b of all('articulations breath-mark')) { const v = b.textContent.trim(); arts.push(Object.keys(BREATH_XML).find((k) => BREATH_XML[k] === v) || 'breath'); }
+  for (const c of all('articulations caesura')) { const v = c.textContent.trim() || 'normal'; arts.push(Object.keys(CAES_XML).find((k) => CAES_XML[k] === v) || 'caes'); }
+  if (all('articulations staccatissimo').some((x) => /Wedge/.test(x.getAttribute('smufl') || ''))) { arts.splice(arts.indexOf('stacciss'), 1); arts.push('staccW'); }
+  for (const f of all('articulations falloff')) arts.push(f.getAttribute('line-length') === 'long' ? 'fallL' : 'fallS');
+  for (const o of all('articulations other-articulation')) { const sm = o.getAttribute('smufl') || ''; if (/StaccatissimoWedge/.test(sm)) arts.push('staccW'); }
+  // (an accent with a dot or a line, a marcato with one: the one combined mark)
+  for (const [a, [x, y]] of Object.entries(ART_PAIR)) {
+    const ka = Object.keys(ART_XML).find((k) => ART_XML[k] === x), kb = Object.keys(ART_XML).find((k) => ART_XML[k] === y);
+    if (arts.includes(ka) && arts.includes(kb)) { arts.splice(arts.indexOf(ka), 1); arts.splice(arts.indexOf(kb), 1); arts.push(a); }
+  }
+  for (const fe of all('fermata')) {
+    if (fe.closest('barline')) continue;
+    const v = fe.textContent.trim(), k = Object.keys(FERM_XML).find((x) => FERM_XML[x] === v) || 'ferm';
+    if (!arts.includes(k)) arts.push(k);
+  }
+  for (const x of all('ornaments > *')) {
+    const t = x.tagName;
+    if (t === 'mordent') arts.push(x.getAttribute('long') === 'yes' ? 'mordLong' : 'mord');
+    else if (t === 'inverted-mordent') arts.push(x.getAttribute('long') === 'yes' ? 'prallLong' : 'prall');
+    else if (t === 'turn') arts.push(x.getAttribute('slash') === 'yes' ? 'turnSlash' : 'turn');
+    else if (t === 'tremolo') {
+      const ty = x.getAttribute('type') || 'single', n2 = Math.max(1, Math.min(3, +x.textContent || 1));
+      if (ty === 'unmeasured') arts.push('buzz');
+      else if (ty === 'start') arts.push('tremB' + n2);
+      else if (ty === 'single') arts.push(n2 >= 3 ? 'trem3' : n2 === 2 ? 'trem2' : 'trem');
+    } else { const k = Object.keys(ORN_XML).find((a) => ORN_XML[a] === t); if (k) arts.push(k); }
+  }
+  for (const a of all('arpeggiate')) { const d = a.getAttribute('direction'); arts.push(d === 'up' ? 'arpUp' : d === 'down' ? 'arpDown' : 'arp'); }
+  if (q(el, 'non-arpeggiate')) arts.push('nonArp');
+  if (q(el, 'up-bow')) arts.push('up'); if (q(el, 'down-bow')) arts.push('down');
+  for (const t of all('technical > *')) {
+    const tg = t.tagName, sm = t.getAttribute('smufl') || '';
+    if (tg === 'stopped') arts.push(/LeftHandPizz/.test(sm) ? 'lhpizz' : 'stopped');
+    else if (tg === 'open-string' || tg === 'open') arts.push('open');
+    else if (tg === 'snap-pizzicato') arts.push('snap');
+    else if (tg === 'harmonic') arts.push('harm');
+    else if (tg === 'thumb-position') arts.push('thumb');
+    else if (tg === 'brass-bend') arts.push('bend');
+    else if (tg === 'flip') arts.push('flip');
+    else if (tg === 'smear') arts.push('smear');
+    else if (tg === 'other-technical') { if (/HalfHarmonic/.test(sm)) arts.push('halfHarm'); else if (/Jete/.test(sm)) arts.push('jete'); }
+  }
+  if (all('tied').some((t) => t.getAttribute('type') === 'let-ring')) arts.push('lv');
+  return arts;
+}
+function readOrnAcc(el) {
+  const back = Object.fromEntries(Object.entries(ACC_MARK).map(([k, v]) => [v, +k])); back['sharp-sharp'] = 2; back['double-flat'] = -2;
+  let out = null;
+  for (const am of el.querySelectorAll('ornaments accidental-mark')) { const v = back[am.textContent.trim()]; if (v === undefined) continue; out = out || {}; out[am.getAttribute('placement') === 'below' ? 'b' : 'a'] = v; }
+  return out;
 }
 
 // ---------- compressed MusicXML (.mxl): a zip with the score and a container file ----------
@@ -731,6 +823,7 @@ export function fromMusicXML(xmlText) {
         else if (tag === 'forward') pos += (+txt(el, 'duration') * 480) / divisions;
         else if (tag === 'barline') {
           if (q(el, 'repeat[direction="forward"]')) ms.start = 'repeat';
+          if (q(el, 'fermata') && el.getAttribute('location') !== 'left') ms.fermBar = true;
           if (q(el, 'repeat[direction="backward"]')) ms.bar = 'repeat';
           else if (txt(el, 'bar-style') === 'light-light') ms.bar = 'double';
           const en = q(el, 'ending');
@@ -848,15 +941,8 @@ export function fromMusicXML(xmlText) {
             const nh = q(el, 'notehead');
             if (nh) { const hk = HEAD_BACK[(nh.textContent || '').trim()]; if (hk) n.head = hk; else if (nh.getAttribute('parentheses') === 'yes') n.head = 'ghost'; }
             ev.notes = [n];
-            const arts = [];
-            for (const [a, x] of Object.entries(ART_XML)) if (q(el, 'articulations ' + x)) arts.push(a);
-            if (q(el, 'fermata')) arts.push('ferm');
-            if (q(el, 'up-bow')) arts.push('up'); if (q(el, 'down-bow')) arts.push('down');
-            const fe = q(el, 'fermata'); if (fe && fe.textContent.trim() === 'angled') { arts.splice(arts.indexOf('ferm'), 1); arts.push('fermS'); } else if (fe && fe.textContent.trim() === 'square') { arts.splice(arts.indexOf('ferm'), 1); arts.push('fermL'); }
-            for (const [a, x] of Object.entries(ORN_XML)) if (q(el, 'ornaments ' + x)) arts.push(a);
-            const trm = q(el, 'ornaments tremolo'); if (trm) { const n2 = +trm.textContent || 1; arts.push(n2 >= 3 ? 'trem3' : n2 === 2 ? 'trem2' : 'trem'); }
-            if (q(el, 'arpeggiate')) arts.push('arp');
-            if (q(el, 'technical stopped')) arts.push('stopped'); if (q(el, 'technical open-string')) arts.push('open'); if (q(el, 'technical snap-pizzicato')) arts.push('snap'); if (q(el, 'technical harmonic')) arts.push('harm');
+            const arts = readMarks(el, q);
+            { const oa = readOrnAcc(el); if (oa) ev.ornAcc = oa; }
             const wl = q(el, 'ornaments wavy-line');
             if (wl && wl.getAttribute('type') === 'start') { openSpans.push({ id: newId(), kind: 'trill', st: part.staves[k].id, k, a: { m, pos: start }, b: null }); const ti = arts.indexOf('trill'); if (ti >= 0) arts.splice(ti, 1); }
             if (wl && wl.getAttribute('type') === 'stop') { const sp = openSpans.find((x) => x.kind === 'trill' && x.k === k && !x.b); if (sp) { sp.b = { m, pos: start }; delete sp.k; score.spans.push(sp); openSpans.splice(openSpans.indexOf(sp), 1); } }
@@ -884,7 +970,7 @@ export function fromMusicXML(xmlText) {
           }
           if (isChord && !ev.rest) {
             const host = list.find((x) => x.pos === start && x.ev.notes);
-            if (host) { host.ev.notes.push(ev.notes[0]); continue; }
+            if (host) { host.ev.notes.push(ev.notes[0]); if (ev.art) host.ev.art = [...new Set([...(host.ev.art || []), ...ev.art])]; continue; }
           }
           // marks that were waiting for this note
           const P = pend[k];

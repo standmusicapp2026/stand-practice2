@@ -6,6 +6,14 @@ import { sampler, Sampler, DEFAULT_MIX, realSet } from '../sampler.js';
 import { getCtx, wantAudio } from '../audio.js';
 import { encodeWav } from '../recorder.js';
 
+// fermatas: how much longer they hold (in beats); breaths and caesuras: a pause
+const FERM_BEATS = { fermVS: 0.25, fermS: 0.5, fermHS: 0.6, ferm: 1.0, fermHL: 1.6, fermL: 2.0, fermVL: 3.0 };
+const isFerm = (a) => FERM_BEATS[a] !== undefined;
+const CAES = new Set(['caes', 'caesThick', 'caesShort', 'caesCurved', 'caesSingle']);
+const BREATHS = new Set(['breath', 'breathTick']);
+// the articulations as played: the sound they are nearest to, louder or softer, shorter or longer
+const ART_PLAY = { stacc: ['stacc'], stacciss: ['stacciss'], staccW: ['stacciss'], staccS: ['stacciss'], ten: ['ten'], acc: ['acc'], marc: ['marc'],
+  port: ['ten', 1, 0.78], stress: ['acc', 0.96], unstress: [null, 0.8], softAcc: [null, 1.12], accStacc: ['stacc', 1.12], marcStacc: ['stacc', 1.22], marcTen: ['marc'], accTen: ['acc'] };
 export const DYN_VEL = { pppp: 0.08, ppp: 0.14, pp: 0.24, p: 0.36, mp: 0.5, mf: 0.62, f: 0.76, ff: 0.88, fff: 0.97, ffff: 1, sfz: 0.9, sf: 0.88, sffz: 0.97, fz: 0.9, sfp: 0.8, fp: 0.78, rfz: 0.85 };
 
 // The order bars are played in: repeats (twice), first and second endings, D.C. / D.S. with
@@ -63,7 +71,7 @@ function phrasesOf(score, order, info) {
     if (!q.ev.notes || q.ev.rest) { if (i > start) { /* (a rest after notes: the phrase ended on the note before) */ } start = i + 1; continue; }
     const arts = q.ev.art || [];
     const restNext = !nx || (nx.ev.rest && nx.len >= Math.min(240, med));
-    const ferm = arts.some((a) => a === 'ferm' || a === 'fermS' || a === 'fermL' || a === 'breath' || a === 'caes');
+    const ferm = arts.some((a) => isFerm(a) || BREATHS.has(a) || CAES.has(a));
     const slurEndLong = q.ev.slur === 'end' && q.len >= med * 1.5;
     const longAfterShort = q.len >= med * 2 && i > start + 3 && nx && nx.ev.notes && !nx.ev.rest && !q.ev.notes.some((n) => n.tie);
     if (restNext || ferm || slurEndLong || longAfterShort) {
@@ -128,11 +136,11 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
     for (const { st } of info) for (const ev of st.bars[m] || []) if (ev.txt && /a tempo|tempo i/i.test(ev.txt)) factor = 1;
     let extra = 0, caes = 0;
     for (const { st } of info) for (const ev of st.bars[m] || []) if (ev.art) {
-      if (ev.art.includes('ferm')) extra = Math.max(extra, 60 / tempo.bpm * 1.0);
-      if (ev.art.includes('fermS')) extra = Math.max(extra, 60 / tempo.bpm * 0.5);
-      if (ev.art.includes('fermL')) extra = Math.max(extra, 60 / tempo.bpm * 2.0);
-      if (ev.art.includes('caes')) caes = Math.max(caes, 0.4);
+      for (const a of ev.art) if (isFerm(a)) extra = Math.max(extra, 60 / tempo.bpm * FERM_BEATS[a]);
+      if (ev.art.some((a) => CAES.has(a))) caes = Math.max(caes, ev.art.includes('caesShort') ? 0.25 : ev.art.includes('caesThick') ? 0.55 : 0.4);
     }
+    // (a fermata over the barline: a pause between the bars)
+    if (score.measures[m].fermBar) extra = Math.max(extra, 60 / tempo.bpm * 1.0);
     if (extra) fermatas.push({ m, extra });
     // the smallest breath after a phrase that runs straight into the next (a player's breath, a new bow)
     for (const ph of PHR) if (ph.breath && ph.e.k === k && ph.e.pos + ph.e.len >= total - 1) caes = Math.max(caes, globalThis.__phrBreath ?? 0.035);
@@ -233,6 +241,8 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
         p += len;
       }
     });
+    // (a tremolo between two notes of the same bar: the first plays both)
+    for (let i = 0; i + 1 < flat.length; i++) { const f = flat[i], g = flat[i + 1]; if ((f.ev.art || []).some((a) => /^tremB[123]$/.test(a)) && f.ev.notes && !f.ev.rest && g.ev.notes && !g.ev.rest && g.k === f.k) { f.tremTo = g; g.tremSkip = true; } }
     let vel = DYN_VEL.mf;
     for (let i = 0; i < flat.length; i++) {
       const f = flat[i];
@@ -373,9 +383,17 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
       const arts = ev.art || [];
       // (the strings recorded for real keep their own instrument, plucked or bowed)
       const sidF = f.pizz && !realSet(sid, 'pizz') ? 'pizz' : sid, susF = sustained && !f.pizz;
-      const fer = arts.some((a) => a === 'ferm' || a === 'fermS' || a === 'fermL') ? fermatas.find((q) => q.m === f.m) : null;
+      // (the second note of a tremolo between two notes: played with the first)
+      if (f.tremSkip) { open.clear(); continue; }
+      const atBarEnd = f.pos + f.len >= barTicks(f.time) - 1 && score.measures[f.m] && score.measures[f.m].fermBar;
+      const fer = arts.some(isFerm) || atBarEnd ? fermatas.find((q) => q.m === f.m) : null;
       let dur = f.dur + (fer ? fer.extra : 0);
-      let art = arts.find((a) => ['stacc', 'stacciss', 'ten', 'acc', 'marc'].includes(a)) || null;
+      const ap = ART_PLAY[arts.find((a) => ART_PLAY[a])] || null;
+      let art = ap ? ap[0] : null;
+      if (ap && ap[2]) dur *= ap[2];
+      const artVel = ap && ap[1] ? ap[1] : 1;
+      // (let ring: the note sounds on past its written end)
+      if (arts.includes('lv')) dur += Math.min(2.5, Math.max(0.8, dur * 2));
       let pe = keyed ? pedEnd(f) : null;
       // (the pianist's own pedal: the note rings until the pedal changes, a little after it)
       if (!pe && keyed && AUTO_PED.has(part.id)) {
@@ -385,8 +403,10 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
       // (held by the pedal: the dampers are off, so even a staccato note rings on until the pedal lifts)
       const pedalled = !!(pe && pe > f.t + dur);
       if (pedalled) { dur = pe - f.t; if (art === 'stacc' || art === 'stacciss' || art === 'ten') art = null; }
-      if (arts.includes('breath')) dur = Math.max(0.06, dur - 0.18);
-      const roll = arts.includes('arp');
+      if (arts.some((a) => BREATHS.has(a))) dur = Math.max(0.06, dur - 0.18);
+      // a spread chord: up from the lowest note (or down from the top); a bracket: all together
+      const roll = arts.includes('arp') || arts.includes('arpUp') || arts.includes('arpDown');
+      const rollDown = arts.includes('arpDown');
       let gOff = 0;
       if (ev.grace && !inst.unpitched && ev.notes.length) {
         // a grace note just before the beat (an appoggiatura takes a little of the beat instead)
@@ -394,8 +414,13 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
         // (a group of grace notes goes quicker, each one a little shorter)
         const gq = Math.min(gs.length > 1 ? 0.06 : 0.08, dur / (gs.length + 2));
         const lead = ev.grace.slash === false ? 0 : gq * gs.length;
-        gs.forEach((g, i) => add({ part: part.id, sid: sidF, midi: midiOf(g.s, g.a || 0), t: Math.max(0, f.t - lead + i * gq), dur: gq * 1.05, vel: f.vel * 0.85, art: null, env: null, ids, m: f.m, pos: f.pos, connect: false }));
-        if (!lead) { gOff = gq * gs.length; dur -= gq * gs.length; }
+        // (an appoggiatura on its own leans on the beat: it takes half the note, two thirds of a dotted one)
+        const appo = ev.grace.slash === false && gs.length === 1 && dur > 0.2 ? dur * (ev.dots ? 2 / 3 : 0.5) : 0;
+        if (appo) { add({ part: part.id, sid: sidF, midi: midiOf(gs[0].s, gs[0].a || 0), t: f.t, dur: appo * 1.02, vel: f.vel * 1.02, art: null, env: null, ids, m: f.m, pos: f.pos, connect: false }); gOff = appo; dur -= appo; }
+        else {
+          gs.forEach((g, i) => add({ part: part.id, sid: sidF, midi: midiOf(g.s, g.a || 0), t: Math.max(0, f.t - lead + i * gq), dur: gq * 1.05, vel: f.vel * 0.85, art: null, env: null, ids, m: f.m, pos: f.pos, connect: false }));
+          if (!lead) { gOff = gq * gs.length; dur -= gq * gs.length; }
+        }
       }
       const sorted = ev.notes.slice().sort((x, y) => midiOf(x.s, x.a) - midiOf(y.s, y.a));
       sorted.forEach((n, ni) => {
@@ -411,11 +436,12 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
         // instrument of an ensemble drifts on its own)
         if (humanize && ni === 0) drift = drift * 0.65 + rnd() * 0.7;
         const h = humanize ? drift : 0;
-        const t0 = Math.max(0, f.t + gOff + h * (expr ? 0.008 : 0.012) + (roll ? ni * 0.045 : 0));
+        const ri = rollDown ? sorted.length - 1 - ni : ni;
+        const t0 = Math.max(0, f.t + gOff + h * (expr ? 0.008 : 0.012) + (roll ? ri * 0.045 : 0));
         // (a keyboard's written dynamics as a pianist's key velocities: f about 86, p about 46)
         // (the piano: the written dynamics as a pianist's key force, p about 46 and f about 86 of 127)
         const kv = (x) => (sid === 'piano' && (globalThis.__keyMap ?? 1) ? pianoKey(x) : x);
-        let v = Math.max(0.05, Math.min(1, kv(f.vel) * (1 + (humanize ? rnd() * 0.05 : 0))));
+        let v = Math.max(0.05, Math.min(1, kv(f.vel) * artVel * (1 + (humanize ? rnd() * 0.05 : 0))));
         const head = n.head || ev.head;
         // Harmonics, as a string player plays them. Artificial (a stopped note with a diamond above
         // it): the touched note is silent and the stopped one sounds at the node the touch makes — a
@@ -447,7 +473,7 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
           if (!lower && top && sorted.length > 1) lead = 0.008;   // (the melody a touch before the chord)
         } else if (expr && keyed && sorted.length > 1 && !inst.unpitched) v *= ni === sorted.length - 1 ? 1.07 : 0.95;
         if (head === 'x' && !inst.unpitched) v *= 0.75;
-        const base = { part: part.id, sid: sidF, midi: pm, t: Math.max(0, t0 - lead), dur: dur - (roll ? ni * 0.045 : 0), vel: v, art: f.accent || art, env: f.env, ids, m: f.m, pos: f.pos };
+        const base = { part: part.id, sid: sidF, midi: pm, t: Math.max(0, t0 - lead), dur: dur - (roll ? ri * 0.045 : 0), vel: v, art: f.accent || art, env: f.env, ids, m: f.m, pos: f.pos };
         if (glissFrom.has(f) && ni === sorted.length - 1 && !inst.unpitched) { base.glissTo = glissFrom.get(f); base.dur = dur + 0.03; base.legato = true; }
         // which recording: plucked, short and bouncing (spiccato), or the bow held
         base.kind = f.pizz ? 'pizz' : (art === 'stacc' || art === 'stacciss') && dur < 0.5 ? 'spic' : 'sus';
@@ -477,29 +503,66 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
             }
           } else if (dur > 0.9 && !f.env && !f.hpEnd) base.env = [[t0 + dur * 0.45, 1.12], [t0 + dur * 0.95, f.phraseEnd ? 0.8 : 0.96]];
         }
-        // ornaments, written out
-        const upper = (k2) => midiOf(n.s + k2, keyAlterAt(score, f.m, n.s + k2));
-        const tremN = arts.includes('trem3') ? 0 : arts.includes('trem2') ? 4 : arts.includes('trem') ? 2 : null;
-        if (!inst.unpitched && (arts.includes('trill') || inTrill(f))) {
+        // ornaments, written out (to the note above or below in the key, or as the accidental over
+        // or under the ornament says)
+        const oa = ev.ornAcc || {};
+        const upper = (k2) => midiOf(n.s + k2, k2 === 1 && oa.a !== undefined && oa.a !== null ? oa.a : keyAlterAt(score, f.m, n.s + k2));
+        const lower = () => midiOf(n.s - 1, oa.b !== undefined && oa.b !== null ? oa.b : keyAlterAt(score, f.m, n.s - 1));
+        const tremN = arts.includes('trem3') || arts.includes('buzz') ? 0 : arts.includes('trem2') ? 4 : arts.includes('trem') ? 2 : null;
+        const tb = arts.find((a) => /^tremB[123]$/.test(a)), tbTo = tb && f.tremTo;
+        if (tbTo && ni === 0) {
+          // a tremolo between two notes (or chords): back and forth for the time of both
+          const other = tbTo.ev.notes.map((q) => (inst.unpitched ? q.perc || inst.unpitched : midiOf(q.s, q.a)));
+          const strokes = +tb.slice(5), total = f.dur + tbTo.dur;
+          const step = strokes >= 3 ? 0.06 : Math.max(0.05, total / Math.max(2, (f.len * 2) / (WHOLE / Math.pow(2, 2 + strokes))));
+          const mine = sorted.map((q) => (inst.unpitched ? q.perc || inst.unpitched : midiOf(q.s, q.a)));
+          let i2 = 0;
+          for (let x = t0; x < t0 + total - 0.03; x += step, i2++) for (const md of i2 % 2 ? other : mine) add({ ...base, midi: md, t: x, dur: step * 0.95, vel: v * (0.9 + rnd() * 0.08), env: null, vib: 0, kind: base.kind === 'sus' && step < 0.3 ? 'spic' : base.kind });
+        } else if (tbTo) {
+          /* (the other notes of the chord: in the strokes above) */
+        } else if (!inst.unpitched && arts.includes('shake')) {
+          // a jazz shake: a wide, quick trill (a minor third up)
+          const step = 0.08; let x = t0, i2 = 0;
+          while (x < t0 + dur - 0.04) { add({ ...base, midi: i2 % 2 ? midi + 3 : midi, t: x, dur: step * 1.1, vel: v * (i2 % 2 ? 0.85 : 0.95), env: null, vib: 0, art: null }); x += step; i2++; }
+        } else if (!inst.unpitched && (arts.includes('trill') || inTrill(f))) {
           const u = upper(1); const step = 0.065; let x = t0, i2 = 0;
           while (x < t0 + dur - 0.04) { add({ ...base, midi: i2 % 2 ? u : midi, t: x, dur: step * 1.1, vel: v * (i2 % 2 ? 0.88 : 0.95), env: null, vib: 0, art: null }); x += step; i2++; }
-        } else if (!inst.unpitched && (arts.includes('mord') || arts.includes('prall'))) {
-          const o = arts.includes('mord') ? midiOf(n.s - 1, keyAlterAt(score, f.m, n.s - 1)) : upper(1);
+        } else if (!inst.unpitched && (arts.includes('mord') || arts.includes('prall') || arts.includes('mordLong') || arts.includes('prallLong'))) {
+          // a mordent: the note, the one below, the note (a long one twice); a short trill: the one above
+          const o = arts.includes('mord') || arts.includes('mordLong') ? lower() : upper(1);
+          const reps = arts.includes('mordLong') || arts.includes('prallLong') ? 2 : 1;
+          const q = Math.min(0.07, dur / (2 * reps + 2));
+          for (let r = 0; r < reps; r++) { add({ ...base, t: t0 + 2 * r * q, dur: q, vib: 0 }); add({ ...base, midi: o, t: t0 + (2 * r + 1) * q, dur: q, vel: v * 0.9, vib: 0 }); }
+          add({ ...base, t: t0 + 2 * reps * q, dur: dur - 2 * reps * q });
+        } else if (!inst.unpitched && arts.includes('schleifer')) {
+          // a slide: two quick notes from a third below, up into the note
           const q = Math.min(0.07, dur / 4);
-          add({ ...base, t: t0, dur: q, vib: 0 }); add({ ...base, midi: o, t: t0 + q, dur: q, vel: v * 0.9, vib: 0 }); add({ ...base, t: t0 + 2 * q, dur: dur - 2 * q });
-        } else if (!inst.unpitched && (arts.includes('turn') || arts.includes('turnInv'))) {
-          const hi = upper(1), lo = midiOf(n.s - 1, keyAlterAt(score, f.m, n.s - 1));
+          add({ ...base, midi: midiOf(n.s - 2, keyAlterAt(score, f.m, n.s - 2)), t: t0, dur: q, vib: 0 }); add({ ...base, midi: lower(), t: t0 + q, dur: q, vib: 0, vel: v * 0.92 }); add({ ...base, t: t0 + 2 * q, dur: dur - 2 * q });
+        } else if (!inst.unpitched && (arts.includes('turn') || arts.includes('turnInv') || arts.includes('turnSlash'))) {
+          const hi = upper(1), lo = lower();
           const seq = arts.includes('turn') ? [hi, midi, lo, midi] : [lo, midi, hi, midi];
           const q = Math.min(0.09, dur / 6);
           seq.forEach((mm, i3) => add({ ...base, midi: mm, t: t0 + i3 * q, dur: i3 === 3 ? dur - 3 * q : q, vel: v * (i3 ? 0.9 : 1), vib: i3 === 3 ? base.vib : 0 }));
         } else if (tremN !== null) {
           // the strokes add to the note's own flags: a quarter with one stroke plays eighths, an eighth with one stroke sixteenths
-          const flags = ev.t >= 8 ? Math.log2(ev.t) - 2 : 0, strokes = arts.includes('trem3') ? 3 : arts.includes('trem2') ? 2 : 1;
+          const flags = ev.t >= 8 ? Math.log2(ev.t) - 2 : 0, strokes = arts.includes('trem3') || arts.includes('buzz') ? 3 : arts.includes('trem2') ? 2 : 1;
           const subT = Math.pow(2, 2 + flags + strokes);
           const step = strokes >= 3 && subT >= 32 && f.dur / f.len * (WHOLE / subT) < 0.05 ? 0.05 : f.dur / Math.max(1, f.len / (WHOLE / subT));
           // an unmeasured tremolo of a string: its own recording, held
           if (strokes >= 3 && realSet(sid, 'trem') && !f.pizz) add({ ...base, kind: 'trem', vib: 0 });
           else for (let x = t0; x < t0 + dur - 0.02; x += Math.max(0.04, step)) add({ ...base, t: x, dur: Math.max(0.04, step) * 0.95, vel: v * (0.9 + rnd() * 0.1), env: null, vib: 0, kind: base.kind === 'sus' && step < 0.3 ? 'spic' : base.kind });
+        } else if (!inst.unpitched && JAZZ.some((a) => arts.includes(a))) {
+          // jazz and brass: into the note from below (scoop) or above (plop), out of it up (doit) or
+          // down (fall), a dip in the middle (bend), a quick note above (flip), a slide in (smear)
+          let tt = t0, d = dur;
+          const slide = (from, to, at, len, vk) => add({ ...base, midi: from, glissTo: to, t: at, dur: len, vel: v * vk, env: null, vib: 0, art: null, legato: true });
+          if (arts.includes('scoop') || arts.includes('smear')) { const q = Math.min(0.14, d / 3); slide(midi - (arts.includes('smear') ? 1 : 3), midi, tt, q, 0.85); tt += q; d -= q; }
+          if (arts.includes('plop')) { const q = Math.min(0.14, d / 3); slide(midi + 7, midi, tt, q, 0.7); tt += q; d -= q; }
+          if (arts.includes('bend')) { const q = Math.min(0.2, d / 3); slide(midi - 1, midi, tt, q, 0.95); tt += q; d -= q; }
+          if (arts.includes('flip')) { const q = Math.min(0.06, d / 4); add({ ...base, t: tt, dur: q, vib: 0 }); add({ ...base, midi: upper(1), t: tt + q, dur: q, vel: v * 0.9, vib: 0 }); tt += 2 * q; d -= 2 * q; }
+          const out = arts.includes('doit') ? 7 : arts.includes('fallL') ? -12 : arts.includes('fallS') ? -5 : 0;
+          if (out) { const q = Math.min(arts.includes('fallL') ? 0.5 : 0.28, d / 2); add({ ...base, t: tt, dur: d - q }); slide(midi, midi + out, tt + d - q, q, 0.75); }
+          else add({ ...base, t: tt, dur: d });
         } else {
           add(base);
           if (n.tie) open.set(n.s, base); else open.delete(n.s);
@@ -513,6 +576,7 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
   marks.sort((a, b) => a.t - b.t);
   return { notes, marks, total, order, barStart, tAt };
 }
+const JAZZ = ['scoop', 'plop', 'doit', 'fallS', 'fallL', 'bend', 'flip', 'smear'];
 function keyAlterAt(score, m, s) { return keyAlter(keyAt(score, m), s); }
 
 // ---------- live playback ----------
