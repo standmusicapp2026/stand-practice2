@@ -1438,7 +1438,38 @@ function readWords(read, ctx, comps, taken, hairpins) {
         if (l) { l.x1 = Math.max(l.x1, g.x1); l.y0 = Math.min(l.y0, g.y0); l.y1 = Math.max(l.y1, g.y1); l.n++; l.h = Math.max(l.h, g.h); l.cy = (l.y0 + l.y1) / 2; }
         else lines.push({ x0: g.x0, x1: g.x1, y0: g.y0, y1: g.y1, cy, h: g.h, n: 1 });
       }
-      (ctx.texts = ctx.texts || read.map(() => []))[si] = lines.filter((l) => l.n >= 2 && l.x1 - l.x0 > sp * 1.2).map((l) => ({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, above: l.y1 < s.top }));
+      let found = lines.filter((l) => l.n >= 2 && l.x1 - l.x0 > sp * 1.2);
+      // (a line of words is read whole: the letters of it that were taken for something else — an
+      // o for a fingering, a g or an r for a sign — or that stand before the music starts, the A
+      // of 'Allegro' over the clef, are still its letters. Each line found grows over the shapes
+      // beside it on its own height, whatever they were taken for; it was cut to 'itato')
+      if ((globalThis.__textGrow ?? 1) && found.length) {
+        // (and on along its own height, letter by letter, as long as the gaps are a word's gaps: a
+        // g whose tail touches the beam below is one shape with the notes, but its body is in the line)
+        const C = ctx.C, H = ctx.h;
+        for (const l of found) {
+          const hh = l.y1 - l.y0, ya = Math.max(0, Math.round(l.y0 + hh * 0.2)), yb = Math.min(H - 1, Math.round(l.y1 - hh * 0.2));
+          const inkAt = (x) => { for (let y = ya; y <= yb; y++) if (C[y * w + x]) return true; return false; };
+          for (const dir of [1, -1]) {
+            let x = dir > 0 ? Math.round(l.x1) + 1 : Math.round(l.x0) - 1, white = 0, black = 0, last = dir > 0 ? l.x1 : l.x0, runFrom = last;
+            const lim = dir > 0 ? Math.min(w - 1, s.x1 + sp) : Math.max(0, s.x0 - sp * 0.5);
+            while (dir > 0 ? x <= lim : x >= lim) {
+              if (inkAt(x)) { if (!black) runFrom = last; white = 0; if (++black > sp * 4) { last = runFrom; break; } last = x; } else { black = 0; if (++white > sp * 1.8) break; }
+              x += dir;
+            }
+            if (dir > 0) l.x1 = Math.max(l.x1, last); else l.x0 = Math.min(l.x0, last);
+          }
+        }
+        // (two pieces of one line that now meet: one)
+        found.sort((a, b) => a.x0 - b.x0);
+        const out = [];
+        for (const l of found) {
+          const o = out.find((q) => l.x0 - q.x1 < sp * 1.8 && Math.min(q.y1, l.y1) - Math.max(q.y0, l.y0) > Math.min(q.y1 - q.y0, l.y1 - l.y0) * 0.5);
+          if (o) { o.x1 = Math.max(o.x1, l.x1); o.y0 = Math.min(o.y0, l.y0); o.y1 = Math.max(o.y1, l.y1); } else out.push({ ...l });
+        }
+        found = out;
+      }
+      (ctx.texts = ctx.texts || read.map(() => []))[si] = found.map((l) => ({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, above: l.y1 < s.top }));
     }
   }
 }
