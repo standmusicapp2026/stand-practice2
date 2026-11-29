@@ -16,6 +16,7 @@ import { INST } from './instruments.js';
 import * as M from './model.js';
 
 const T = (x) => (globalThis.__tr ? globalThis.__tr(x) : x);
+const WHOLE_ = 1920;
 
 // Roles: 'mel' the tune, 'in' a voice of the harmony, 'bass' the bass, 'bass8' the bass an octave
 // lower (double bass with the cellos), 'pno' a piano that accompanies (harmony in the right hand,
@@ -47,7 +48,7 @@ export const ARRANGE_FOR = [
 // professional arranger keeps well inside the extreme range. [low, high] for the tune; the harmony
 // and the bass use the lower part of it.
 const COMF = {
-  violin: [55, 93], violin1: [55, 93], violin2: [55, 88], viola: [48, 81], violas: [48, 81], cello: [36, 76], cellos: [36, 74],
+  violin: [55, 93], violin1: [55, 93], violin2: [55, 88], viola: [48, 81], violas: [48, 81], cello: [36, 81], cellos: [36, 76],
   contrabass: [28, 55], contrabasses: [28, 55], flute: [60, 93], oboe: [58, 86], clarinet: [50, 86], bassclarinet: [36, 70],
   horn: [41, 72], bassoon: [34, 67], trumpet: [55, 81], trombone: [40, 67], tuba: [29, 55], sopsax: [56, 85], altosax: [49, 77],
   tenorsax: [44, 72], barisax: [36, 65], soprano: [60, 79], alto: [53, 72], tenor: [48, 67], bass: [41, 62], voice: [57, 77],
@@ -303,6 +304,7 @@ function innerVoices(S, mel, bass, ranges, { free = false, close = false, sustai
     const m = barOf(S, t);
     const h = harmonyAt(S, t, t1, outerSrc);
     const mq = at(mel, t), bq = at(bass, t);
+    const tm = M.timeAt(S.src, m), onBeat = (t - S.start[m]) % (WHOLE_ / tm[1] * (tm[1] === 8 && tm[0] % 3 === 0 ? 3 : 1)) === 0;
     if (bq) h.pcs.add(bq.midi % 12);
     const nAct = active[m];
     if (!h.pcs.size || !nAct || h.inner <= 0) { prev = prev.map(() => null); push(lines, ranges.map(() => null), t, t1, h, prev); continue; }
@@ -333,6 +335,8 @@ function innerVoices(S, mel, bass, ranges, { free = false, close = false, sustai
         // (a voice moves when the music moves it: to a note struck now, or off a note that no
         // longer belongs; never chasing passing notes on its own) — and real voices' notes are best
         if (pp !== null && p !== pp && h.pcs.has(pp % 12) && !h.attackedPcs.has(p % 12)) cost += 6;
+        // (an accompanying piano changes its chord on the beat, holding it through the quavers between)
+        if (sustain === 'beat' && pp !== null && p !== pp && h.pcs.has(pp % 12) && !onBeat) cost += 5;
         if (h.soundMidi.has(p)) cost -= 0.8; if (h.struckMidi.has(p)) cost -= 0.5;
         // (in music of many voices: keep following the same real voice; hopping from one voice to
         // another is what makes an inner part jump about)
@@ -381,7 +385,8 @@ function innerVoices(S, mel, bass, ranges, { free = false, close = false, sustai
       // the same note goes on (tied) unless the music strikes it again here
       // (a voice that only fills in — a horn added to a quartet's lines — holds its note while the
       // harmony stays, striking it again only at the start of a bar)
-      const again = sustain ? (t - S.start[barOf(S, t)] === 0 && h.attackedPcs.has(p % 12)) : h.chordAttack && h.attackedPcs.has(p % 12) || (strongBeat(S, t) && h.attackedPcs.has(p % 12) && h.struckChord);
+      const beatLen = WHOLE_ / M.timeAt(S.src, barOf(S, t))[1] * (M.timeAt(S.src, barOf(S, t))[1] === 8 && M.timeAt(S.src, barOf(S, t))[0] % 3 === 0 ? 3 : 1);
+      const again = sustain === 'beat' ? ((t - S.start[barOf(S, t)]) % beatLen === 0 && h.attackedPcs.has(p % 12)) : sustain ? (t - S.start[barOf(S, t)] === 0 && h.attackedPcs.has(p % 12)) : h.chordAttack && h.attackedPcs.has(p % 12) || (strongBeat(S, t) && h.attackedPcs.has(p % 12) && h.struckChord);
       if (last && last.midi === p && last.e === t && !again) { last.e = t1; return; }
       const sp = h.spell.get(p % 12);
       let s, acc;
@@ -415,7 +420,8 @@ function barEvents(items, time, L, tups, opts) {
   const out = [];
   const grid = (x) => x % 30 === 0;
   let p = 0;
-  const noteEv = (it, t, dots, tie, extra = {}) => ({ id: M.newId(), t, dots, notes: (it.q.chord || [it.q]).map((q) => ({ s: q.s, a: q.acc, ...(tie ? { tie: true } : {}) })), art: [], ...extra });
+  // (tie: true for every note, 'held' for the notes of a chord that go on into the next one)
+  const noteEv = (it, t, dots, tie, extra = {}) => ({ id: M.newId(), t, dots, notes: (it.q.chord || [it.q]).map((q) => ({ s: q.s, a: q.acc, ...(tie === true || (tie === 'held' && q.held) ? { tie: true } : {}) })), art: [], ...extra });
   const writePlain = (from, to) => {
     // the stretch [from, to) without tuplets: rests where nothing sounds
     let x = from;
@@ -429,7 +435,7 @@ function barEvents(items, time, L, tups, opts) {
       const lastTie = e < it.e || it.more, attack = a === it.a && !it.cont && x === ga;
       pieces.forEach((pc, i) => {
         const last = i === pieces.length - 1;
-        out.push(noteEv(it, pc.t, pc.dots, last ? lastTie : true, i === 0 && attack ? { first: it } : {}));
+        out.push(noteEv(it, pc.t, pc.dots, last ? (lastTie ? true : 'held') : true, i === 0 && attack ? { first: it } : {}));
       });
       x = ge;
     }
@@ -504,7 +510,7 @@ export function arrangeScore(score, opts = {}) {
   // (named for its ensemble, so it never looks like the original in the library)
   out.title = (score.title || T('Untitled')) + ' – ' + T(ens.name);
   out.subtitle = score.subtitle || '';
-  if (score.arranger) out.arranger = score.arranger;
+  // (the source's own arranger is not the arranger of this: the Arranger field sets it)
   if (score.lyricist) out.lyricist = score.lyricist;
   // the bars: time, key, tempo, repeats, endings, jumps and marks as they were (no line breaks)
   out.measures = S.src.measures.map((ms) => { const c = M.clone(ms); delete c.brk; return c; });
@@ -574,8 +580,10 @@ export function arrangeScore(score, opts = {}) {
       const inner = innerVoices(S, melL, lh, [[55, 81], [52, 76]], { close: true });
       pnoRH = melL; pnoRH2 = chordLine(inner); pnoLH = lh;
     } else {
-      const inner = innerVoices(S, [], lh, [[60, 81], [55, 76], [52, 72]], { free: true, close: true });
-      pnoRH = chordLine(inner); pnoLH = lh;
+      // (a pianist accompanying holds the harmony and strikes it again on the beat, never in a
+      // mechanical patter of every quaver the other parts play)
+      const inner = innerVoices(S, [], lh, [[60, 81], [55, 76], [52, 72]], { free: true, close: true, sustain: 'beat' });
+      pnoRH = beatChords(S, inner); pnoLH = lh;
     }
   }
 
@@ -690,6 +698,26 @@ function polyLines(S) {
   // (two lines doubling each other are one line)
   return out.length ? out.sort((x, y) => y.mean - x.mean).map((x) => x.line) : null;
 }
+// The harmony of an accompanying piano as one chord a beat: what sounds on the beat, held through
+// it; a chord the same as the one before is held on (struck again at a new bar), as a pianist
+// accompanying plays it.
+function beatChords(S, lines) {
+  const out = [];
+  for (let m = 0; m < S.n; m++) {
+    const tm = M.timeAt(S.src, m), beat = (WHOLE_ / tm[1]) * (tm[1] === 8 && tm[0] % 3 === 0 ? 3 : 1);
+    for (let t = S.start[m]; t < S.start[m + 1]; t += beat) {
+      const t1 = Math.min(S.start[m + 1], t + beat);
+      const now = lines.map((l) => l.find((q) => q.a <= t && q.e > t) || l.find((q) => q.a > t && q.a < t1)).filter(Boolean);
+      const ms = [...new Set(now.map((q) => q.midi))].sort((a, b) => a - b);
+      const last = out[out.length - 1];
+      if (!ms.length) continue;
+      if (last && last.e === t && t !== S.start[m] && last.chord.map((q) => q.midi).join() === ms.join()) { last.e = t1; continue; }
+      const chord = ms.map((md) => { const q = now.find((x) => x.midi === md); return { midi: md, s: q.s, acc: q.acc }; });
+      out.push({ a: t, e: t1, midi: chord[chord.length - 1].midi, s: chord[chord.length - 1].s, acc: chord[chord.length - 1].acc, chord });
+    }
+  }
+  return out;
+}
 // Several lines of harmony as one line of chords (a piano's right hand): a new chord wherever any
 // voice moves or strikes again.
 function chordLine(lines) {
@@ -703,9 +731,15 @@ function chordLine(lines) {
     const last = out[out.length - 1];
     const same = last && last.e === t && last.chord.length === now.length && last.chord.every((q, k) => q.midi === now.slice().sort((x, y) => x.midi - y.midi)[k].midi);
     if (same && !struck) { last.e = t1; continue; }
-    const chord = now.slice().sort((x, y) => x.midi - y.midi).map((q) => ({ ...q }));
+    const chord = now.slice().sort((x, y) => x.midi - y.midi).map((q) => ({ ...q, line: q }));
     out.push({ a: t, e: t1, midi: chord[chord.length - 1].midi, s: chord[chord.length - 1].s, acc: chord[chord.length - 1].acc, chord });
   }
+  // (a note of a voice that goes on through the next chord, not struck again: tied into it)
+  for (let i = 0; i < out.length - 1; i++) {
+    const q = out[i], nx = out[i + 1]; if (q.e !== nx.a) continue;
+    for (const n of q.chord) if (nx.chord.some((x) => x.line === n.line && n.line.a < nx.a)) n.held = true;
+  }
+  for (const q of out) for (const n of q.chord) delete n.line;
   return out;
 }
 export const _test = { readSource, melodyLine, bassLine, innerVoices, placeOctaves, comfort };
