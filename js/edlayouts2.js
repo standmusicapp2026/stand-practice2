@@ -538,7 +538,7 @@ export function editorialPlus(H) {
       const t = T();
       // engraved exercises (bass clef, 4/4): each bar adds up to four beats
       const ex1 = { clef: 'bass', key: 0, time: '4/4', ws: 46, notes: [{ p: 'A3', d: 'h', lab: '0' }, { p: 'E4', d: 'h', lab: '1' }, { bar: '|' }, { p: 'F4', d: 'h', lab: '2' }, { p: 'E4', d: 'h', lab: '1' }, { bar: '|' }, { p: 'G4', d: 'q', lab: '4' }, { p: 'F4', d: 'q', lab: '2' }, { p: 'E4', d: 'q', lab: '1' }, { p: 'F4', d: 'q', lab: '2' }, { bar: '|' }, { p: 'E4', d: 'w', lab: '1' }, { bar: '|.' }] };
-      const ex2 = { clef: 'bass', key: 1, time: '3/4', ws: 46, notes: [{ p: 'G3', d: 'q' }, { p: 'A3', d: 'q' }, { p: 'B3', d: 'q' }, { bar: '|' }, { p: 'D4', d: 'h.' }, { bar: '|' }, { p: 'C4', d: 'q' }, { p: 'B3', d: 'q' }, { p: 'A3', d: 'q' }, { bar: '|' }, { p: 'G3', d: 'h.' }, { bar: '|.' }] };
+      const ex2 = { clef: 'bass', key: 1, time: '3/4', ws: 46, notes: [{ p: 'G3', d: 'q' }, { p: 'A3', d: 'q' }, { p: 'B3', d: 'q' }, { bar: '|' }, { p: 'D4', d: 'h', dot: 1 }, { bar: '|' }, { p: 'C4', d: 'q' }, { p: 'B3', d: 'q' }, { p: 'A3', d: 'q' }, { bar: '|' }, { p: 'G3', d: 'h', dot: 1 }, { bar: '|.' }] };
       const lesson = [grain('#f7f4ee'), cap(t, 0.07, 0.04, 0.5, '3.1 · Finding the position', { c: NV.teal }), cap(t, 0.5, 0.04, 0.43, 'Chapter three', { al: 'right', c: NV.soft, b: 0 }), rule(0.07, 0.065, 0.86, NV.line, 0.0009),
         ser(t, 0.07, 0.09, 0.86, 'Your thumb finds the neck’s heel', { fs: 0.036, c: NV.navy, mh: 0.06 }),
         tx(t, 0.07, 0.16, 0.5, 'Slide the whole hand up the string until the thumb rests where the neck meets the body. The first finger now plays the note a fifth above the open string: on the A string, E.', { ff: 'playfair', fs: 0.0158, lh: 1.6, c: NV.ink, fit: 1, mh: 0.2 }),
@@ -594,7 +594,7 @@ export function editorialPlus(H) {
     { k: 'ed2-songbook', cat: 'books', label: 'Songbook page with music', make: () => {
       const t = T();
       // a folk tune in D major, 4/4, two bars a line; each bar four beats
-      const tune1 = { clef: 'bass', key: 2, time: '4/4', ws: 46, notes: [{ p: 'D3', d: 'q' }, { p: 'F#3', d: 'q' }, { p: 'A3', d: 'q' }, { p: 'F#3', d: 'q' }, { bar: '|' }, { p: 'G3', d: 'q' }, { p: 'B3', d: 'q' }, { p: 'A3', d: 'h' }, { bar: '|' }, { p: 'F#3', d: 'q' }, { p: 'E3', d: 'q' }, { p: 'D3', d: 'q' }, { p: 'E3', d: 'q' }, { bar: '|' }, { p: 'F#3', d: 'h.' }, { r: 'q' }, { bar: '|' }] };
+      const tune1 = { clef: 'bass', key: 2, time: '4/4', ws: 46, notes: [{ p: 'D3', d: 'q' }, { p: 'F#3', d: 'q' }, { p: 'A3', d: 'q' }, { p: 'F#3', d: 'q' }, { bar: '|' }, { p: 'G3', d: 'q' }, { p: 'B3', d: 'q' }, { p: 'A3', d: 'h' }, { bar: '|' }, { p: 'F#3', d: 'q' }, { p: 'E3', d: 'q' }, { p: 'D3', d: 'q' }, { p: 'E3', d: 'q' }, { bar: '|' }, { p: 'F#3', d: 'h', dot: 1 }, { r: 'q' }, { bar: '|' }] };
       const tune2 = { clef: 'bass', key: 2, time: '4/4', ws: 46, notes: [{ p: 'D3', d: 'q' }, { p: 'F#3', d: 'q' }, { p: 'A3', d: 'q' }, { p: 'F#3', d: 'q' }, { bar: '|' }, { p: 'G3', d: 'q' }, { p: 'B3', d: 'q' }, { p: 'A3', d: 'h' }, { bar: '|' }, { p: 'G3', d: 'q' }, { p: 'E3', d: 'q' }, { p: 'F#3', d: 'q' }, { p: 'E3', d: 'q' }, { bar: '|' }, { p: 'D3', d: 'w' }, { bar: '|.' }] };
       return [grain('#f7f3ea'),
         num(t, 0.07, 0.05, 0.2, '12', SG.deep, SG.mid, { fs: 0.1, mh: 0.1 }),
