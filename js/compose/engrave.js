@@ -1457,6 +1457,8 @@ export function beamPlan(bar, time) {
 // a barre, x over a string not played and o over an open one. (x, yBottom): its lower left corner.
 function drawFretDiagram(ctx, sh, x, yb) {
   const gx = 0.72, gy = 0.85, nF = 4, top = yb - nF * gy;
+  // (the diagram and the open/muted marks over it take room: tempo and marks go above it)
+  if (CUR_HIT) (CUR_HIT.sky = CUR_HIT.sky || []).push({ x0: x - 0.3, x1: x + 5 * gx + 0.3, y0: top - 1.2, y1: yb });
   ctx.save(); ctx.lineWidth = 0.08;
   for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.moveTo(x + i * gx, top); ctx.lineTo(x + i * gx, yb); ctx.stroke(); }
   for (let f = 0; f <= nF; f++) { ctx.beginPath(); ctx.moveTo(x, top + f * gy); ctx.lineTo(x + 5 * gx, top + f * gy); ctx.stroke(); }
@@ -1802,7 +1804,8 @@ export function timeAtX(meas, x, grid) {
     }
   }
   // snap: prefer the onset under the pen, else the grid
-  const near = pts.find((o) => Math.abs(o.x - x) < 1.3);
+  // (a note or rest with room after it: the room just after it counts as on it, up to 2.4 spaces)
+  const near = pts.find((o, i) => { const nx = i + 1 < pts.length ? pts[i + 1].x : meas.x1 - 1; const r = Math.max(1.3, Math.min(2.4, 0.45 * (nx - o.x))); return x - o.x < r && o.x - x < 1.3; });
   if (near) return near.t;
   const g = grid || WHOLE / 8;
   let snapped = Math.round(t / g) * g;

@@ -46,7 +46,7 @@ export const composeState = C;
 // =====================================================================
 export function initCompose(deps) {
   D = deps;
-  window.__compose = C; window.__composeRelayout = () => relayout(); window.__composeTest = { applySig: (k, v, st, m, to) => applySig(k, v, st, m, to), readTextBoxes: (r, c) => readTextBoxes(r, c), placeCaptureTexts: (r, a) => placeCaptureTexts(r, a), commitWrite, midiStep, pasteCapture: (st, m) => pasteCapture(st, m), moveSemis, moveNotes, selectBars: (a, b, m0, m1) => selectBars(a, b, m0, m1), transpose, transposeToKey, setDuration, renderTab: () => renderTab(), makePdf: (w) => makePdf(w), tapSelect: (x, y, a) => tapSelect(x, y, a), syncSelBar: () => syncSelBar(), copySel: () => copySel(), cutSel: () => cutSel(), pasteClip: (c, a) => pasteClip(c, a), respell: () => respell(), toggleCautionary: () => toggleCautionary() };
+  window.__compose = C; window.__composeRelayout = () => relayout(); window.__composeTest = { targetAt: (x, y) => targetAt(x, y), applySig: (k, v, st, m, to) => applySig(k, v, st, m, to), readTextBoxes: (r, c) => readTextBoxes(r, c), placeCaptureTexts: (r, a) => placeCaptureTexts(r, a), commitWrite, midiStep, pasteCapture: (st, m) => pasteCapture(st, m), moveSemis, moveNotes, selectBars: (a, b, m0, m1) => selectBars(a, b, m0, m1), transpose, transposeToKey, setDuration, renderTab: () => renderTab(), makePdf: (w) => makePdf(w), tapSelect: (x, y, a) => tapSelect(x, y, a), syncSelBar: () => syncSelBar(), copySel: () => copySel(), cutSel: () => cutSel(), pasteClip: (c, a) => pasteClip(c, a), respell: () => respell(), toggleCautionary: () => toggleCautionary() };
   // the compose tour starts with the first touch on the editor, not when the panel opens
   const composeEl = document.getElementById('compose');
   // The compose tour starts on the first real tap or stroke. It listens for the click (in the capture
@@ -368,7 +368,21 @@ function targetAt(clientX, clientY) {
   const beat = M.WHOLE / time[1];
   // a tuplet can start on any place of its plain note value (not only on the beat)
   const grid = tupN() ? M.baseTicks(C.tool.dur) : Math.min(DUR_TICKS(), beat * (time[1] === 8 ? 3 : 1));
-  const t = timeAtX(h.meas, pa.x, grid);
+  let t = timeAtX(h.meas, pa.x, grid);
+  // writing a melody note after note: a note put down just after the one written last goes right
+  // after it, even when the pen lands a little early or late (a step of the grid either way);
+  // further away, it goes where the pen is
+  const L = C.lastPen;
+  if (L && L.st === (h.staff.st.base || h.staff.st).id && L.v === (C.tool.voice || 1) && performance.now() - L.at < 120000) {
+    // (the place after it: in its bar, or the start of the next when it ended the bar)
+    const full = L.end >= M.barTicks(M.timeAt(C.score, L.m)), em = full ? L.m + 1 : L.m, et = full ? 0 : L.end;
+    if (em === h.meas.m && (em !== L.m || pa.x > L.x)) {
+      // (on the page: anywhere from the last note to three quarters of the way across the space after that place)
+      const ons = h.meas.onsets.slice().sort((a, b) => a.t - b.t), here = ons.find((o) => o.t === et), nx = ons.find((o) => o.t > et);
+      const lim = here ? here.x + 0.75 * ((nx ? nx.x : h.meas.x1 - 1) - here.x) : null;
+      if ((lim !== null && pa.x < lim && pa.x > here.x - 1.5) || Math.abs(t - et) <= grid) t = et;
+    }
+  }
   return { page: pa.i, staff: h.staff, meas: h.meas, t, p: clamp(h.p, -16, 26), x: pa.x, y: pa.y };
 }
 function noteFromTarget(tg) {
@@ -817,6 +831,8 @@ function commitWrite(tg) {
     newId = ev.id;
   });
   C.sel.clear(); if (newId) C.sel.add(newId); C.selBars = null;
+  // (where this note ends: the next one written just after it goes there, see targetAt)
+  { const f = newId && M.findEvent(C.score, newId); C.lastPen = f && !tupN() ? { st: (tg.staff.st.base || tg.staff.st).id, v: C.tool.voice || 1, m: f.m, end: f.pos + M.ticksOf(f.ev, M.timeAt(C.score, f.m)), x: tg.x, at: performance.now() } : null; }
   if (C.tool.acc !== null && !C.tool.accSticky) { C.tool.acc = null; renderTab(); }
   relayout(); syncSelBar();
   // a gentle word when the note is out of the instrument's range (it shows in red)
@@ -2517,9 +2533,12 @@ function keysSheet() {
 function writeAfter(L) {
   const f = selEvents().pop(); if (!f) { hint('Select a note first: what you type goes after it.'); return; }
   const time = M.timeAt(C.score, f.m);
-  let m = f.m, pos = f.pos + M.ticksOf(f.ev, time);
+  // (a rest chosen by tapping it: what is typed starts there, as in Sibelius, Dorico and MuseScore;
+  // a rest just typed is gone past, like a note)
+  const onRest = f.ev.rest && f.ev.id !== C.lastTyped && C.sel.size === 1;
+  let m = f.m, pos = onRest ? f.pos : f.pos + M.ticksOf(f.ev, time);
   // (after a note of a tuplet: past the rest of its group, which stays whole)
-  if (f.ev.tup) { const bar = f.st.bars[f.m]; for (let i = f.i + 1; i < bar.length && bar[i].tup && !(bar[i].tup.i === 0); i++) pos += M.ticksOf(bar[i], time); }
+  if (f.ev.tup && !onRest) { const bar = f.st.bars[f.m]; for (let i = f.i + 1; i < bar.length && bar[i].tup && !(bar[i].tup.i === 0); i++) pos += M.ticksOf(bar[i], time); }
   if (pos >= M.barTicks(time)) { m++; pos = 0; if (m >= C.score.measures.length) edit(() => M.addBars(C.score, 1)); }
   // (the last note written, looking back past rests, decides the octave)
   let ref = null; { let q = { m: f.m, i: f.i, ev: f.ev }, guard = 0; while (q && guard++ < 64) { if (q.ev.notes && q.ev.notes.length) { ref = q.ev.notes[0].s; break; } q = M.prevEvent(C.score, f.st, q.m, q.i); } }
@@ -2528,7 +2547,7 @@ function writeAfter(L) {
   if (L !== null) { let s = Math.floor(ref / 7) * 7 + L; if (s - ref > 3) s -= 7; if (ref - s > 3) s += 7; n = { s, a: M.keyAlter(M.keyAt(C.score, m), s) }; }
   let id = null;
   edit(() => { const ev = n ? { id: M.newId(), t: C.tool.dur, dots: C.tool.dots, notes: [n] } : { id: M.newId(), rest: true, keep: true, t: C.tool.dur, dots: C.tool.dots }; M.writeEvent(C.score, f.st, m, pos, ev); id = ev.id; });
-  C.sel.clear(); if (id) C.sel.add(id); relayout(); syncSelBar();
+  C.sel.clear(); if (id) C.sel.add(id); C.lastTyped = id; relayout(); syncSelBar();
   if (n) { unlock(); sampler.preview(soundOf(f.part, f.m), M.midiOf(n.s, n.a), 0.6, 0.4, f.part.mix || undefined); }
 }
 // a note added to the chord of the selected one: by its letter (the nearest above), or by an
