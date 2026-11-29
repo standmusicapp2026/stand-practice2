@@ -1492,6 +1492,10 @@ window.standIncoming = async (msg) => {
     const pdfIdx = blobs.map((_, i) => i).filter(isPdfAt), imgIdx = blobs.map((_, i) => i).filter((i) => !isPdfAt(i));
     let res = null;
     if (pdfIdx.length) res = await importPdfs(pdfIdx.map((i) => ({ name: names[i], data: () => blobs[i].arrayBuffer(), meta: msg.meta && msg.meta.title && pdfIdx.length === 1 ? msg.meta : null })));
+    // (the scanner's own pages — named "-flat.jpg" or "-scan.jpg" by it — go to the scan review, with its
+    // look, crop and cleaning, as before; photos and pictures from elsewhere open as they are)
+    const fromScanner = imgIdx.length && imgIdx.every((i) => /-(flat|scan)\.jpe?g$/i.test(String(paths[i])));
+    if (fromScanner) { setHomeTab('mine'); openReview(imgIdx.map((i) => (blobs[i].type ? blobs[i] : new Blob([blobs[i]], { type: 'image/jpeg' }))), 'Scan ' + new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + '.jpg'); return; }
     if (imgIdx.length) { setHomeTab('mine'); addPhotosDirect(imgIdx.map((i) => (blobs[i].type ? blobs[i] : new Blob([blobs[i]], { type: 'image/jpeg' }))), names[imgIdx[0]] || 'Photos.jpg'); return; }
     // one PDF opens straight away (a preview with Keep and Remove)
     if (res && res.added === 1 && pdfIdx.length === 1 && res.last) {
