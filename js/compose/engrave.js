@@ -685,7 +685,7 @@ function drawSpans(ctx, lay, sys, hitStaves) {
       const xa = a.x + HEAD_W + 0.35, xb = b.x - 0.35 - (b.notes.length ? 0 : 0);
       ctx.save(); ctx.lineWidth = 0.14; ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb, yb); ctx.stroke();
       const ang = Math.atan2(yb - ya, xb - xa); ctx.translate((xa + xb) / 2, (ya + yb) / 2 - 0.35); ctx.rotate(ang);
-      const w = textWidth(ctx, 'gliss.', 1.3, TEXT_FONT, 'italic'); if (w < Math.hypot(xb - xa, yb - ya) - 0.6) text(ctx, 'gliss.', -w / 2, 0, 1.3, TEXT_FONT, 'italic');
+      const w = textWidth(ctx, 'gliss.', 1.3, TEXT_FONT, 'italic'); if (!sp.shift && w < Math.hypot(xb - xa, yb - ya) - 0.6) text(ctx, 'gliss.', -w / 2, 0, 1.3, TEXT_FONT, 'italic');   // (a shift line: the line alone)
       ctx.restore();
       spanHit(sp, xa, xb, Math.min(ya, yb) - 0.8, Math.max(ya, yb) + 0.5);
     } else if (k === 'volta') {
@@ -1277,7 +1277,23 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
   for (let i = 0; i < evs.length; i++) {
     const e = evs[i];
     const ev = e.ev;
-    if (ev.art && ev.art.length && e.notes.length) { try { drawArts(ctx, e, s.y); } finally { CUR_MARK = null; } }
+    if (ev.art && ev.art.length && e.notes.length) {
+      // (under a slur drawn above the notes, bowings and fermatas go over the slur, outside it)
+      e.slurLift = 0;
+      if (ev.art.some((a) => ['up', 'down', 'harm', 'ferm', 'fermS', 'fermL', 'trill'].includes(a))) {
+        const here = { m, pos: e.pos }, stId = (s.st.base || s.st).id, v = opts.voice2 ? (opts.voiceNo || 2) : 1;
+        for (const sp of score.spans || []) {
+          if (sp.kind !== 'slur' || sp.st !== stId || (sp.v || 1) !== v) continue;
+          const inA = before(sp.a, here) && before(here, sp.b); if (!inA) continue;
+          const inBar = evs.filter((q) => q.notes.length && before(sp.a, { m, pos: q.pos }) && before({ m, pos: q.pos }, sp.b));
+          const above = v >= 2 ? v % 2 === 1 : !inBar.every((q) => q.up);
+          if (!above) continue;
+          const end = (sp.a.m === m && sp.a.pos === e.pos) || (sp.b.m === m && sp.b.pos === e.pos);
+          e.slurLift = Math.max(e.slurLift, end ? 0.9 : 2.0);
+        }
+      }
+      try { drawArts(ctx, e, s.y); } finally { CUR_MARK = null; }
+    }
     if (ev.art && ev.art.includes('ferm') && ev.rest) glyph(ctx, GL.art.ferm[0], e.x, s.y - 1);
     // dynamics are drawn once the whole line is known, all on one level with the hairpins
     // (each as wide as it really is, so the words after a dynamic never run into it)
@@ -1293,7 +1309,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
       const nearUp = !e.up && arts.some((a) => ['stacc', 'stacciss', 'ten', 'acc', 'marc'].includes(a));
       const far = arts.filter((a) => ['ferm', 'fermS', 'fermL', 'trill', 'mord', 'prall', 'turn', 'turnInv', 'up', 'down', 'harm', 'stopped', 'open', 'snap'].includes(a)).length;
       const topNote = (e.notes[e.notes.length - 1].p - 8) / 2;
-      const cxF = e.x + HEAD_W / 2, base = s.y - Math.max(1.0, highestAbove(e, s.y) + 0.6, nearUp ? topNote + 2.6 : 0) - far * 2.9;
+      const cxF = e.x + HEAD_W / 2, base = s.y - Math.max(1.0, highestAbove(e, s.y) + 0.6, nearUp ? topNote + 2.6 : 0) - far * 2.9 - (far ? e.slurLift || 0 : 0);
       parts.forEach((d, k) => {
         const fy = base - k * 1.45, fw = textWidth(ctx, d, 1.45, TEXT_FONT, '600');
         text(ctx, d, cxF - fw / 2, fy, 1.45, TEXT_FONT, '600');
@@ -1307,7 +1323,7 @@ function drawStaffBar(ctx, lay, sys, s, m, time, xs, mm, hm, hit, opts) {
       const far = arts.filter((a) => ['ferm', 'fermS', 'fermL', 'trill', 'mord', 'prall', 'turn', 'turnInv', 'up', 'down', 'harm', 'stopped', 'open', 'snap'].includes(a)).length;
       const topNote = (e.notes[e.notes.length - 1].p - 8) / 2;
       const nF = ev.fing ? String(ev.fing).split(/[\s,]+/).filter(Boolean).length : 0;
-      const yS = s.y - Math.max(1.0, highestAbove(e, s.y) + 0.6, nearUp ? topNote + 2.6 : 0) - far * 2.9 - nF * 1.45 - (nF ? 0.25 : 0);
+      const yS = s.y - Math.max(1.0, highestAbove(e, s.y) + 0.6, nearUp ? topNote + 2.6 : 0) - far * 2.9 - (far ? e.slurLift || 0 : 0) - nF * 1.45 - (nF ? 0.25 : 0);
       const gN = tabTuning(s.part) && { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 }[ev.str];
       if (gN) {
         // a guitar's string: its number in a circle
@@ -1751,7 +1767,7 @@ function drawArts(ctx, e, sy) {
     const farAbove = a === 'ferm' || a === 'up' || a === 'down' || a === 'trill' || a === 'harm' || a === 'breath';
     if (farAbove) {
       // (and above any staccato, tenuto or accent already on that side)
-      const yy = Math.min(sy - 1.2, yOf(sy, e.notes[e.notes.length - 1].p) - (e.up ? STEM_LEN + 1.2 : 1.6), tipAbove, nearSide ? Infinity : yNear - 1.0) - aboveStack;
+      const yy = Math.min(sy - 1.2, yOf(sy, e.notes[e.notes.length - 1].p) - (e.up ? STEM_LEN + 1.2 : 1.6) - (e.slurLift || 0), tipAbove, nearSide ? Infinity : yNear - 1.0) - aboveStack;
       const g = GL.art[a][0];
       const m = gm(g);
       glyph(ctx, g, a === 'breath' ? e.x + 2.2 : cx - (m.l + m.r) / 2, yy);

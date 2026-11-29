@@ -228,7 +228,7 @@ function lineMarks(score, stId, m, pos, dur) {
     if (sp.st !== stId || (sp.kind !== 'trill' && sp.kind !== 'gliss')) continue;
     const at = (q) => q.m === m && q.pos >= pos && q.pos < pos + dur;
     if (sp.kind === 'trill') { if (at(sp.a)) out += '<ornaments><trill-mark/><wavy-line type="start"/></ornaments>'; if (at(sp.b)) out += '<ornaments><wavy-line type="stop"/></ornaments>'; }
-    else { if (at(sp.a)) out += '<glissando type="start" line-type="solid">gliss.</glissando>'; if (at(sp.b) && !at(sp.a)) out += '<glissando type="stop"/>'; }
+    else { if (at(sp.a)) out += sp.shift ? '<glissando type="start" line-type="solid"/>' : '<glissando type="start" line-type="solid">gliss.</glissando>'; if (at(sp.b) && !at(sp.a)) out += '<glissando type="stop"/>'; }
   }
   return out;
 }

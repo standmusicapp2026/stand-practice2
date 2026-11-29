@@ -350,7 +350,7 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
     const trillSpans = spans.filter((q) => q.kind === 'trill' && q.st === st.id);
     // a glissando: from the note where it starts, the pitch slides all the way to the note it ends on
     const glissFrom = new Map();
-    for (const q of spans) if (q.kind === 'gliss' && q.st === st.id) {
+    for (const q of spans) if (q.kind === 'gliss' && !q.shift && q.st === st.id) {   // (a shift line only shows the shift: no slide)
       const i = flat.findIndex((x) => x.m === q.a.m && x.pos === q.a.pos);
       const j = flat.findIndex((x) => (x.m > q.a.m || (x.m === q.a.m && x.pos > q.a.pos)) && x.ev.notes && !x.ev.rest);
       if (i >= 0 && j > i) { const top = (e) => Math.max(...e.ev.notes.map((n) => midiOf(n.s, n.a))); glissFrom.set(flat[i], top(flat[j])); }
