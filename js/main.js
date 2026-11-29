@@ -10541,8 +10541,8 @@ function updateMetroButtons() {
 }
 $('#metroToggle').addEventListener('click', () => (metro.running ? stopMetro() : startMetro()));
 $('#metroPillStop').addEventListener('click', stopMetro);
-// The metronome pill at the bottom: slide a finger up for faster, down for slower (the number
-// follows); a tap still opens the metronome.
+// The metronome pill at the bottom: slide a finger right (or up) for faster, left (or down) for
+// slower (the number follows); a tap still opens the metronome.
 (() => {
   const pill = $('#metroPill'); if (!pill) return;
   let d = null, moved = false;
@@ -10552,9 +10552,10 @@ $('#metroPillStop').addEventListener('click', stopMetro);
   });
   pill.addEventListener('pointermove', (e) => {
     if (!d || e.pointerId !== d.id) return;
-    const dy = d.y - e.clientY;
-    if (!moved) { if (Math.abs(dy) < 8 || Math.abs(dy) < Math.abs(e.clientX - d.x)) return; moved = true; pill.classList.add('dragging'); try { pill.setPointerCapture(e.pointerId); } catch {} d.y = e.clientY; return; }
-    const v = clamp(Math.round(d.bpm + dy / 5), 20, 280);
+    const dy = d.y - e.clientY, dx = e.clientX - d.x;
+    // (sideways too, right for faster: low on the screen there is little room to slide up and down)
+    if (!moved) { if (Math.max(Math.abs(dy), Math.abs(dx)) < 8) return; moved = true; d.ax = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; pill.classList.add('dragging'); try { pill.setPointerCapture(e.pointerId); } catch {} d.y = e.clientY; d.x = e.clientX; return; }
+    const v = clamp(Math.round(d.bpm + (d.ax === 'x' ? dx / 4 : dy / 5)), 20, 280);
     if (v !== Math.round(metro.bpm)) { setBpm(v, true); if (navigator.vibrate && v % 5 === 0) try { navigator.vibrate(4); } catch {} }
   });
   const end = (e) => {

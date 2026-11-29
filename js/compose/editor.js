@@ -3104,16 +3104,22 @@ function renderExport() {
   $('#exPartsPdf').hidden = parts.length >= 2;
   if (parts.length < 2) return;
   if (!EXP.sel || EXP.sel.size > parts.length || [...EXP.sel].some((i) => i >= parts.length)) EXP.sel = new Set(parts.map((_, i) => i));
+  // (a box saying which parts are chosen; tapped, the list opens under it: 24 parts no longer fill the panel)
   const head = el('div', 'xp-head');
-  const ttl = el('b', '', parts.length + ' parts');
+  const ttl = el('button', 'xp-box'); ttl.type = 'button';
+  ttl.innerHTML = '<span><b></b><small></small></span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const all = el('button', 'xp-all'); all.type = 'button';
   const sync = () => {
+    ttl.querySelector('b').textContent = 'Parts';
+    ttl.querySelector('small').textContent = EXP.sel.size === parts.length ? 'All ' + parts.length + ' chosen' : EXP.sel.size + ' of ' + parts.length + ' chosen';
+    ttl.classList.toggle('open', !!EXP.open); list.hidden = !EXP.open; all.hidden = !EXP.open;
     all.textContent = EXP.sel.size === parts.length ? 'Select none' : 'Select all';
     go.disabled = !EXP.sel.size;
     go.querySelector('b').textContent = EXP.sel.size === parts.length ? 'All parts (PDF)' : EXP.sel.size === 1 ? '1 part (PDF)' : EXP.sel.size + ' parts (PDF)';
     for (const r of box.querySelectorAll('.xp-row')) r.classList.toggle('on', EXP.sel.has(+r.dataset.i));
   };
   all.addEventListener('click', () => { EXP.sel = EXP.sel.size === parts.length ? new Set() : new Set(parts.map((_, i) => i)); sync(); });
+  ttl.addEventListener('click', () => { EXP.open = !EXP.open; sync(); });
   head.append(ttl, all);
   const list = el('div', 'xp-list');
   let fam = null;

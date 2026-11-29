@@ -108,6 +108,9 @@ svg { width: 22px; height: 22px; flex: none; }
 html:not([lang="en"]) .btn { white-space: normal; text-align: center; line-height: 1.2; padding-top: 5px; padding-bottom: 5px; }
 html:not([lang="en"]) .btn svg { flex: none; }
 .row-even > * { min-width: 0; }
+.row-even > .btn { white-space: normal; line-height: 1.2; padding: 8px 12px; text-align: center; }
+.row-even > .btn > span { overflow-wrap: break-word; min-width: 0; }
+.row-even > .btn > svg { flex: none; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); box-shadow: 0 1px 2px rgba(10, 20, 60, .25); }
 .btn.big { min-height: 52px; font-size: 17px; border-radius: 14px; width: 100%; }
 .btn.small { min-height: 32px; padding: 0 12px; font-size: 14px; border-radius: 9px; }
@@ -2557,7 +2560,7 @@ body.media-on #pageScrub { display: none; }
    row, in the page's bottom margin where there are no notes; the score itself never moves. The page
    slider steps aside while a bar is there (it comes back with the bars gone). With a study session's
    bar at the bottom, they sit just above it. */
-body:not(.phone) .dock { bottom: 4px; flex-wrap: nowrap; align-items: flex-end; justify-content: center; }
+body:not(.phone) .dock { bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 12px); flex-wrap: nowrap; align-items: flex-end; justify-content: center; }
 /* (metronome, drone, tuner tone, Listen… side by side on one line, always in the middle: they share the width) */
 body:not(.phone) .dock > * { flex: 0 1 auto; min-width: 0; }
 body:not(.phone) .dock .media-pill { flex: 0 1 auto; min-width: 400px; }
