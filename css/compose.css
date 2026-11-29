@@ -328,3 +328,4 @@
 .pk-back svg { width: 15px; height: 15px; }
 .pk-here { font-size: 17px; font-weight: 700; margin-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pkLib .card.folder .thumb { aspect-ratio: 3 / 4; }
+.newscore { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }

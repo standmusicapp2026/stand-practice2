@@ -799,7 +799,11 @@ function titleFromName(name, composer) {
   // (a name a camera, scanner or program gave the file — IMG_2041, file 003, Scan 3 — says nothing: the
   // score is called what it is until it is renamed)
   // (a scanner's name, "Scan 10", is kept: it tells scans apart)
-  { const nb = niceTitle(String(name || '')); if (!nb || /^(img|image|dsc|dscn|pxl|photo|foto|file|ficheiro|archivo|document|documento|untitled|download|\d+)[\s_\-.()]*\d*[\s_\-.()]*\d*$/i.test(nb)) return (composer ? composer + ' – ' : '') + tr('Untitled score'); }
+  { const nb = niceTitle(String(name || '')); if (!nb || /^(img|image|dsc|dscn|pxl|photo|foto|file|ficheiro|archivo|document|documento|untitled|download|\d+)[\s_\-.()]*\d*[\s_\-.()]*\d*$/i.test(nb)) {
+    // (a file named only by its IMSLP number, "IMSLP12.pdf": that number is how it can be found again)
+    const im = String(name || '').match(/IMSLP[\s_-]*(\d+)/i);
+    return (composer ? composer + ' – ' : '') + (im ? 'IMSLP ' + im[1] : tr('Untitled score'));
+  } }
   // (a number the file was put in order by, "06_Clarinet…", is not part of the name: "5 Pieces" is)
   name = String(name || '').replace(/^\d{1,2}[_-]+(?=\p{L})/u, '');
   let t = niceTitle(name).replace(/\s*\((?:[^()]*,[^()]*)\)\s*$/, '').replace(/\s+(score|parts?|part|solo part|complete|full score)$/i, '');
@@ -908,6 +912,7 @@ async function addPdf(data, name, meta, opt = {}) {
   if (opt.from) { score.importedFrom = opt.from; if (opt.app) score.source = opt.app; }
   doc.destroy();
   await db.put('files', file); await db.put('scores', score);
+  if (!info.title && !(meta && meta.title) && !opt.nameTitle) retitleLater(score.id, name, title);
   return score;
 }
 // Photos or pictures brought in (from Photos, Files, another app): they open as they are, as a PDF
@@ -946,7 +951,30 @@ async function addImages(blobs, name, opt = {}) {
   if (opt.from) score.importedFrom = opt.from;
   doc.destroy();
   await db.put('files', file); await db.put('scores', score);
+  if (!info.title && !(nm && nm.title)) retitleLater(score.id, name, score.title);
   return score;
+}
+// A scan whose title could not be read as it came in (the page's reader busy with many files at once,
+// and given up after a few seconds): read again a little later, quietly, when nothing else is being
+// drawn; the title (and the composer, if none) is put in, unless the score was renamed meanwhile.
+function retitleLater(id, name, was, tries = 0) {
+  if (!(NATIVE && NATIVE.standRecognize) && !globalThis.__readTopTest) return;
+  setTimeout(async () => {
+    if (globalThis.__rqBusy && globalThis.__rqBusy() && tries < 6) { retitleLater(id, name, was, tries + 1); return; }
+    const s = await db.get('scores', id).catch(() => null); if (!s || s.title !== was) return;
+    const file = await db.get('files', s.fileId).catch(() => null); if (!file) return;
+    let doc = null;
+    try {
+      doc = await openDocument(file);
+      const info = await readScoreInfo(doc, name, await loadComposers(), { ocr: readTopOfPage });
+      if (!info.title) { if (tries < 2) retitleLater(id, name, was, tries + 2); return; }
+      const now = await db.get('scores', id); if (!now || now.title !== was) return;
+      now.title = info.title; if (!now.composer && info.composer) now.composer = info.composer;
+      await db.put('scores', now);
+      const i = scores.findIndex((x) => x.id === id); if (i >= 0) scores[i] = { ...scores[i], title: now.title, composer: now.composer };
+      if (!$('#library').hidden) renderGrid();
+    } catch (e) { console.warn('read title again', e); } finally { try { doc && doc.destroy(); } catch {} }
+  }, 4000 + tries * 3000);
 }
 // A score to try Stand with at once: Bach's third cello suite (Mutopia Project, placed in the public
 // domain by its typesetter), added like any other score, and opened.
@@ -10358,7 +10386,8 @@ async function initPracticeSync() {
   renderIpadCard(); renderGoal(); renderToday();
   // (found by itself on the same Wi-Fi: no button to press)
   setTimeout(() => getIpadPractice(true), 1500);
-  window.__phs = initPhoneScores({ askIpad: (q, ms) => (window.__askIpadTest || askIpad)(q, ms), toast, connected: (fn) => directWatch((n) => { if (n) fn(); }), share: (b, n) => shareBlob(b, n) });
+  window.__phs = initPhoneScores({ askIpad: (q, ms) => (window.__askIpadTest || askIpad)(q, ms), toast, connected: (fn) => directWatch((n) => { if (n) fn(); }), share: (b, n) => shareBlob(b, n),
+    readInfo: async (doc, name) => { const nm = String(name || ''); const info = await readScoreInfo(doc, nm, await loadComposers(), { ocr: readTopOfPage }); return { title: info.title || (nm ? titleFromName(nm, info.composer) : ''), composer: info.composer }; } });
 }
 $('#icConnect').addEventListener('click', async () => { if (await needLink()) getIpadPractice(false); });
 $('#icRefresh').addEventListener('click', () => getIpadPractice(false));

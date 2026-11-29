@@ -902,7 +902,7 @@ input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-se
 .review-title .hint { font-size: 12px; }
 .review-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .rev-side { display: flex; flex-direction: column; min-height: 0; }
-@media (min-aspect-ratio: 1/1) and (min-width: 900px) { .review-main { flex-direction: row; } .rev-side { width: 340px; border-left: 1px solid var(--line); } .rev-side .rev-strip { border-top: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; max-height: 40%; overflow-y: auto; } .rev-side .rev-tools { max-height: none; flex: 1; border-top: 0; } }
+@media (min-aspect-ratio: 1/1) and (min-width: 900px), (min-aspect-ratio: 3/2) and (max-height: 520px) { .review-main { flex-direction: row; } .rev-side { width: 340px; border-left: 1px solid var(--line); } .rev-side .rev-strip { border-top: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; max-height: 40%; overflow-y: auto; } .rev-side .rev-tools { max-height: none; flex: 1; border-top: 0; } }
 .review-stage { flex: 1 1 auto; min-height: 0; position: relative; touch-action: none; display: flex; align-items: center; justify-content: center; padding: 14px; background: var(--stage); }
 #revCanvas { max-width: 100%; max-height: 100%; width: auto; height: auto; box-shadow: var(--shadow); background: #fff; border-radius: 3px; }
 .rev-busy { position: absolute; top: 12px; right: 14px; font-size: 13px; color: var(--muted); background: var(--surface-solid); padding: 4px 10px; border-radius: 10px; box-shadow: var(--shadow); }
@@ -2921,3 +2921,29 @@ body.phone #tab-drone > * { order: 3; }
 body.phone #tab-drone > .note-grid { order: 0; }
 body.phone #tab-drone > .seg.full:not(.drone-modes) { order: 1; }
 body.phone #tab-drone > #droneToggle { order: 2; margin: 12px 0 14px; }
+
+/* ---- iPhone sideways: nothing under the notch (the Dynamic Island) or the rounded corners; the
+   metronome and the drone on one line at the bottom ---- */
+.phs { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.phv-bar { padding-left: max(10px, env(safe-area-inset-left, 0px)); padding-right: max(10px, env(safe-area-inset-right, 0px)); }
+.phv-stage { padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+.phv-sheet { right: max(10px, env(safe-area-inset-right, 0px)); }
+body.phone .dock { max-width: calc(100vw - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); }
+/* (two or more going at once: compact pills side by side, never a second row) */
+body.phone .dock:has(> .pill:not([hidden]) ~ .pill:not([hidden])) { flex-wrap: nowrap; gap: 6px; }
+body.phone .dock:has(> .pill:not([hidden]) ~ .pill:not([hidden])) > .pill:not([hidden]) { flex: 0 1 auto; min-width: 0; min-height: 42px; padding: 0 4px 0 12px; gap: 6px; border-radius: 21px; }
+body.phone .dock:has(> .pill:not([hidden]) ~ .pill:not([hidden])) .pill-main { font-size: 16px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.phone .dock:has(> .pill:not([hidden]) ~ .pill:not([hidden])) .pill .icon-btn.small { width: 32px; height: 32px; }
+body.phone .dock:has(> .pill:not([hidden]) ~ .pill:not([hidden])) .pill-ico { width: 16px; height: 16px; flex: none; }
+/* (the home page scrolls clear of the pills going at the bottom) */
+body.phone.dock-on .home { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 130px); }
+/* (the screens that fill the whole of the iPhone: their sides clear the notch when it is held sideways) */
+.review { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+.pc-top { padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px)); }
+.inkbar, .tb-bar { max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); }
+.text-bar { max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); }
+/* (an iPhone held sideways: the pages and the tools in a narrower column beside the page) */
+@media (min-aspect-ratio: 3/2) and (max-height: 520px) { .rev-side { width: min(320px, 44vw) !important; } .rev-side .rev-strip { flex-wrap: nowrap !important; max-height: none !important; overflow-x: auto; flex: none; } .rev-thumb { width: 48px; height: 64px; } .review-top { padding-top: 6px; padding-bottom: 6px; } }
+.rev-side > .rev-strip { flex: none; }
+/* (an iPhone upright: the viewer's two buttons as icons, so the score's title can be read) */
+@media (max-width: 430px) { .phv-bar .phv-ink > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .phv-bar .phv-ink { padding-left: 10px; padding-right: 10px; gap: 0; } }
