@@ -20,6 +20,11 @@ const GM = { piano: 1, harpsichord: 7, celesta: 9, glockenspiel: 10, vibraphone:
 
 export function toMusicXML(score0) {
   const score = spansToMarks(expandBarRepeats(score0));   // (a ％ bar: written out, as other programs read it)
+  // (a word's last syllable sung on through the notes after it: its lyric carries <extend/>)
+  for (const p of score.parts) for (const st of p.staves) for (const bars of [st.bars, st.v2, st.v3, st.v4]) {
+    if (!bars) continue; const flat = bars.flat();
+    flat.forEach((ev, i) => { for (let v = 1, n = versesOf(ev); v <= n; v++) { const l = lyricOf(ev, v); const nx = flat[i + 1]; if (l && !/-$/.test(l) && nx && nx.notes && !nx.rest && !lyricOf(nx, v)) (ev._ext = ev._ext || new Set()).add(v); } });
+  }
   const out = [];
   const w = (s) => out.push(s);
   w('<?xml version="1.0" encoding="UTF-8" standalone="no"?>');
@@ -193,15 +198,15 @@ function isTiedFrom(st, m, ev, n) {
   const prev = i > 0 ? bar[i - 1] : m > 0 ? st.bars[m - 1][st.bars[m - 1].length - 1] : null;
   return !!(prev && prev.notes && prev.notes.some((q) => q.tie && q.s === n.s));
 }
-function lyricXml(l, st, v = 1) {
+function lyricXml(l, st, v = 1, ext = false) {
   const cont = /-$/.test(l), text = l.replace(/-$/, '');
   const h = st.h || (st.h = {});
   const syl = h[v] ? (cont ? 'middle' : 'end') : (cont ? 'begin' : 'single');
   h[v] = cont;
-  return `<lyric number="${v}"><syllabic>${syl}</syllabic><text>${esc(text)}</text></lyric>`;
+  return `<lyric number="${v}"><syllabic>${syl}</syllabic><text>${esc(text)}</text>${ext ? '<extend/>' : ''}</lyric>`;
 }
 // every verse of the note's lyrics
-function lyricsXml(ev, st) { let x = ''; for (let v = 1, n = versesOf(ev); v <= n; v++) { const l = lyricOf(ev, v); if (l) x += lyricXml(l, st, v); } return x; }
+function lyricsXml(ev, st) { let x = ''; for (let v = 1, n = versesOf(ev); v <= n; v++) { const l = lyricOf(ev, v); if (l) x += lyricXml(l, st, v, ev._ext && ev._ext.has(v)); } return x; }
 const KINDS = [['maj7', 'major-seventh'], ['m7b5', 'half-diminished'], ['m7', 'minor-seventh'], ['dim7', 'diminished-seventh'], ['dim', 'diminished'], ['°', 'diminished'], ['aug', 'augmented'], ['+', 'augmented'], ['sus4', 'suspended-fourth'], ['sus2', 'suspended-second'], ['m6', 'minor-sixth'], ['m', 'minor'], ['13', 'dominant-13th'], ['11', 'dominant-11th'], ['9', 'dominant-ninth'], ['7', 'dominant'], ['6', 'major-sixth'], ['', 'major']];
 function figXml(fig) {
   const ACC = { '♯♯': 'double-sharp', '♭♭': 'flat-flat', '♯': 'sharp', '♭': 'flat', '♮': 'natural', '+': 'cross' };
