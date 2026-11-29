@@ -21,6 +21,8 @@ import { snapMove, guidesFor, distribute } from './guides.js';
 import { engrave } from './engrave.js';
 import { editorialLayouts, rhythmLayouts, socialLayouts, editorialMore, wash, WASH_KEYS } from './edlayouts.js';
 import { editorialPlus } from './edlayouts2.js';
+import { theoryPapers } from './edtheory.js';
+import { exMusic, openExamDialog } from './exam.js';
 import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
 import { PracticeHost, fetchPractice, hasKnownIpad, askIpad } from './sync.js';
 import { initPhoneScores } from './phonescores.js';
@@ -4247,7 +4249,7 @@ function makeSelection(entry, idx) {
     }
   } else if (shp && shp.k === 'mus') {
     // engraved music: a scale opens its chooser again; nothing here would mirror or restyle the notes
-    bar.append(...(shp.sc ? [mk('Edit scale', () => editScale(entry, idx[0]), 'accent', 'music')] : []),
+    bar.append(...(shp.sc ? [mk('Edit scale', () => editScale(entry, idx[0]), 'accent', 'music')] : []), ...(shp.ex ? [mk('Change', () => editExam(entry, idx[0]), 'accent', 'music')] : []),
       mk('Colour', () => editSelection((s) => ({ ...s, f: penColor() })), '', 'colour'), ...common());
   } else if (shp) {
     bar.append(mk('Style', () => openShapePop(), '', 'style'), mk('Colour', () => editSelection((s) => (s.k === 'line' ? { ...s, lc: penColor() } : { ...s, f: penColor(), metal: undefined })), '', 'colour'), ...common());
@@ -4463,6 +4465,8 @@ function makeSelection(entry, idx) {
       Sel.box = d.b0; if (d.f0) Sel.fr = d.f0; placeSelection(); entry.layer.redraw();
       // a tap on a chosen text box: write in it
       if (d.mode === 'move' && tb && NBK() && Sel.idx.length === 1) { const i = Sel.idx[0]; clearSelection(); startTextBox(entry, null, i); }
+      // a tap on a chosen chord, note, key or rhythm of a theory page (or a scale): its chooser
+      if (d.mode === 'move' && shp && shp.k === 'mus' && (shp.ex || shp.sc) && Sel.idx.length === 1) { const i = Sel.idx[0]; if (shp.ex) editExam(entry, i); else editScale(entry, i); }
       // a tap inside a chosen group, on one of its words or on its empty photo place: write in it, or
       // choose the photo, without ungrouping (as in Canva, where a group is entered by tapping into it)
       if (d.mode === 'move' && NBK() && Sel.idx.length > 1 && !Sel.crop) {
@@ -5125,6 +5129,17 @@ async function insertScale() {
   addItems([{ t: 'shape', k: 'mus', m, sc, x: 0.5, y: +clamp(y, h / 2, 1 - h / 2).toFixed(5), w, h: +h.toFixed(5), f: '#1d1d1f', a: 1, rot: 0 }]);
   inkHint('Drag to move it, a corner to make it bigger. Tap it to change the scale.', 3000);
 }
+// a part of a theory paper (a chord, an interval, a note, a key, a time, a rhythm): its chooser, then the
+// new music in its place (the same width and top edge)
+async function editExam(entry, i) {
+  const it0 = entry.layer.items[i]; if (!it0 || !it0.ex) return;
+  const ex = await openExamDialog(it0.ex); if (!ex) return;
+  const L = entry.layer, before = L.items.slice(), s0 = before[i]; if (!s0 || s0.k !== 'mus') return;
+  const m = exMusic(ex), h = musHeight(entry, s0.w, m), top = s0.y - s0.h / 2;
+  const after = before.slice(); after[i] = { ...s0, m, ex, h: +h.toFixed(5), y: +(top + h / 2).toFixed(5) };
+  L.setItems(after); pushUndo(L.key, before, after.slice()); makeSelection(entry, [i]);
+}
+window.__editExam = (i) => editExam(centreEntry(), i);   // (tests)
 async function editScale(entry, i) {
   const it0 = entry.layer.items[i]; if (!it0 || !it0.sc) return;
   const sc = await openScaleDialog(it0.sc, { editing: true }); if (!sc) return;
@@ -5202,6 +5217,9 @@ function mus(x, y, w, m, extra = {}, land = false) {
   const L = engrave(m), h = (w * L.hs / L.ws) * (land ? 1.414 : 1 / 1.414);
   return { t: 'shape', k: 'mus', m, x: +(x + w / 2).toFixed(5), y: +(y + h / 2).toFixed(5), w, h: +h.toFixed(5), f: TH.ink, a: 1, rot: 0, ...extra };
 }
+// a part of a theory page that can be tapped and changed (a chord, an interval, a note, a key…: exam.js)
+const exAt = (x, y, w, e) => mus(x, y, w, exMusic(e), { ex: e });
+const NP = (s) => { const r = /^([A-G])(b|#)?(\d)$/.exec(s); return { L: 'CDEFGAB'.indexOf(r[1]), a: r[2] === '#' ? 1 : r[2] === 'b' ? -1 : 0, o: +r[3] }; };
 // a scale the way the chooser makes it, so tapping it opens the chooser again
 const scaleAt = (x, y, w, sc, extra = {}) => { const s = { inst: 'cello', clef: 'bass', octaves: 2, dir: 'updown', ks: true, names: false, title: true, ...sc }; if (s.o == null) s.o = autoOctave(s); return mus(x, y, w, scaleItemMusic(s, 'en'), { sc: s, ...extra }); };
 const musBottom = (it) => it.y + it.h / 2;
@@ -5966,7 +5984,7 @@ const LAYOUTS = [
       const col = i % 2, row = Math.floor(i / 2), x = 0.07 + col * 0.44, y = 0.19 + row * 0.18;
       out.push(rbox(x, y, 0.42, 0.16, i % 3 === 1 ? TH.tint2 : TH.tint));
       out.push(T('spaced', x + 0.025, y + 0.016, String(i + 1).padStart(2, '0') + ' · ' + clef + ' clef', { w: 0.3, al: 'left', c: TH.acc, fs: 0.0115 }));
-      out.push(mus(x + 0.02, y + 0.035, 0.16, { clef, key: k, ws: 18, notes: [{ bar: '||' }] }));
+      out.push(exAt(x + 0.02, y + 0.035, 0.16, { kind: 'key', clef, fifths: k, ws: 18 }));
       for (const [lab, yy] of [['Major', 0.055], ['minor', 0.105]]) out.push(T('body', x + 0.205, y + yy, lab, { w: 0.08, fs: 0.0145, c: TH.soft, ff: 'avenir' }), rule(x + 0.27, y + yy + 0.026, 0.12, TH.line, 0.0012));
     });
     out.push(rbox(0.07, 0.92, 0.86, 0.045, '#ffffff', { lc: TH.rule, lw: 0.001 }), T('body', 0.09, 0.931, 'Sharps: Father Charles Goes Down And Ends Battle · Flats: the same, backwards', { w: 0.82, al: 'center', i: 1, fs: 0.0145, c: TH.soft }));
@@ -5975,9 +5993,11 @@ const LAYOUTS = [
   { k: 'th-chords', cat: 'theory', label: 'Triads', make: () => {
     const T = tbP(false), out = [{ t: 'bg', c: TH.paper, pat: '', a: 1 }, ...sheetHead(T, 'Music theory · Worksheet', 'Triads', 'Major, minor, diminished, augmented; root position and inversions.')];
     out.push(...question(T, 0.185, 1, 'Name each triad: its root, its quality and its position.', '16'));
-    const ch = mus(0.07, 0.225, 0.86, { clef: 'treble', key: null, ws: 92, even: 1, notes: bars([[W1(['C4', 'E4', 'G4'])], [W1(['A4', 'C5', 'E5'])], [W1(['B4', 'D5', 'F5'])], [W1(['Eb4', 'G4', 'B4'])], [W1(['B3', 'D4', 'G4'])], [W1(['A4', 'D5', 'F5'])], [W1(['F4', 'A4', 'C5'])], [W1(['E4', 'G#4', 'B4'])]]) });
-    out.push(ch);
-    for (const cx of barMids(ch)) out.push(ansBox(cx, musBottom(ch) + 0.004, 0.08, 0.034), ansBox(cx, musBottom(ch) + 0.044, 0.08, 0.034, { f: TH.tint }));
+    // (each chord on its own: tap one to choose another)
+    const chs = [['C4', 'maj', 0], ['A4', 'min', 0], ['B4', 'dim', 0], ['Eb4', 'aug', 0], ['G3', 'maj', 1], ['D4', 'min', 2], ['F4', 'maj', 0], ['E4', 'maj', 0]].map(([p, qual, inv], i) => exAt(0.07 + i * 0.1093, 0.225, 0.1, { kind: 'chord', clef: 'treble', root: NP(p), qual, inv }));
+    const ch = { y: 0.225 + Math.max(...chs.map((c) => c.h)) / 2, h: Math.max(...chs.map((c) => c.h)) };
+    out.push(...chs);
+    for (const c of chs) out.push(ansBox(c.x, musBottom(ch) + 0.004, 0.08, 0.034), ansBox(c.x, musBottom(ch) + 0.044, 0.08, 0.034, { f: TH.tint }));
     out.push(T('body', 0.07, musBottom(ch) + 0.085, 'top: root and quality (e.g. G major) · below: root, 1st or 2nd inversion', { w: 0.86, al: 'center', i: 1, fs: 0.014, c: TH.soft }));
     let y = musBottom(ch) + 0.14;
     out.push(...question(T, y, 2, 'Write these triads in root position, in the bass clef.', '8'));
@@ -6086,7 +6106,7 @@ const LAYOUTS = [
   } },
   { k: 'th-exam', cat: 'theory', label: 'Theory exam', make: () => {
     const T = tbP(false), out = [{ t: 'bg', c: '#ffffff', pat: '', a: 1 }, box(0, 0, 1, 0.15, TH.ink),
-      T('spaced', 0.07, 0.035, 'Music theory · Grade 2', { w: 0.6, al: 'left', c: '#e9b48f', fs: 0.0145 }),
+      T('spaced', 0.07, 0.035, 'Music theory · Level 4', { w: 0.6, al: 'left', c: '#e9b48f', fs: 0.0145 }),
       T('heading', 0.07, 0.058, 'Theory examination', { w: 0.62, ff: 'baskerville', b: 0, fs: 0.046, c: '#ffffff' }),
       T('body', 0.07, 0.112, 'Time allowed: 45 minutes · answer every question', { w: 0.62, i: 1, fs: 0.0155, c: '#c4ccd8' }),
       { t: 'shape', k: 'circle', x: 0.85, y: 0.075, w: 0.15, h: 0.15 / 1.414, f: '#ffffff', a: 1, rot: 0 },
@@ -6095,23 +6115,25 @@ const LAYOUTS = [
     // the questions, each with its marks
     let y = 0.24;
     out.push(...question(T, y, 1, 'Name these notes.', '10'));
-    const q1 = mus(0.07, y + 0.035, 0.55, { clef: 'treble', key: null, ws: 54, notes: [...['F4', 'C5', 'A3', 'E5', 'B4'].map((p) => W1(p)), END] });
-    const q1b = mus(0.64, y + 0.035, 0.29, { clef: 'bass', key: null, ws: 30, notes: [...['A2', 'D3', 'E4'].map((p) => W1(p)), END] });
-    for (const st of [q1, q1b]) { out.push(st); for (const cx of noteXs(st)) out.push(ansBox(cx, musBottom(st) + 0.002, 0.05, 0.03)); }
+    const q1s = [...['F4', 'C5', 'A3', 'E5', 'B4'].map((p, i) => exAt(0.07 + i * 0.108, y + 0.035, 0.09, { kind: 'note', clef: 'treble', n: NP(p) })), ...['A2', 'D3', 'E4'].map((p, i) => exAt(0.65 + i * 0.1, y + 0.035, 0.09, { kind: 'note', clef: 'bass', n: NP(p) }))];
+    const q1 = q1s.reduce((a, b) => (musBottom(b) > musBottom(a) ? b : a));
+    for (const st of q1s) out.push(st, ansBox(st.x, musBottom(q1) + 0.002, 0.06, 0.03));
     y = musBottom(q1) + 0.055;
     out.push(...question(T, y, 2, 'Name the major key of each key signature.', '10'));
     [['treble', 3], ['bass', -2], ['alto', -4], ['treble', 5]].forEach(([clef, k], i) => {
-      const st = mus(0.07 + i * 0.22, y + 0.035, 0.15, { clef, key: k, ws: 17, notes: [{ bar: '||' }] });
+      const st = exAt(0.07 + i * 0.22, y + 0.035, 0.15, { kind: 'key', clef, fifths: k, ws: 17 });
       out.push(st, rule(0.07 + i * 0.22, musBottom(st) + 0.03, 0.15, TH.line, 0.0012));
     });
     y += 0.165;
     out.push(...question(T, y, 3, 'Name each interval (quality and number).', '10'));
-    const q3 = mus(0.07, y + 0.035, 0.86, { clef: 'bass', key: null, ws: 92, even: 1, notes: bars([[W1(['C3', 'E3'])], [W1('G2'), W1('D3')], [W1(['F3', 'Bb3'])], [W1('A2'), W1('F#3')], [W1(['D3', 'C4'])]]) });
-    out.push(q3); for (const cx of barMids(q3)) out.push(ansBox(cx, musBottom(q3) + 0.004));
+    const q3s = [['C3', 3, 'M', 0], ['G2', 5, 'P', 1], ['F3', 4, 'P', 0], ['A2', 6, 'M', 1], ['D3', 7, 'm', 0]].map(([p, num, q, mel], i) => exAt(0.07 + i * 0.18, y + 0.035, 0.14, { kind: 'interval', clef: 'bass', low: NP(p), num, q, mel }));
+    const q3 = q3s.reduce((a, b) => (musBottom(b) > musBottom(a) ? b : a));
+    for (const st of q3s) out.push(st, ansBox(st.x, musBottom(q3) + 0.004));
     y = musBottom(q3) + 0.06;
     out.push(...question(T, y, 4, 'Add the time signature and the missing bar lines.', '10'));
     const q = { p: 'B4', d: 'q' }, h = { p: 'B4', d: 'h' };
-    const q4 = mus(0.07, y + 0.035, 0.86, { staff: 1, ws: 92, notes: [q, q, q, h, q, q, { p: 'B4', d: '8', b: '[' }, { p: 'B4', d: '8', b: ']' }, q, { p: 'B4', d: 'h', dot: 1 }, END] });
+    void q; void h;
+    const q4 = exAt(0.07, y + 0.035, 0.86, { kind: 'rhythm', time: '3/4', r: 'q q q | h q | q [8 8] q | h.', notime: 1, nobars: 1, ws: 92 });
     out.push(q4);
     y = musBottom(q4) + 0.045;
     out.push(...question(T, y, 5, 'Write the scale of G major, one octave up, with its key signature.', '10'));
@@ -6636,6 +6658,8 @@ LAYOUTS.unshift(...socialLayouts({ tbD, box, rule }), ...editorialLayouts({ tbP,
   const at = LAYOUTS.findIndex((L) => !L.shape && !/^ed-/.test(L.k)); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...more); }
 // (the newest editorial pages and sets of pages first in each section)
 LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
+// (the theory papers by level, first among the theory pages)
+{ const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...theoryPapers({ tbP, rule, rbox, box, mus, musBottom, ansBox, question, TH, bars, END, BAR })); }
 // (the older practice and teaching sheets in the editorial look)
 for (const L of LAYOUTS) if (WASH_KEYS.includes(L.k)) { const make0 = L.make; L.make = () => wash(make0(), (o) => (L.land ? measureTextBox(o, 1414, 1000) : measureTextBox(o))); }
 { const at = LAYOUTS.findIndex((L) => L.k === 'g-rhythm'); LAYOUTS.splice(at + 1, 0, ...rhythmLayouts({ tbP, box, rule, musAt })); }
