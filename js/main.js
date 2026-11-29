@@ -22,7 +22,12 @@ import { engrave } from './engrave.js';
 import { editorialLayouts, rhythmLayouts, socialLayouts, editorialMore, wash, WASH_KEYS } from './edlayouts.js';
 import { editorialPlus } from './edlayouts2.js';
 import { theoryPapers } from './edtheory.js';
+import { gradePaperSets } from './edgradepapers.js';
+import { theoryWorksheets } from './edworksheets.js';
+import { bookSets } from './edbooks.js';
+import { paperSets } from './edpapers.js';
 import { exMusic, openExamDialog } from './exam.js';
+import { refineCutout } from './cutrefine.js';
 import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
 import { PracticeHost, fetchPractice, hasKnownIpad, askIpad } from './sync.js';
 import { initPhoneScores } from './phonescores.js';
@@ -1492,6 +1497,10 @@ window.standIncoming = async (msg) => {
     const pdfIdx = blobs.map((_, i) => i).filter(isPdfAt), imgIdx = blobs.map((_, i) => i).filter((i) => !isPdfAt(i));
     let res = null;
     if (pdfIdx.length) res = await importPdfs(pdfIdx.map((i) => ({ name: names[i], data: () => blobs[i].arrayBuffer(), meta: msg.meta && msg.meta.title && pdfIdx.length === 1 ? msg.meta : null })));
+    // (the scanner's own pages — named "-flat.jpg" or "-scan.jpg" by it — go to the scan review, with its
+    // look, crop and cleaning, as before; photos and pictures from elsewhere open as they are)
+    const fromScanner = imgIdx.length && imgIdx.every((i) => /-(flat|scan)\.jpe?g$/i.test(String(paths[i])));
+    if (fromScanner) { setHomeTab('mine'); openReview(imgIdx.map((i) => (blobs[i].type ? blobs[i] : new Blob([blobs[i]], { type: 'image/jpeg' }))), 'Scan ' + new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + '.jpg'); return; }
     if (imgIdx.length) { setHomeTab('mine'); addPhotosDirect(imgIdx.map((i) => (blobs[i].type ? blobs[i] : new Blob([blobs[i]], { type: 'image/jpeg' }))), names[imgIdx[0]] || 'Photos.jpg'); return; }
     // one PDF opens straight away (a preview with Keep and Remove)
     if (res && res.added === 1 && pdfIdx.length === 1 && res.last) {
@@ -1962,7 +1971,8 @@ async function openScore(id, opts = {}) {
   else chromeTimer = setTimeout(() => showChrome(false), 2500);
 }
 // (the version the app itself says, when it says it)
-try { const v = window.standCaps && window.standCaps.version; if (v) $('#appVersion').textContent = 'Stand ' + v; } catch {}
+// (the version and the build, as TestFlight names them, so a problem can be matched to what was sent)
+try { const v = window.standCaps && window.standCaps.version, b = window.standCaps && window.standCaps.build; if (v) $('#appVersion').textContent = 'Stand ' + v + (b ? ' (' + b + ')' : ''); } catch {}
 function updateScrub() { $('#pageRange').max = V.doc.pages; $('#pageScrub').hidden = V.doc.pages < 3; }
 const step0 = (fn) => { try { fn(); } catch (e) { console.warn(e); } };
 async function closeScore() {
@@ -4232,6 +4242,8 @@ function makeSelection(entry, idx) {
       ...(pic.mask === 'word' || pic.mask === 'bloom' ? [mk('Word', () => { openPicPop('style'); setTimeout(() => { const w = $('#picWord'); if (w) { w.focus(); w.select(); } }, 60); }, '', 'text')] : []),
       ...(pic.id ? [mk(Sel.crop ? 'Done' : 'Crop', () => setCrop(!Sel.crop), Sel.crop ? 'accent' : '', 'crop')] : []),
       mk('Adjust', () => openPicPop('adjust'), '', 'adjust'), mk('Style', () => openPicPop('style'), '', 'style'), mk('Effects', () => openPicPop('effects'), '', 'effects'),
+      // (the subject in front of the letters, or out of the frame: its own place, like the others)
+      ...(pic.id ? [mk('Cut out', () => openPicPop('cut'), '', 'cutout')] : []),
       ...common(),
     );
     // cropping is a mode of its own, as in Canva: only Zoom and Done on the bar
@@ -4240,14 +4252,15 @@ function makeSelection(entry, idx) {
     if (Sel.paint) {
       bar.textContent = '';
       const P0 = Sel.paint;
-      const paintB = mk('Paint', () => { P0.erase = false; paintB.classList.add('on'); eraseB.classList.remove('on'); }, P0.erase ? '' : 'on', 'brush');
-      const eraseB = mk('Erase', () => { P0.erase = true; eraseB.classList.add('on'); paintB.classList.remove('on'); }, P0.erase ? 'on' : '', 'erase');
+      // (the brush: what is painted comes in front of the letters or the frame, or goes behind them)
+      const paintB = mk('In front', () => { P0.erase = false; paintB.classList.add('on'); eraseB.classList.remove('on'); }, P0.erase ? '' : 'on', 'brush');
+      const eraseB = mk('Behind', () => { P0.erase = true; eraseB.classList.add('on'); paintB.classList.remove('on'); }, P0.erase ? 'on' : '', 'erase');
       const z = el('label', 'sel-zoom'); z.append(el('span', '', 'Brush size'));
       const rg = el('input'); rg.type = 'range'; rg.min = 2; rg.max = 25; rg.value = Math.round(P0.size * 100); rg.setAttribute('aria-label', 'Brush size');
       for (const t of ['pointerdown', 'pointermove', 'pointerup']) rg.addEventListener(t, (e) => e.stopPropagation());
       rg.addEventListener('input', () => { P0.size = +rg.value / 100; });
       z.append(rg);
-      bar.append(paintB, eraseB, z, mk('Done', () => { makeSelection(Sel.entry, Sel.idx.slice()); openPicPop('effects'); }, 'accent', 'check'));
+      bar.append(paintB, eraseB, z, mk('Done', () => { makeSelection(Sel.entry, Sel.idx.slice()); openPicPop('cut'); }, 'accent', 'check'));
       box.classList.add('painting');
     }
   } else if (shp && shp.k === 'mus') {
@@ -4556,6 +4569,7 @@ const SEL_ICONS = {
   crop: `<g ${SVG_S}><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M2 6h14a2 2 0 0 1 2 2v14"/></g>`,
   adjust: `<g ${SVG_S}><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></g>`,
   style: `<g ${SVG_S}><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M12 3.5a8.5 8.5 0 0 1 0 17" fill="currentColor" fill-opacity=".35"/></g>`,
+  cutout: `<g ${SVG_S}><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.6L20 18M8.2 16.4L20 6"/></g>`,
   effects: `<g ${SVG_S}><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></g>`,
   position: `<g ${SVG_S}><rect x="4" y="9" width="11" height="11" rx="1.5"/><path d="M9 9V5.5A1.5 1.5 0 0 1 10.5 4h8A1.5 1.5 0 0 1 20 5.5v8a1.5 1.5 0 0 1-1.5 1.5H15"/></g>`,
   duplicate: `<g ${SVG_S}><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/><path d="M14 11v6M11 14h6"/></g>`,
@@ -4604,14 +4618,15 @@ function setCrop(on) {
 // Painting what pops out of the frame: the Pencil or a finger paints over the part of the photo that
 // should come out (it shows at full strength; the rest of the photo shows faintly round the frame);
 // Erase takes paint away. Each stroke is one undo step. Done goes back to the photo's bar.
-function startPopPaint() {
+function startPopPaint(behind = null) {
   const s = selPic(); if (!s || !s.pop) return;
   closeInkPops();
   // (a change just made in the panel is its own undo step, before the first stroke)
   clearTimeout(PICX.t); if (PICX.before) { pushUndo(Sel.entry.layer.key, PICX.before, Sel.entry.layer.items.slice()); PICX.before = null; }
-  Sel.keepPaint = Sel.paint || { erase: false, size: 0.1 };
+  Sel.keepPaint = { ...(Sel.paint || { erase: false, size: 0.1 }), ...(behind != null ? { erase: !!behind } : {}) };
   makeSelection(Sel.entry, Sel.idx.slice());
-  inkHint('Paint over what should come out of the frame. Erase to take paint away.', 3600);
+  const word = s.mask === 'word' || s.mask === 'bloom';
+  inkHint(tr(word ? 'Paint over what stands in front of the letters. Behind puts a part inside them.' : 'Paint over what comes out of the frame. Behind puts a part back inside it.'), 3600);
 }
 function popGhost(entry, s, PS) {
   // the whole photo faintly in its box, then the photo with its pop out as it is
@@ -6663,11 +6678,31 @@ LAYOUTS.unshift(...socialLayouts({ tbD, box, rule }), ...editorialLayouts({ tbP,
 LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
 // (the theory papers by level, first among the theory pages)
 { const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...theoryPapers({ tbP, rule, rbox, box, mus, musBottom, ansBox, question, TH, bars, END, BAR })); }
+// (the graded papers, Grades 1–8, and the worksheets on one subject, first among the theory pages;
+// the books and the academic papers and theses first in their sections)
+{ const TK = { tbP, rule, rbox, box, mus, musBottom, ansBox, question, TH };
+  const fresh = [...gradePaperSets(TK), ...theoryWorksheets(TK)], keys = new Set(fresh.map((L) => L.k));
+  // (the papers made first, at levels 1, 3 and 5, are made again here with their answers, under the same names)
+  for (let i = LAYOUTS.length - 1; i >= 0; i--) if (keys.has(LAYOUTS[i].k)) LAYOUTS.splice(i, 1);
+  const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...fresh);
+  const bk = LAYOUTS.findIndex((L) => L.cat === 'books'); LAYOUTS.splice(bk < 0 ? LAYOUTS.length : bk, 0, ...bookSets({ tbP, box, rule, vrule, mus, musBottom }));
+  LAYOUTS.push(...paperSets({ tbP, box, rule, vrule }));
+  // (the songbook page whose two staves fell one on another is gone; the songbook among the books has its place)
+  const sb = LAYOUTS.findIndex((L) => L.k === 'ed2-songbook'); if (sb >= 0) LAYOUTS.splice(sb, 1); }
+// The theory pages in groups: the papers of each grade, the worksheets, and the other sheets
+// (the papers at levels 1, 3 and 5 are the third paper of their grade)
+{ for (const L of LAYOUTS) if (L.cat === 'theory' && !L.grp) L.grp = /^th-/.test(L.k) ? 'Worksheets' : 'More sheets';
+  // (each grade's papers together, in order: A, B, then C)
+  const th = LAYOUTS.filter((L) => L.cat === 'theory'), order = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Worksheets', 'More sheets'];
+  const sorted = th.slice().sort((a, b) => order.indexOf(a.grp) - order.indexOf(b.grp) || (a.grp.startsWith('Grade') ? a.label.localeCompare(b.label) : th.indexOf(a) - th.indexOf(b)));
+  const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); for (let i = LAYOUTS.length - 1; i >= 0; i--) if (LAYOUTS[i].cat === 'theory') LAYOUTS.splice(i, 1);
+  LAYOUTS.splice(at, 0, ...sorted); }
+const THEORY_GROUPS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Worksheets', 'More sheets'];
 // (the older practice and teaching sheets in the editorial look)
 for (const L of LAYOUTS) if (WASH_KEYS.includes(L.k)) { const make0 = L.make; L.make = () => wash(make0(), (o) => (L.land ? measureTextBox(o, 1414, 1000) : measureTextBox(o))); }
 { const at = LAYOUTS.findIndex((L) => L.k === 'g-rhythm'); LAYOUTS.splice(at + 1, 0, ...rhythmLayouts({ tbP, box, rule, musAt })); }
 function tb(style, x, y, txt, extra = {}) { return measureTextBox({ ...tbFromStyle(style, x, y, txt), ...extra, x, y }); }
-const LAYOUT_CATS = [['concert', 'Concerts'], ['career', 'Career'], ['practice', 'Practice'], ['teach', 'Teaching'], ['theory', 'Music theory'], ['books', 'Books'], ['games', 'Games and cards'], ['social', 'For sharing']];
+const LAYOUT_CATS = [['concert', 'Concerts'], ['career', 'Career'], ['practice', 'Practice'], ['teach', 'Teaching'], ['theory', 'Music theory'], ['books', 'Books'], ['papers', 'Papers and theses'], ['games', 'Games and cards'], ['social', 'For sharing']];
 // Each layout in one section. (The rehearsal and gig sheets of the old "Ensembles" section are with
 // the concerts; the lesson flyer and the teaching week with teaching. The ids stay as they were.)
 const CAT_MOVE = { lessons: 'teach', students: 'teach', 'e-camp': 'teach', cover: 'social' };
@@ -6814,7 +6849,7 @@ async function useLayout(L) {
   inkHint('Layout added. Tap anything to change it.', 2600);
 }
 // ---------- the gallery: every layout, big, in sections; its colours and its type for all of them ----------
-const LG = { cat: 'all', q: '', built: false, io: null, fmt: '' };
+const LG = { cat: 'all', q: '', built: false, io: null, fmt: '', grp: '' };
 const lgGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || d); } catch { return JSON.parse(d); } };
 function drawLayoutInto(c, L) { drawPageInto(c, L.make(), L); }
 function drawPageInto(c, raw, L = LG.prev) {
@@ -6833,15 +6868,23 @@ function lgList() {
   if (q) list = LAYOUTS.filter((L) => (tr(L.label) + ' ' + L.label + ' ' + (L.cat || '')).toLowerCase().includes(q));
   // (for sharing: one shape at a time, when asked: square, portrait post, story, or the A4 pages)
   if (LG.cat === 'social' && !q && LG.fmt) list = list.filter((L) => (L.shape || 'a4') === LG.fmt);
+  // (the theory pages: one group at a time, when asked: a grade, the worksheets)
+  if (LG.cat === 'theory' && !q && LG.grp) list = list.filter((L) => L.grp === LG.grp);
   return { list, fav };
 }
 function lgRender() {
   const grid = $('#lgGrid'); grid.textContent = '';
-  const fmt = $('#lgFmt'); fmt.hidden = LG.cat !== 'social' || !!LG.q.trim();
-  if (!fmt.hidden && !fmt.childElementCount) {
-    for (const [k, label] of [['', tr('All shapes')], ['sq', tr(PAGE_SHAPES.sq.label) + ' 1:1'], ['post', tr(PAGE_SHAPES.post.label) + ' 4:5'], ['story', tr(PAGE_SHAPES.story.label) + ' 9:16'], ['a4', tr('A4 pages')]]) {
+  const fmt = $('#lgFmt'), chips = LG.cat === 'social' || LG.cat === 'theory'; fmt.hidden = !chips || !!LG.q.trim();
+  if (!fmt.hidden && fmt.dataset.cat !== LG.cat) {
+    fmt.textContent = ''; fmt.dataset.cat = LG.cat;
+    if (LG.cat === 'social') for (const [k, label] of [['', tr('All shapes')], ['sq', tr(PAGE_SHAPES.sq.label) + ' 1:1'], ['post', tr(PAGE_SHAPES.post.label) + ' 4:5'], ['story', tr(PAGE_SHAPES.story.label) + ' 9:16'], ['a4', tr('A4 pages')]]) {
       const b = el('button', k === LG.fmt ? 'on' : '', label); b.dataset.k = k; b.setAttribute('translate', 'no');
       b.addEventListener('click', () => { LG.fmt = k; $$('#lgFmt button').forEach((x) => x.classList.toggle('on', x === b)); lgRender(); });
+      fmt.append(b);
+    }
+    else for (const k of ['', ...THEORY_GROUPS.filter((g) => LAYOUTS.some((L) => L.grp === g))]) {
+      const b = el('button', k === LG.grp ? 'on' : '', k ? tr(k) : tr('Everything')); b.dataset.k = k;
+      b.addEventListener('click', () => { LG.grp = k; $$('#lgFmt button').forEach((x) => x.classList.toggle('on', x === b)); lgRender(); $('#lgMain').scrollTop = 0; });
       fmt.append(b);
     }
   }
@@ -6850,7 +6893,13 @@ function lgRender() {
   $('#lgEmpty').textContent = LG.cat === 'fav' ? tr('Tap the star on a layout to keep it here.') : LG.cat === 'recent' ? tr('The layouts you use show here.') : tr('No layout with that name.');
   if (LG.io) LG.io.disconnect();
   LG.io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { const c = e.target, L = LAYOUTS.find((x) => x.k === c.dataset.k); if (L && c.dataset.drawn !== layPal + '|' + layFont) loadMusicFont().then(() => drawLayoutInto(c, L)); } }, { root: $('#lgMain'), rootMargin: '300px' });
+  // (the theory pages under a heading for each group)
+  const heads = LG.cat === 'theory' && !LG.q.trim() && !LG.grp; let grp0 = null;
   for (const L of list) {
+    if (heads && L.grp && L.grp !== grp0) {
+      grp0 = L.grp; const n = list.filter((x) => x.grp === grp0).length, h = el('div', 'lg-group');
+      h.append(el('span', '', tr(grp0)), el('small', '', n + ' ' + tr(n === 1 ? 'layout' : 'layouts'))); grid.append(h);
+    }
     const card = el('div', 'lg-card' + (L.land ? ' land' : '')); card.setAttribute('role', 'button'); card.tabIndex = 0;
     const c = el('canvas'); [c.width, c.height] = L.land ? [566, 400] : laySize(L, L.shape === 'story' ? 640 : 566); if (L.shape) c.style.aspectRatio = c.width + ' / ' + c.height; c.dataset.k = L.k;
     const star = el('button', 'lg-star' + (fav.has(L.k) ? ' on' : '')); star.setAttribute('aria-label', 'Favourite');
@@ -6941,6 +6990,8 @@ function openLayGallery() {
   $('#layGal').hidden = false; lgCounts(); lgRender(); translatePage();
 }
 globalThis.__layouts = LAYOUTS; globalThis.__inPalette = inPalette; globalThis.__layGallery = openLayGallery;
+// (tests: one page of a layout drawn as the gallery draws it)
+globalThis.__layShot = async (k, i, n = 1000) => { const L = LAYOUTS.find((x) => x.k === k), pages = layPages(L), c = document.createElement('canvas'); [c.width, c.height] = laySize(L, n * (L.land ? 1.414 : 1.414)); await loadMusicFont(); drawPageInto(c, pages[i], L); await new Promise((r) => setTimeout(r, 30)); drawPageInto(c, pages[i], L); return { n: pages.length, url: c.toDataURL('image/png'), items: pages[i] }; };
 // (tests: a layout drawn as its page will look, empty photo places and all, in the colours and type given)
 globalThis.__layDraw = async (c, k, pal = 'cream', font = 'design') => { await loadMusicFont(); const L = LAYOUTS.find((x) => x.k === k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); for (const it of inFonts(inPalette(L.make(), pal), font, layDims(L))) drawItem(g, it, c.width, c.height, false); };
 // (tests: a layout drawn with one photo put in every photo place, the way choosing it for each would:
@@ -7108,7 +7159,8 @@ function placeTextBox(fromLift) {
   // effects, list marks…), so nothing changes or jumps when you are done; this box only takes the
   // keys and shows where you type. (Curved words are typed straight, curving when you are done.)
   const P = tbPad(it, PS[0]), ls = (it.ls || 0) * px, ind = tbIndent(it, PS[0]);
-  const live = !it.curve, w = it.w * PS[0];
+  // (words with italic marks are typed as they are, the marks showing, and set in italic when done)
+  const live = !it.curve && !it.md, w = it.w * PS[0];
   const shift = Math.max(-P * 0.7 - px, px - tbCssBaseline(it, px));
   Object.assign(t.ta.style, {
     left: at[0] + 'px', top: at[1] + Math.min(0, shift) + 'px', width: Math.max(40, w + ls) + 'px',
@@ -7120,6 +7172,11 @@ function placeTextBox(fromLift) {
     webkitTextStroke: !live && (it.fx === 'hollow' || it.fx === 'outline') ? Math.max(1, px * 0.04) + 'px ' + (it.c || '#000') : '', textShadow: 'none',
     transform: it.rot ? `rotate(${it.rot}rad)` : '',
   });
+  // (a paragraph's first line set in, or the lines after it hanging, as the page draws them: each
+  // paragraph's, where the browser can, otherwise the first)
+  { const lft = live && (it.al || 'left') !== 'center' && it.al !== 'right', pi = lft ? (it.pi || 0) * PS[0] : 0, hg = lft ? (it.hang || 0) * PS[0] : 0;
+    t.ta.style.paddingLeft = (P + ind + hg) + 'px'; t.ta.style.textIndent = (pi - hg) + 'px';
+    if (pi || hg) t.ta.style.textIndent = (pi - hg) + 'px each-line'; }
   // (as tall as its lines: a box of one line is one line high, not the two a text field starts with)
   t.ta.style.height = '0px'; t.ta.style.height = Math.max(px * lh(it) + P * 1.4, t.ta.scrollHeight) + 'px';
   // (turned about the middle of the box as the page draws it, which starts a little higher or lower)
@@ -7153,8 +7210,8 @@ function syncTbBar() {
   const it = tbCur(); if (!it) return;
   $('#tbFontBtn').textContent = (FONTS[it.ff] || FONTS.serif).label; $('#tbFontBtn').style.fontFamily = (FONTS[it.ff] || FONTS.serif).css;
   $('#tbBold').classList.toggle('on', !!it.b); $('#tbItalic').classList.toggle('on', !!it.i); $('#tbUnder').classList.toggle('on', !!it.u); $('#tbCaps').classList.toggle('on', !!it.caps);
-  { const al = it.al || 'left', L = { left: 'M4 6h16M4 10h10M4 14h16M4 18h10', center: 'M4 6h16M7 10h10M4 14h16M7 18h10', right: 'M4 6h16M10 10h10M4 14h16M10 18h10' }[al] || '';
-    $('#tbAlignIco path').setAttribute('d', L); $('#tbAlign').setAttribute('aria-label', 'Alignment: ' + { left: 'left', center: 'centre', right: 'right' }[al]); }
+  { const al = it.al || 'left', L = { left: 'M4 6h16M4 10h10M4 14h16M4 18h10', center: 'M4 6h16M7 10h10M4 14h16M7 18h10', right: 'M4 6h16M10 10h10M4 14h16M10 18h10', justify: 'M4 6h16M4 10h16M4 14h16M4 18h10' }[al] || '';
+    $('#tbAlignIco path').setAttribute('d', L); $('#tbAlign').setAttribute('aria-label', 'Alignment: ' + { left: 'left', center: 'centre', right: 'right', justify: 'justified' }[al]); }
   $('#tbColDot').style.background = it.c || '#16181d';
   // quick colours: the ones that suit the page, plus the last few used
   const q = $('#tbQuick'); q.textContent = '';
@@ -7261,7 +7318,7 @@ function fillTextPop() {
   $('#tbItalic').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ i: it.i ? 0 : 1 }); });
   $('#tbUnder').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ u: it.u ? 0 : 1 }); });
   $('#tbCaps').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ caps: it.caps ? 0 : 1 }); });
-  $('#tbAlign').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ al: { left: 'center', center: 'right', right: 'left' }[it.al || 'left'] }); });
+  $('#tbAlign').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ al: { left: 'center', center: 'right', right: 'justify', justify: 'left' }[it.al || 'left'] }); });
   $('#tbList').addEventListener('click', () => { const it = tbCur(); if (it) tbChange({ list: { '': 'bullet', bullet: 'check', check: '' }[it.list || ''] || undefined, lh: it.list ? it.lh : Math.max(it.lh || 1.28, 1.5) }); });
   $('#tbBox').addEventListener('click', () => { const it = tbCur(); if (it) tbChange(it.bg ? { bg: '', pad: 0 } : { bg: '#fff3a0', pad: 1 }); });
   $('#tbEditBtn').addEventListener('click', () => { const e2 = Sel.entry, i = Sel.idx[0]; if (!selTb()) return; clearSelection(); startTextBox(e2, null, i); });
@@ -7331,7 +7388,9 @@ function openPicPop(tab) {
   const s = selPic(); if (!s) return;
   const p = $('#picPop'); closeInkPops(); p.hidden = false;
   $$('#picTabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === tab));
-  $('#picAdjust').hidden = tab !== 'adjust'; $('#picStyle').hidden = tab !== 'style'; $('#picFx').hidden = tab !== 'effects';
+  // (one panel at a time, named at its top: the bar's buttons choose it, so no row of tabs repeats them)
+  $('#picTitle').textContent = tr({ adjust: 'Adjust', style: 'Style', effects: 'Effects', cut: 'Cut out' }[tab] || 'Adjust');
+  $('#picAdjust').hidden = tab !== 'adjust'; $('#picStyle').hidden = tab !== 'style'; $('#picFx').hidden = tab !== 'effects'; $('#picCutP').hidden = tab !== 'cut';
   syncPicFx(s);
   const f = s.f || LOOK_DEFAULT;
   $$('#picAdjust input[data-f]').forEach((i) => { i.value = Math.round((f[i.dataset.f] || 0) * 100); });
@@ -7364,22 +7423,25 @@ function syncPicFx(s) {
     g.append(b);
   }
   $('#picOlwRow').hidden = !s.ol; $('#picOlw').value = Math.round((s.olw || 0.008) * 1000);
-  // pop out (not for an empty place); for a photo in a word: the subject in front of the letters
+  // the cut-out (not for an empty place): for a photo in a word, the subject in front of the letters;
+  // otherwise part of the photo out of its frame. One switch, one brush (in front, behind), what the
+  // letters or the frame show, and, where the system can, finding the subject again.
   const canPop = !!s.id, isWord = s.mask === 'word' || s.mask === 'bloom', on = !!(s.pop || s.cut);
-  $('#picPopHead').textContent = tr(isWord ? 'In front of the letters' : 'Pop out');
-  $('#picPopHint').textContent = tr(isWord ? 'The person stands in front of the word, as on a magazine cover: cut out the subject, or paint over it.' : canCutout() ? 'Part of the photo comes out of its frame, over the top: cut out the subject, or paint over that part (a head, the scroll of a cello).' : 'Part of the photo comes out of its frame, over the top: paint over that part (a head, the scroll of a cello).');
-  $('#picCut').hidden = !canPop || !canCutout(); $('#picCut').textContent = tr(CUT.busy ? 'Finding the subject…' : s.cut ? 'Cut out again' : 'Cut out the subject'); $('#picCut').disabled = CUT.busy;
+  $('#picPopHead').textContent = tr(isWord ? 'Subject in front of the letters' : 'Comes out of the frame');
+  $('#picPopHint').textContent = tr(isWord ? 'The person stands in front of the word, as on a magazine cover. Paint in front or behind to choose which parts. To move or zoom the photo inside the letters, use Crop.' : 'Part of the photo comes out of its frame, over the top. Paint in front or behind to choose which parts. To move or zoom the photo, use Crop.');
+  $('#picCut').hidden = !canPop || !canCutout() || !on; $('#picCut').textContent = tr(CUT.busy ? 'Finding the subject…' : s.cut ? 'Find the subject again' : 'Find the subject'); $('#picCut').disabled = CUT.busy;
   $('#picPopOn').hidden = !canPop; $$('#picPopOn button').forEach((b) => b.classList.toggle('on', b.dataset.v === (on ? 'on' : '')));
   $('#picPopRow').hidden = !on || !canPop;
   $('#picPopTRow').hidden = isWord;
-  $('#picPopPaint').textContent = tr(s.cut ? 'Paint or erase to adjust' : isWord ? 'Paint over the subject' : 'Paint what pops out');
-  $('#picPopBgHead').textContent = tr(isWord ? 'The letters' : 'Inside the frame');
+  $$('#picBrush button').forEach((b) => b.classList.remove('on'));
+  $('#picPopBgHead').textContent = tr(isWord ? 'The letters show' : 'Inside the frame');
   if (on) {
-    $('#picPopT').value = Math.round((s.pop.t ?? 0.22) * 100);
-    const bg = $('#picPopBg'); bg.textContent = '';
-    for (const c of ['', ...pageColours(Sel.entry).filter((x) => x !== '#ffffff'), '#ffffff', '#f3c54b', '#e8907a', '#6a8fb5', '#7cc47f', '#b493e0'].slice(0, 12)) {
-      const b = el('button', 'tp-col' + ((s.pop.bg || '') === c ? ' on' : '')); b.style.setProperty('--c', c || 'transparent');
-      if (!c) { b.classList.add('photo'); b.setAttribute('aria-label', 'The photo'); } else b.setAttribute('aria-label', 'Colour ' + c);
+    $('#picPopT').value = Math.round(((s.pop && s.pop.t) ?? 0.22) * 100);
+    const bg = $('#picPopBg'), cur = (s.pop && s.pop.bg) || ''; bg.textContent = '';
+    // (the photo, nothing (the subject alone), or a colour)
+    for (const c of ['', 'none', ...pageColours(Sel.entry).filter((x) => x !== '#ffffff'), '#ffffff', '#f3c54b', '#e8907a', '#6a8fb5', '#7cc47f', '#b493e0'].slice(0, 13)) {
+      const b = el('button', 'tp-col' + (cur === c ? ' on' : '')); b.style.setProperty('--c', c && c !== 'none' ? c : 'transparent');
+      if (!c) { b.classList.add('photo'); b.setAttribute('aria-label', tr('The photo')); } else if (c === 'none') { b.classList.add('none'); b.setAttribute('aria-label', tr('Nothing')); } else b.setAttribute('aria-label', 'Colour ' + c);
       b.addEventListener('click', () => { picEdit((x) => ({ ...x, pop: { st: [], ...x.pop, bg: c || undefined } })); syncPicFx(selPic()); });
       bg.append(b);
     }
@@ -7414,7 +7476,9 @@ async function cutOutSubject() {
   try {
     const blob = await pictureBlob(s0.id), mask = blob ? await findSubject(blob) : null;
     if (!mask) return;
-    const mid = await putMask(mask);
+    // (the edge made clean: snapped to the photo, no light halo, the colours at the edge the subject's own)
+    let clean = null; try { clean = await refineCutout(blob, mask); } catch (e) { nlog && nlog('cutout edge: ' + (e && e.message)); }
+    const mid = await putMask(clean || mask);
     const items = entry.layer.items; let i = items.indexOf(s0); if (i < 0) i = items.findIndex((x) => x.t === 'img' && x.id === s0.id); if (i < 0) return;
     const before = items.slice(), after = before.slice(), s = before[i], word = s.mask === 'word' || s.mask === 'bloom';
     let pop = s.pop;
@@ -7422,14 +7486,15 @@ async function cutOutSubject() {
       if (word) pop = { st: [] };
       else { const PS = pageSize(entry.inner.getBoundingClientRect()); pop = { t: +clamp(1 - (s.w * PS[0]) / (s.h * PS[1]), 0.15, 0.45).toFixed(3), st: [] }; }
     }
-    after[i] = { ...s, cut: mid, pop, ...(word ? {} : { mask: s.mask || 'circle' }) };
+    after[i] = { ...s, cut: mid, pop, ...(clean ? { cutc: 1 } : {}), ...(word ? {} : { mask: s.mask || 'circle' }) };
+    if (!clean) delete after[i].cutc;
     entry.layer.setItems(after); pushUndo(entry.layer.key, before, after.slice());
     ok = true;
-    if (Sel.entry === entry && Sel.idx.length === 1 && Sel.idx[0] === i) { makeSelection(entry, [i]); openPicPop('effects'); }
-    inkHint(tr(word ? 'The subject stands in front of the letters. Paint or Erase to adjust it.' : 'The subject comes out of the frame. Paint or Erase to adjust it.'), 3600);
+    if (Sel.entry === entry && Sel.idx.length === 1 && Sel.idx[0] === i) { makeSelection(entry, [i]); openPicPop('cut'); }
+    inkHint(tr(word ? 'The subject stands in front of the letters. Paint in front or behind to adjust it.' : 'The subject comes out of the frame. Paint in front or behind to adjust it.'), 3600);
   } catch (e) { nlog && nlog('cutout: ' + (e && e.message)); } finally {
     CUT.busy = false; const s1 = selPic(); if (s1 && !$('#picPop').hidden) syncPicFx(s1);
-    if (!ok) inkHint(tr('No clear subject was found in this photo. Paint over it instead.'), 3600);
+    if (!ok) inkHint(tr('No clear subject was found in this photo. Paint in front instead.'), 3600);
   }
 }
 $('#picCut').addEventListener('click', () => cutOutSubject());
@@ -7437,16 +7502,16 @@ $('#picCut').addEventListener('click', () => cutOutSubject());
 // opens at once, so what to do next is plain; off, the photo is as it was
 $$('#picPopOn button').forEach((b) => b.addEventListener('click', () => {
   const on = !!b.dataset.v, s0 = selPic(); if (!s0 || on === !!(s0.pop || s0.cut)) return;
-  if (on && (s0.mask === 'word' || s0.mask === 'bloom')) { picEdit((s) => ({ ...s, pop: { st: [] } })); startPopPaint(); return; }
+  if (on && (s0.mask === 'word' || s0.mask === 'bloom')) { picEdit((s) => ({ ...s, pop: { st: [] } })); if (canCutout()) cutOutSubject(); else startPopPaint(false); return; }
   if (on) {
     // (the frame is drawn lower in the same box: the photo keeps its place and size)
     // (as round a circle as the photo allows: the room above is what the photo has beyond a square)
     const PS = pageSize(Sel.entry.inner.getBoundingClientRect()), t = +clamp(1 - (s0.w * PS[0]) / (s0.h * PS[1]), 0.15, 0.45).toFixed(3);
     picEdit((s) => ({ ...s, mask: s.mask || 'circle', pop: { t, st: [] } }));
-    startPopPaint();
-  } else { picEdit((s) => (({ pop, cut, ...r }) => r)(s)); syncPicFx(selPic()); }
+    startPopPaint(false);
+  } else { picEdit((s) => (({ pop, cut, cutc, ...r }) => r)(s)); syncPicFx(selPic()); }
 }));
-$('#picPopPaint').addEventListener('click', () => startPopPaint());
+$$('#picBrush button').forEach((b) => b.addEventListener('click', () => startPopPaint(b.dataset.v === 'behind')));
 $('#picPopT').addEventListener('input', (e) => picEdit((s) => ({ ...s, pop: { ...s.pop, t: +e.target.value / 100 } })));
 $$('#picShadow button').forEach((b) => b.addEventListener('click', () => { const v = b.dataset.v; picEdit((s) => { const { shd, ...r } = s; return { ...r, fr: r.fr === 'shadow' ? '' : r.fr, ...(v ? { shd: v } : {}) }; }); syncPicFx(selPic()); $$('#picFrames button').forEach((x) => x.classList.toggle('on', x.dataset.v === (selPic().fr || ''))); }));
 $('#picOlw').addEventListener('input', (e) => picEdit((s) => ({ ...s, olw: +e.target.value / 1000 })));
