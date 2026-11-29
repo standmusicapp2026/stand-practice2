@@ -18,6 +18,9 @@ function setSession(type) {
   try {
     if (!navigator.audioSession) return;
     if (type === 'playback' && window.standCaps && window.standCaps.native && window.__standSpeaker) type = 'play-and-record';
+    // (a video floating over the score in the app: the kind of sound stays as it is when the tuner's
+    // microphone starts or stops — each change of kind made iOS pause the video)
+    if (type === 'playback' && window.standCaps && window.standCaps.native && window.__standVideoFloats) type = 'play-and-record';
     if (navigator.audioSession.type !== type) navigator.audioSession.type = type;
   } catch { /* not supported */ }
 }

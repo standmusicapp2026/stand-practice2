@@ -11130,7 +11130,11 @@ function miniReading(r) {
 }
 async function showMiniTuner(on) {
   TU.mini = on; $('#miniTuner').hidden = !on;
+  // (a video playing over the score goes on playing: if iOS paused it as the microphone started, it
+  // is played again)
+  const vidWas = MP.on && MP.kind === 'youtube' && MP.playing;
   if (on) { hidePanel(); if (!tuner.running) await startTuner(); miniReading(lastReading); }
+  if (on && vidWas) for (const ms of [400, 1200, 2500]) setTimeout(() => { if (MP.on && MP.kind === 'youtube' && !MP.playing) mediaCmd({ cmd: 'play' }); }, ms);
   else if (openPanel !== 'tuner' && tuner.active && !H.follow) { tuner.stop(); tuner.onReading(null); updateTunerButtons(); }
 }
 $('#tunerFloat').addEventListener('click', () => showMiniTuner(true));
@@ -13216,7 +13220,7 @@ function openMedia(url, name, by) {
   if (MP.kind === 'music' && NATIVE && NATIVE.standMedia) NATIVE.standMedia.postMessage({ op: 'musicCmd', cmd: 'close' });
   o.dock = o.kind === 'youtube'; mediaPillShow(false); if (o.dock) mediaPillShow(true);
   // (in the iPad app: a player of its own, which YouTube accepts)
-  if (NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.media) { NATIVE.standMedia.postMessage({ op: 'open', ...o }); MEDIA.kind = o.kind; return; }
+  if (NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.media) { if (o.kind === 'youtube') applySession(); NATIVE.standMedia.postMessage({ op: 'open', ...o }); MEDIA.kind = o.kind; return; }
   mediaFrame(o);
 }
 window.__mediaOf = mediaOf; window.__openMedia = openMedia;
