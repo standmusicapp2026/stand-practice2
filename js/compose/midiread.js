@@ -4,6 +4,7 @@
 // chords are gathered (a chord rolled by hand with its arpeggio sign), notes that overlap go to a second voice, a piano is split at middle C into
 // two staves; the time, the key and the tempo come from the file.
 import { INST } from './instruments.js';
+import { prettyFileName } from './musicxml.js';
 import { WHOLE, newScore, newPart, newId, timeAt, barTicks, decompose, writeEvent, spell, restBar, valueOf, allStaves, voiceView, fitBar } from './model.js';
 
 const GM_TO_INST = (p) => (p <= 5 ? 'piano' : p <= 7 ? 'harpsichord' : p === 8 ? 'celesta' : p === 9 ? 'glockenspiel' : p === 11 ? 'vibraphone' : p === 12 ? 'marimba' : p === 13 ? 'xylophone' : p === 14 ? 'tubularbells'
@@ -76,7 +77,7 @@ export function fromMidi(buf, name = '') {
   const times = meta.filter((x) => x.time).map((x) => ({ t: x.tick * K, time: x.time }));
   const keys = meta.filter((x) => x.key !== undefined), tempos = meta.filter((x) => x.tempo);
   const bars = []; { let t = 0, cur = (times[0] && times[0].t === 0 ? times[0].time : [4, 4]); while (t < lastTick - 1 || !bars.length) { const ch = times.find((x) => x.t === t); if (ch) cur = ch.time; bars.push({ t, time: cur.slice() }); t += (cur[0] * WHOLE) / cur[1]; if (bars.length > 2000) break; } }
-  const title = (tracks[0] && tracks[0].name && !tracks[0].notes.length ? tracks[0].name : '') || String(name).replace(/\.(mid|midi|smf|kar)$/i, '') || 'Imported score';
+  const title = (tracks[0] && tracks[0].name && !tracks[0].notes.length ? tracks[0].name : '') || prettyFileName(String(name).replace(/\.(smf|kar)$/i, '')) || 'Imported score';
   const score = newScore({ title, insts: ['piano'], bars: 1 });
   score.parts = []; score.measures = bars.map((b, i) => (i === 0 || b.time.join() !== bars[i - 1].time.join() ? { time: b.time.slice() } : {}));
   // (a short first bar followed at once by the real time, as Sibelius, MuseScore and Stand write a

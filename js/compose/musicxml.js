@@ -548,9 +548,20 @@ export function fromMusicXML(xmlText) {
   const lyrNames = new Map();
   const q = (el, sel) => el.querySelector(sel);
   const txt = (el, sel) => { const e = sel ? q(el, sel) : el; return e ? e.textContent.trim() : ''; };
-  // (no title in the file: the name of the file, tidied — "opus74no1 movement1" — rather than a made-up one)
-  const title = txt(doc, 'work > work-title') || txt(doc, 'movement-title') || txt(doc, 'credit-words') || (globalThis.__mxName || '').replace(/\.(musicxml|mxl|xml)$/i, '').replace(/[_]+/g, ' ').trim() || 'Imported score';
-  const composer = txt(doc, 'creator[type="composer"]');
+  // The title as the file states it: the work, then the movement (as subtitle when both), then the
+  // title credit on the first page (credit-type "title", else its largest words). Only with none of
+  // these the file's name, made readable ("opus74no1" → "Op. 74 No. 1", "movement1" → "Movement 1");
+  // a name that says nothing by itself ("Movement 1", "score", "part 3") goes after the composer.
+  const composer = txt(doc, 'creator[type="composer"]') || creditOf(doc, 'composer');
+  let subtitle = '';
+  let title = txt(doc, 'work > work-title');
+  const mvt = txt(doc, 'movement-title');
+  if (title && mvt && mvt !== title) subtitle = mvt; else if (!title) title = mvt;
+  if (!title) title = creditOf(doc, 'title');
+  if (!title) {
+    const nice = prettyFileName(globalThis.__mxName || '');
+    title = !nice ? (composer || 'Imported score') : GENERIC_NAME.test(nice) ? (composer ? composer + ' · ' + nice : /^\d+$|^(score|untitled|export|file|document)$/i.test(nice) ? 'Imported score' : nice) : nice;
+  }
   const lyricist = txt(doc, 'creator[type="lyricist"]') || txt(doc, 'creator[type="poet"]'), arranger = txt(doc, 'creator[type="arranger"]'), rights = txt(doc, 'identification > rights');
   const partEls = [...doc.querySelectorAll('score-partwise > part')].filter((p) => p.querySelector(':scope > measure'));
   if (!partEls.length) throw new Error('There is no music in this file.');
@@ -561,6 +572,7 @@ export function fromMusicXML(xmlText) {
       if (e.tagName === 'part-group') { const n = e.getAttribute('number') || '1'; if (e.getAttribute('type') === 'start') open.set(n, (e.querySelector('group-name') || {}).textContent || ''); else open.delete(n); }
       else if (e.tagName === 'score-part') { const names = [...open.values()].filter((x) => x && x.trim()); if (names.length) groupOf[e.getAttribute('id')] = names[names.length - 1].trim(); } } }
   const score = newScore({ title, composer, insts: ['piano'], bars: 1 });
+  if (subtitle) score.subtitle = subtitle;
   score.parts = []; score.measures = [];
   if (lyricist) score.lyricist = lyricist; if (arranger) score.arranger = /^arr/i.test(arranger) ? arranger : 'arr. ' + arranger; if (rights) score.rights = rights;
   const nMeasures = Math.max(...partEls.map((p) => p.querySelectorAll(':scope > measure').length));
@@ -1059,4 +1071,25 @@ function repairImported(score) {
       bars[m] = M0.fitBar(bar, time);
     });
   }
+}
+
+// the title or composer credit on the first page (MusicXML 3+: credit-type; older files: the largest
+// words for a title, the words set to the right for a composer)
+function creditOf(doc, kind) {
+  const cr = [...doc.querySelectorAll('score-partwise > credit, score-timewise > credit')].filter((c) => (c.getAttribute('page') || '1') === '1');
+  const typed = cr.find((c) => [...c.querySelectorAll('credit-type')].some((t) => t.textContent.trim() === kind));
+  const words = (c) => [...c.querySelectorAll('credit-words')].map((w) => w.textContent).join(' ').replace(/\s+/g, ' ').trim();
+  if (typed) return words(typed);
+  if (cr.some((c) => c.querySelector('credit-type'))) return '';
+  const all = cr.flatMap((c) => [...c.querySelectorAll('credit-words')]).filter((w) => w.textContent.trim());
+  if (kind === 'title') { let best = null, bs = 0; for (const w of all) { const f = parseFloat(w.getAttribute('font-size')) || 0; if (f > bs) { bs = f; best = w; } } if (best && bs >= 16) return best.textContent.replace(/\s+/g, ' ').trim(); const c = all.find((w) => w.getAttribute('justify') === 'center' || w.getAttribute('halign') === 'center'); return c && !bs ? c.textContent.replace(/\s+/g, ' ').trim() : ''; }
+  if (kind === 'composer') { const w = all.find((w) => w.getAttribute('justify') === 'right' && !/^(arr|words|text|lyrics)/i.test(w.textContent.trim())); return w ? w.textContent.replace(/\s+/g, ' ').trim() : ''; }
+  return '';
+}
+const GENERIC_NAME = /^(movement|mvt|satz|part|score|untitled|export|song|piece|no\.?|nr\.?|track|file|document)( \d+)?$|^\d+$/i;
+export function prettyFileName(name) {
+  let n = String(name).split('/').pop().replace(/\.(musicxml|mxl|xml|mid|midi)$/i, '');
+  n = n.replace(/[_]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])(\d)/g, '$1 $2').replace(/(\d)([A-Za-z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
+  n = n.replace(/\b(?:opus|op)\.? ?(\d+)/gi, 'Op. $1').replace(/\b(?:no|nr|num)\.? (\d+)/gi, 'No. $1').replace(/\b(?:mvt|mov|movement)\.? ?(\d+)/gi, 'Movement $1').replace(/\bbwv ?(\d+)/gi, 'BWV $1').replace(/\bk ?(\d+)/gi, (m, d) => 'K. ' + d);
+  return n ? n[0].toUpperCase() + n.slice(1) : '';
 }
