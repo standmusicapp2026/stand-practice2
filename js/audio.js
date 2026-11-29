@@ -331,8 +331,12 @@ const IDLE_MS = 30000;
 const playing = new WeakMap();      // sound system -> sounds started and not ended
 const mediaEls = new Set();         // videos and recordings played through it
 let lastSound = typeof performance !== 'undefined' ? performance.now() : 0, restingCtx = null;
+// (the app let go of the sound while Stand rested away: it is switched on again before anything plays)
+let letGo = false;
+function nativeAudio(m) { try { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standAudio; if (h) h.postMessage(m); return !!h; } catch { return false; } }
 function rouse() {
   lastSound = performance.now();
+  if (letGo) { letGo = false; nativeAudio({ wake: true }); }
   // (a sound started in Stand after a pause from outside: that pause is over)
   if (remotePaused) { remotePaused = false; alog('started again in Stand'); }
   if (restingCtx && restingCtx === ctx) { restingCtx = null; alog('awake again'); }
@@ -385,9 +389,11 @@ function restAway() {
   window.__standRested = (window.__standRested || 0) + 1;
   c.suspend().then(() => {
     if (!document.hidden || ctx !== c || c.state !== 'suspended') return;
-    try { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standAudio; if (h) h.postMessage({ rest: true }); } catch {}
+    if (nativeAudio({ rest: true })) letGo = true;
   }, () => {});
 }
+// asked by the app a moment after Stand said it rests: still away, still resting, nothing started
+if (typeof window !== 'undefined') window.standStillResting = () => !!(document.hidden && ctx && ctx.state === 'suspended' && restingCtx === ctx && !soundBusy() && !camMic && !micStream);
 
 // Call from a user gesture; iOS needs a sound to start inside a tap.
 export function unlock() {
@@ -467,3 +473,7 @@ export const soundActive = () => soundBusy();
 // (tests: the sound system's state, without waking it)
 export const _soundState = () => (ctx ? ctx.state : '-');
 export const _soundClock = () => (ctx ? ctx.currentTime : -1);
+// (tests and the diagnostics: what keeps the sound system awake right now)
+export function audioBusyInfo() {
+  return { state: ctx ? ctx.state : '-', wanting: [...wanting], micUsers, holding: !!holding, micPending: !!micPending, playing: ctx ? (playing.get(ctx) || 0) : 0, media: [...mediaEls].filter((m) => !m.paused && !m.ended).length, session: (navigator.audioSession && navigator.audioSession.type) || '', log: audioLog.slice(-8).map((l) => l.what) };
+}

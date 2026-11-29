@@ -109,7 +109,7 @@ export function toMusicXML(score0) {
               const n = toWritten(n0, inst), sc = ((n.s % 7) + 7) % 7, oct = Math.floor(n.s / 7), f = plan.get(n0);
               const tieIn = isTiedFrom(voice % 4 !== 1 ? voiceView(st, ((voice - 1) % 4) + 1, score) : st, m, ev, n0);
               const nt = (n0.tie ? '<tied type="start"/>' : '') + (tieIn ? '<tied type="stop"/>' : '') + (f ? `<technical><string>${f.str}</string><fret>${f.fret}</fret></technical>` : '');
-              w(`<note>${ev.cue ? '<cue/>' : ''}${k ? '<chord/>' : ''}<pitch><step>${STEP_NAMES[sc]}</step>${n.a ? `<alter>${n.a}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration>${tieIn ? '<tie type="stop"/>' : ''}${n0.tie ? '<tie type="start"/>' : ''}<voice>${voice}</voice><type>${TYPE[ev.t]}</type>${'<dot/>'.repeat(ev.dots || 0)}${tupXml(ev)}${staffTag}${nt ? `<notations>${nt}</notations>` : ''}</note>`);
+              w(`<note>${ev.cue ? '<cue/>' : ''}${k ? '<chord/>' : ''}<pitch><step>${STEP_NAMES[sc]}</step>${n.a ? `<alter>${n.a}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration>${tieIn ? '<tie type="stop"/>' : ''}${n0.tie ? '<tie type="start"/>' : ''}<voice>${voice}</voice><type>${TYPE[ev.t]}</type>${'<dot/>'.repeat(ev.dots || 0)}${tupXml(ev)}${ev.xs && staves[si + ev.xs] ? `<staff>${si + 1 + ev.xs}</staff>` : staffTag}${nt ? `<notations>${nt}</notations>` : ''}</note>`);
             });
             continue;
           }
@@ -162,7 +162,7 @@ export function toMusicXML(score0) {
             const pitch = inst.unpitched ? `<unpitched><display-step>${STEP_NAMES[sc]}</display-step><display-octave>${oct}</display-octave></unpitched>` : `<pitch><step>${STEP_NAMES[sc]}</step>${n.a ? `<alter>${n.a}</alter>` : ''}<octave>${oct}</octave></pitch>`;
             const tieIn = isTiedFrom(voice % 4 !== 1 ? voiceView(st, ((voice - 1) % 4) + 1, score) : st, m, ev, n0);
             const ties = ev.cue ? '' : (tieIn ? '<tie type="stop"/>' : '') + (n0.tie ? '<tie type="start"/>' : '');
-            w(`<note>${ev.cue ? '<cue/>' : ''}${k ? '<chord/>' : ''}${pitch}${common(!k)}${ties}<voice>${voice}</voice><type${ev.cue || ev.small ? ' size="cue"' : ''}>${TYPE[ev.t]}</type>${'<dot/>'.repeat(ev.dots || 0)}${n0.cau ? `<accidental parentheses="yes" cautionary="yes">${{ '-2': 'flat-flat', '-1': 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp' }[n.a || 0]}</accidental>` : ''}${tupXml(ev)}${headXml(n0.head || ev.head)}${staffTag}${k === 0 && BEAMM.has(ev) ? BEAMM.get(ev).map((b, l) => `<beam number="${l + 1}">${b}</beam>`).join('') : ''}${notations(ev, n0, k === 0, tieIn, k === 0 ? lineMarks(score, st.id, m, pos0, dur) : '')}${k === 0 && (ev.lyric || ev.lyricV) ? lyricsXml(ev, lyrState) : ''}</note>`);
+            w(`<note>${ev.cue ? '<cue/>' : ''}${k ? '<chord/>' : ''}${pitch}${common(!k)}${ties}<voice>${voice}</voice><type${ev.cue || ev.small ? ' size="cue"' : ''}>${TYPE[ev.t]}</type>${'<dot/>'.repeat(ev.dots || 0)}${n0.cau ? `<accidental parentheses="yes" cautionary="yes">${{ '-2': 'flat-flat', '-1': 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp' }[n.a || 0]}</accidental>` : ''}${tupXml(ev)}${headXml(n0.head || ev.head)}${ev.xs && staves[si + ev.xs] ? `<staff>${si + 1 + ev.xs}</staff>` : staffTag}${k === 0 && BEAMM.has(ev) ? BEAMM.get(ev).map((b, l) => `<beam number="${l + 1}">${b}</beam>`).join('') : ''}${notations(ev, n0, k === 0, tieIn, k === 0 ? lineMarks(score, st.id, m, pos0, dur) : '')}${k === 0 && (ev.lyric || ev.lyricV) ? lyricsXml(ev, lyrState) : ''}</note>`);
           });
         }
         }
@@ -519,6 +519,8 @@ function guessInst(name, program, clefs, sure) {
   return best;
 }
 export function fromMusicXML(xmlText) {
+  // (the spaces between tags are only layout: without them a big score parses in half the time)
+  if (xmlText.length > 200000) xmlText = xmlText.replace(/>\s+</g, '><');
   let doc = new DOMParser().parseFromString(xmlText, 'application/xml');
   if (doc.querySelector('parsererror')) {
     // (a stray character before the start, a stray "&", a DTD with its own names: tried once more without them)
@@ -630,6 +632,18 @@ export function fromMusicXML(xmlText) {
     const pend = part.staves.map(() => ({}));
     const openSpans = [];
     const lastAt = part.staves.map(() => null);
+    // (each voice's own staff, where it plainly has one — nearly all its notes there: its notes
+    // written on the other staff are cross-staff notes. A file using the same voice on both
+    // staves has none.)
+    const homeOf = new Map();
+    if (part.staves.length > 1) {
+      const cnt = new Map();
+      for (const n of pel.querySelectorAll('note')) { if (n.querySelector('rest') || n.querySelector('grace')) continue; const v = (n.querySelector('voice') || {}).textContent || '1', k = Math.max(1, +((n.querySelector('staff') || {}).textContent) || 1) - 1; if (!cnt.has(v)) cnt.set(v, []); const c = cnt.get(v); c[k] = (c[k] || 0) + 1; }
+      // (voices numbered by staff, 1–4 on the first and 5–8 on the second, as Stand and MuseScore write them)
+      const byNumber = [...cnt.keys()].some((v) => +v >= 5) && [...cnt.keys()].every((v) => +v >= 1 && +v <= 4 * part.staves.length);
+      if (byNumber) for (const v of cnt.keys()) homeOf.set(v, Math.floor((+v - 1) / 4));
+      else for (const [v, c] of cnt) { const tot = c.reduce((a, x) => a + (x || 0), 0), best = c.reduce((bi, x, i) => ((x || 0) > (c[bi] || 0) ? i : bi), 0); if ((c[best] || 0) >= tot * 0.8 && tot >= 4) homeOf.set(v, best); }
+    }
     score.spans = score.spans || [];
     for (let m = 0; m < nMeasures; m++) {
       const mel = measureEls[m];
@@ -746,9 +760,12 @@ export function fromMusicXML(xmlText) {
             }
             continue;
           }
-          const k = Math.min(part.staves.length, Math.max(1, +txt(el, 'staff') || 1)) - 1;
+          let k = Math.min(part.staves.length, Math.max(1, +txt(el, 'staff') || 1)) - 1;
           if (!part.staves[k]) continue;
           const voice = txt(el, 'voice') || '1';
+          // (a note of the other staff's voice written on this one: cross-staff, it stays in its voice)
+          let xs = 0;
+          { const home = homeOf.get(voice); if (home !== undefined && home !== k && Math.abs(home - k) === 1 && !q(el, 'rest')) { xs = k - home; k = home; } }
           if (voiceOf[k] === null) voiceOf[k] = voice;
           if (voice !== voiceOf[k] && !vMap[k].has(voice) && vMap[k].size < 3) vMap[k].set(voice, vMap[k].size + 2);
           const durF = ((+txt(el, 'duration') || 0) * 480) / divisions;
@@ -766,6 +783,7 @@ export function fromMusicXML(xmlText) {
           let ev = { id: newId(), t: type || 4, dots, rest: !!q(el, 'rest') };
           if (!type) { const v = valueOf(dur); if (v) { ev.t = v.t; ev.dots = v.dots; } }
           if (q(el, 'rest') && q(el, 'rest').getAttribute('measure') === 'yes') ev = { id: newId(), rest: true, full: true, t: 1, dots: 0 };
+          if (xs) ev.xs = xs;
           if (tm) ev.tup = { n: +txt(tm, 'actual-notes') || 3, m: +txt(tm, 'normal-notes') || 2, base: ev.t };
           // (a cue: another part's notes, small and not played; small notes, played)
           if ([...el.children].some((c) => c.tagName === 'cue')) ev.cue = true;
@@ -773,7 +791,8 @@ export function fromMusicXML(xmlText) {
           // the duration in the file decides when the note type does not match it (or there is none):
           // the value that has that length, a note of a tuplet, or, when nothing has it, tied notes
           let drop = false, split = false;
-          if (!ev.full && dur > 0 && !isChord && Math.abs(evTicks(ev) - dur) > 2) {
+          // (a written type a little off its duration — files that round their durations — keeps its type)
+          if (!ev.full && dur > 0 && !isChord && Math.abs(evTicks(ev) - dur) > 2 && !(type && Math.abs(evTicks(ev) - dur) <= evTicks(ev) * 0.1)) {
             const v = valueFor(dur) || valueFor(dur + 1) || valueFor(dur - 1) || valueFor(dur + 2) || valueFor(dur - 2);
             // (the file's own tuplet, when it is the one found)
             if (v && !(v.tup && ev.tup && v.tup.n === ev.tup.n && v.tup.m === ev.tup.m && v.t === ev.t)) { ev.t = v.t; ev.dots = v.dots; if (v.tup) ev.tup = v.tup; else delete ev.tup; }
@@ -991,5 +1010,27 @@ export function fromMusicXML(xmlText) {
     if (order.every((v, i) => v === i + 1)) continue;
     for (const ev of evs) { const ls = order.map((v) => lyricOf(ev, v)); delete ev.lyric; delete ev.lyricV; ls.forEach((l, i) => { if (l) setLyric(ev, i + 1, l); }); }
   }
+  repairImported(score);
   return migrateScore(score);
+}
+// Bars of a file that still do not add up (odd tuplets of one note, parts in another metre): a
+// tuplet group that is not whole becomes the nearest plain value, so its note is kept, and the bar
+// is fitted to the time.
+function repairImported(score) {
+  const plain = (ticks) => { let best = null; for (const t of [1, 2, 4, 8, 16, 32, 64]) for (const d of [0, 1, 2]) { const v = (1920 / t) * (2 - Math.pow(0.5, d)); if (!Number.isInteger(v)) continue; if (!best || Math.abs(v - ticks) < Math.abs(best.v - ticks)) best = { t, d, v }; } return best; };
+  for (const st of M0.allStaves(score)) for (const key of ['bars', 'v2', 'v3', 'v4']) {
+    const bars = st[key]; if (!bars) continue;
+    bars.forEach((bar, m) => {
+      if (!bar) return;
+      const time = M0.timeAt(score, m), total = M0.barTicks(time);
+      if (bar.reduce((a, e) => a + M0.ticksOf(e, time), 0) === total) return;
+      for (let i = 0; i < bar.length;) {
+        const e = bar[i]; if (!e.tup) { i++; continue; }
+        let j = i + 1; while (j < bar.length && bar[j].tup && bar[j].tup.n === e.tup.n && bar[j].tup.i !== 0) j++;
+        if (j - i !== e.tup.n) for (let k = i; k < j; k++) { const q = bar[k], v = plain(M0.evTicks(q)); delete q.tup; if (v) { q.t = v.t; q.dots = v.d; } }
+        i = j;
+      }
+      bars[m] = M0.fitBar(bar, time);
+    });
+  }
 }

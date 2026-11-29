@@ -7,7 +7,7 @@ import { pixGet, pixPut, pixHas, pixDel, lightGet, lightPut, lightKeys, lightDel
 // heavy scans, for the whole app: their pages are drawn one at a time, wherever they are drawn
 const HEAVY = { chain: Promise.resolve(), active: 0, fids: new Set(), lightening: new Set(), bg: null };
 import { db } from './db.js';
-import { drawNotebookPage, drawNotebookNumber, drawCover, PAGE_W as NB_W, PAGE_H as NB_H } from './notebook.js';
+import { drawNotebookPage, drawNotebookNumber, drawCover, PAGE_W as NB_W, PAGE_H as NB_H, PAGE_SHAPES, shapeOf } from './notebook.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 // drawn pages kept as pictures: up to this size, and only those slower than this to draw (ms)
@@ -184,7 +184,7 @@ async function openDocumentOne(file, known) {
     const cover = file.cover ? 1 : 0;
     const pages = (file.pages || 1) + cover;
     return {
-      pages, sizes: Array.from({ length: pages }, (_, i) => (file.pagesLand && file.pagesLand[i - cover] ? [NB_H, NB_W] : [NB_W, NB_H])), paper: true, cover: !!cover,
+      pages, sizes: Array.from({ length: pages }, (_, i) => (i >= cover && shapeOf(file, i - cover) ? [NB_W, Math.round(NB_W * PAGE_SHAPES[shapeOf(file, i - cover)].ratio)] : file.pagesLand && file.pagesLand[i - cover] ? [NB_H, NB_W] : [NB_W, NB_H])), paper: true, cover: !!cover,
       async render(i, canvas, w, h) {
         canvas.width = Math.round(w); canvas.height = Math.round(h);
         const g = canvas.getContext('2d');
@@ -192,7 +192,7 @@ async function openDocumentOne(file, known) {
         const pi = i - cover, W = canvas.width, H = canvas.height;
         // every page after the first is the same paper (only its number differs): drawn once and kept,
         // so a page coming in while the pages are moved is a picture copied, not lines drawn again
-        if (pi >= 1 && W <= H * 1.05) {
+        if (pi >= 1 && W <= H * 1.05 && !shapeOf(file, pi)) {
           const key = [(file.pagesTpl && file.pagesTpl[pi]) || file.template, JSON.stringify(file.opts || {}), file.paperColor || '', W, H].join('|');
           const c = paperKeep.get(key);
           if (c && c.width) { g.drawImage(c, 0, 0); drawNotebookNumber(g, file, pi, W, H); return; }

@@ -101,12 +101,13 @@ export async function exportPdf({ score, file, doc, withInk, onProgress, boxOf, 
 }
 
 // One page as a picture (JPEG), with or without the markings: { blob }
-export async function exportPicture({ score, doc, i, withInk, box, long = 2400 }) {
+export async function exportPicture({ score, doc, i, withInk, box, long = 2400, size = null }) {
   setPaperColor('#ffffff');
   await loadMusicFont();
   const [pw, ph] = doc.sizes[i];
   const k = long / Math.max(pw, ph);
-  const W = Math.round(pw * k), H = Math.round(ph * k);
+  // (size: exactly these pixels, a page for sharing at the size Instagram wants)
+  const W = size ? size[0] : Math.round(pw * k), H = size ? size[1] : Math.round(ph * k);
   const c = document.createElement('canvas');
   await doc.render(i, c, W, H);
   const g = c.getContext('2d');

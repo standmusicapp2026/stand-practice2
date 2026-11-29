@@ -10,11 +10,13 @@ import { INST, INSTRUMENTS, FAMILIES, ENSEMBLES, STAFF_SIZES, defaultStaffSize }
 import { layoutScore, drawPage, hitTest, timeAtX, xAtTime, drawGhost, HEAD_W, DYNAMICS, GL, clearMetrics, glyph, text, textWidth, gm, drawClef, drawKey, drawTime, drawBarline, drawRepeatStart, drawLine, TEXT_FONT } from './engrave.js';
 import { ScorePlayer, applyScoreSound, renderAudio } from './playback.js';
 import { tabTuning } from './tab.js';
+import { ARRANGE_FOR, arrangeScore } from './arrange.js';
 import { toMusicXML, toMXL, toPartsZip, readMusicFile } from './musicxml.js';
 import { sampler, SOUND_LABELS, ROOM_LABELS, DEFAULT_MIX } from '../sampler.js';
 import { db, uid, getSetting, setSetting } from '../db.js';
 import { loadMusicFont } from '../ink.js';
 import { unlock } from '../audio.js';
+import { noteNames, LANG } from '../i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -45,7 +47,7 @@ export const composeState = C;
 // =====================================================================
 export function initCompose(deps) {
   D = deps;
-  window.__compose = C; window.__composeRelayout = () => relayout(); window.__composeTest = { applySig: (k, v, st, m, to) => applySig(k, v, st, m, to), readTextBoxes: (r, c) => readTextBoxes(r, c), placeCaptureTexts: (r, a) => placeCaptureTexts(r, a), commitWrite, midiStep, pasteCapture: (st, m) => pasteCapture(st, m), moveSemis, moveNotes, selectBars: (a, b, m0, m1) => selectBars(a, b, m0, m1), transpose, transposeToKey, setDuration, renderTab: () => renderTab(), makePdf: (w) => makePdf(w), tapSelect: (x, y, a) => tapSelect(x, y, a), syncSelBar: () => syncSelBar(), copySel: () => copySel(), cutSel: () => cutSel(), pasteClip: (c, a) => pasteClip(c, a), respell: () => respell(), toggleCautionary: () => toggleCautionary() };
+  window.__compose = C; window.__composeRelayout = () => relayout(); window.__composeTest = { targetAt: (x, y) => targetAt(x, y), applySig: (k, v, st, m, to) => applySig(k, v, st, m, to), readTextBoxes: (r, c) => readTextBoxes(r, c), placeCaptureTexts: (r, a) => placeCaptureTexts(r, a), commitWrite, midiStep, pasteCapture: (st, m) => pasteCapture(st, m), moveSemis, moveNotes, selectBars: (a, b, m0, m1) => selectBars(a, b, m0, m1), transpose, transposeToKey, setDuration, renderTab: () => renderTab(), makePdf: (w) => makePdf(w), tapSelect: (x, y, a) => tapSelect(x, y, a), syncSelBar: () => syncSelBar(), copySel: () => copySel(), cutSel: () => cutSel(), pasteClip: (c, a) => pasteClip(c, a), respell: () => respell(), toggleCautionary: () => toggleCautionary() };
   // the compose tour starts with the first touch on the editor, not when the panel opens
   const composeEl = document.getElementById('compose');
   // The compose tour starts on the first real tap or stroke. It listens for the click (in the capture
@@ -367,7 +369,21 @@ function targetAt(clientX, clientY) {
   const beat = M.WHOLE / time[1];
   // a tuplet can start on any place of its plain note value (not only on the beat)
   const grid = tupN() ? M.baseTicks(C.tool.dur) : Math.min(DUR_TICKS(), beat * (time[1] === 8 ? 3 : 1));
-  const t = timeAtX(h.meas, pa.x, grid);
+  let t = timeAtX(h.meas, pa.x, grid);
+  // writing a melody note after note: a note put down just after the one written last goes right
+  // after it, even when the pen lands a little early or late (a step of the grid either way);
+  // further away, it goes where the pen is
+  const L = C.lastPen;
+  if (L && L.st === (h.staff.st.base || h.staff.st).id && L.v === (C.tool.voice || 1) && performance.now() - L.at < 120000) {
+    // (the place after it: in its bar, or the start of the next when it ended the bar)
+    const full = L.end >= M.barTicks(M.timeAt(C.score, L.m)), em = full ? L.m + 1 : L.m, et = full ? 0 : L.end;
+    if (em === h.meas.m && (em !== L.m || pa.x > L.x)) {
+      // (on the page: anywhere from the last note to three quarters of the way across the space after that place)
+      const ons = h.meas.onsets.slice().sort((a, b) => a.t - b.t), here = ons.find((o) => o.t === et), nx = ons.find((o) => o.t > et);
+      const lim = here ? here.x + 0.75 * ((nx ? nx.x : h.meas.x1 - 1) - here.x) : null;
+      if ((lim !== null && pa.x < lim && pa.x > here.x - 1.5) || Math.abs(t - et) <= grid) t = et;
+    }
+  }
   return { page: pa.i, staff: h.staff, meas: h.meas, t, p: clamp(h.p, -16, 26), x: pa.x, y: pa.y };
 }
 function noteFromTarget(tg) {
@@ -397,6 +413,28 @@ function preview(tg) {
   unlock();
   sampler.preview(soundOf(part, tg.meas.m), midi, 0.62, Math.min(0.9, (DUR_TICKS() / 480) * 0.45), part.mix || undefined);
 }
+// The name of a pitch as musicians of the app's language say it: letters (with H for B in German
+// and Polish, B for B♭), or do-re-mi where they sing it; the octave by number with letter names
+function pitchLabel(n) {
+  const nat = noteNames(LANG)[M.STEP_SEMI[((n.s % 7) + 7) % 7]], acc = n.a === 1 ? '♯' : n.a === -1 ? '♭' : n.a === 2 ? '𝄪' : n.a === -2 ? '𝄫' : '';
+  const solf = /^(D[oó]|R[eé]|Mi|F[aá]|Sol|L[aá]|Si)$/.test(nat);
+  let name = nat + acc;
+  if ((nat === 'H') && n.a === -1) name = 'B';
+  return solf ? name : name + (Math.floor(n.s / 7));
+}
+function drawNamePill(g, P, alpha) {
+  g.save(); g.globalAlpha = alpha;
+  g.font = `600 1.5px -apple-system, "Helvetica Neue", sans-serif`;
+  const w = g.measureText(P.text).width + 1.0, h = 2.0, x = P.x, y = P.y - h / 2;
+  g.fillStyle = 'rgba(22,24,29,0.82)'; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, 0.9) : g.rect(x, y, w, h); g.fill();
+  g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(P.text, x + 0.5, y + h / 2 + 0.05);
+  g.restore();
+}
+function fadeNamePill() {
+  if (!C.namePill) return; C.namePill.t0 = performance.now();
+  const step = () => { if (!C.namePill || C.placing) return; drawHover(); if (C.namePill) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
 function drawHover() {
   C.pages.forEach(clearOver);
   // the selected marking: a soft blue box around it
@@ -408,6 +446,10 @@ function drawHover() {
         g.beginPath(); g.roundRect ? g.roundRect(h.x0 - 0.4, h.y0 - 0.4, h.x1 - h.x0 + 0.8, h.y1 - h.y0 + 0.8, 0.5) : g.rect(h.x0 - 0.4, h.y0 - 0.4, h.x1 - h.x0 + 0.8, h.y1 - h.y0 + 0.8); g.fill(); g.stroke(); g.restore();
       }
     });
+  }
+  if (!C.placing && C.namePill && C.namePill.t0 && C.pages[C.namePill.page]) {
+    const a = 1 - (performance.now() - C.namePill.t0) / 900;
+    if (a > 0) drawNamePill(overCtx(C.namePill.page), C.namePill, Math.min(1, a * 1.6)); else C.namePill = null;
   }
   const tg = C.placing ? C.placing.tg : C.hover;
   if (!tg || C.mode !== 'write' || !C.score) return;
@@ -426,9 +468,10 @@ function drawHover() {
     const un = tgInst(tg) && tgInst(tg).unpitched;
     drawGhost(g, x, tg.staff.y, un ? 4 : tg.p, C.tool.dur, un ? null : acc, color);
     if (C.placing && !un) {
-      // the name of the note, so a slide up or down is easy to follow
-      g.save(); g.fillStyle = color;
-      text(g, M.noteName(n.s, n.a), x + HEAD_W + 1, tg.staff.y + 4 - tg.p / 2 - 1.4, 1.7, '-apple-system, sans-serif', '600'); g.restore();
+      // the name of the note, as it is written on this page and as musicians of the language say it
+      // ("F♯4", "Fá♯"), in a small label beside the pen; it stays a moment after the pen lifts
+      C.namePill = { page: tg.page, x: x + HEAD_W + 0.9, y: tg.staff.y + 4 - tg.p / 2 - 1.2, text: pitchLabel(shown), t0: 0 };
+      drawNamePill(g, C.namePill, 1);
     }
   }
   // the bar being written into
@@ -495,7 +538,7 @@ function wireInput() {
     C.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, start: hitBar(pa), moved: false, note: sn && !sn.rest ? sn : null };
   });
   const up = (e) => {
-    if (C.placing && C.placing.id === e.pointerId) { const pl = C.placing; C.placing = null; if (e.type !== 'pointercancel') commitWrite(pl.tg); drawHover(); return; }
+    if (C.placing && C.placing.id === e.pointerId) { const pl = C.placing; C.placing = null; if (e.type !== 'pointercancel') commitWrite(pl.tg); drawHover(); fadeNamePill(); return; }
     if (C.drag && C.drag.id === e.pointerId) { endDrag(e); }
   };
   box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
@@ -816,6 +859,8 @@ function commitWrite(tg) {
     newId = ev.id;
   });
   C.sel.clear(); if (newId) C.sel.add(newId); C.selBars = null;
+  // (where this note ends: the next one written just after it goes there, see targetAt)
+  { const f = newId && M.findEvent(C.score, newId); C.lastPen = f && !tupN() ? { st: (tg.staff.st.base || tg.staff.st).id, v: C.tool.voice || 1, m: f.m, end: f.pos + M.ticksOf(f.ev, M.timeAt(C.score, f.m)), x: tg.x, at: performance.now() } : null; }
   if (C.tool.acc !== null && !C.tool.accSticky) { C.tool.acc = null; renderTab(); }
   relayout(); syncSelBar();
   // a gentle word when the note is out of the instrument's range (it shows in red)
@@ -832,6 +877,19 @@ function commitWrite(tg) {
 // =====================================================================
 // Selection helpers and actions
 // =====================================================================
+// Cross-staff: the selected notes written on the next staff of their instrument (dir 1: below,
+// -1: above), or back on their own; they stay in their own staff's voice, beams and sound.
+function crossStaffSel(dir) {
+  const evs = selEvents().filter((f) => f.ev.notes && !f.ev.rest && f.part && f.part.staves.length > 1);
+  if (!evs.length) { hint('Select notes of a piano (or another instrument on two staves) first.'); return; }
+  edit(() => {
+    for (const f of evs) {
+      const si = f.part.staves.indexOf(f.st.base || f.st), cur = f.ev.xs || 0, want = cur + dir;
+      if (want === 0) delete f.ev.xs;
+      else if (Math.abs(want) === 1 && f.part.staves[si + want]) f.ev.xs = want;
+    }
+  }, { keepSel: true });
+}
 function selEvents() { return [...C.sel].map((id) => M.findEvent(C.score, id)).filter(Boolean).sort((a, b) => a.m - b.m || a.pos - b.pos); }
 // the staves a bar selection covers, top to bottom
 function selStaves() { if (!C.selBars) return []; return C.selBars.sts && C.selBars.sts.length ? C.selBars.sts : [C.selBars.st]; }
@@ -1400,6 +1458,12 @@ function syncSelBar() {
   const moreN = btn('Select more', () => { C.extend = !C.extend; moreN.classList.toggle('on', C.extend); hint(C.extend ? 'Tap the last note: everything up to it is selected. (Or drag from note to note in Select mode.)' : 'Taps select one note again.', 3000); }, 'i-plus');
   moreN.classList.toggle('on', !!C.extend);
   if (pitched) { btn('8va ▲', () => moveNotes(7), null, 'keep'); btn('8va ▼', () => moveNotes(-7), null, 'keep'); btn('Transpose…', openTranspose); }
+  // a piano's (harp's, organ's…) notes onto the other staff: cross-staff
+  if (pitched && f.part && f.part.staves.length > 1) {
+    const si = f.part.staves.indexOf(f.st.base || f.st), xs = f.ev.xs || 0;
+    if (xs) btn('Back to its staff', () => crossStaffSel(-xs), 'i-undo');
+    else { if (si > 0) btn('Onto the staff above', () => crossStaffSel(-1), 'i-up'); if (si < f.part.staves.length - 1) btn('Onto the staff below', () => crossStaffSel(1), 'i-down'); }
+  }
   if (evs.some((x) => x.ev.grace)) { btn('Grace ▲', () => graceStep(1), null, 'keep'); btn('Grace ▼', () => graceStep(-1), null, 'keep'); }
   finish();
 }
@@ -2196,9 +2260,23 @@ function renderTabBody() {
     }
     lab('Breaks after bar ' + (m === null ? '…' : m + 1));
     const bk = grid('three');
-    const setBrk = (kind) => { if (m === null) { hint('Select a bar first.'); return; } edit(() => { const q = C.score.measures[m]; if (q.brk === kind) delete q.brk; else q.brk = kind; }, { keepSel: true }); hint(C.score.measures[m].brk ? (kind === 'page' ? 'The next page starts after this bar.' : 'The next line starts after this bar.') : 'Break taken away.', 1800); };
-    bk.append(mbtn('Line', 'Start a new line after this bar', ms.brk === 'sys', () => setBrk('sys'), { textCls: '', small: 'break' }));
-    bk.append(mbtn('Page', 'Start a new page after this bar', ms.brk === 'page', () => setBrk('page'), { textCls: '', small: 'break' }));
+    // (a part shown on its own has breaks of its own: set here, they are the part's, not the score's;
+    // the first one copies the score's breaks into the part, so nothing moves by surprise)
+    const vpi = viewPartIndex(), vpart = vpi !== undefined ? C.score.parts[vpi] : null;
+    const brkNow = (mm) => (vpart && vpart.layout && vpart.layout.brk ? vpart.layout.brk[mm] : C.score.measures[mm] && C.score.measures[mm].brk) || null;
+    const setBrk = (kind) => {
+      if (m === null) { hint('Select a bar first.'); return; }
+      edit(() => {
+        if (vpart) {
+          const L = vpart.layout = vpart.layout || {};
+          if (!L.brk) { L.brk = {}; C.score.measures.forEach((q, i) => { if (q.brk) L.brk[i] = q.brk; }); }
+          if (L.brk[m] === kind) delete L.brk[m]; else L.brk[m] = kind;
+        } else { const q = C.score.measures[m]; if (q.brk === kind) delete q.brk; else q.brk = kind; }
+      }, { keepSel: true });
+      hint(brkNow(m) ? (kind === 'page' ? 'The next page starts after this bar.' : 'The next line starts after this bar.') + (vpart ? ' (In this part only.)' : '') : 'Break taken away.', 1800);
+    };
+    bk.append(mbtn('Line', 'Start a new line after this bar', brkNow(m) === 'sys', () => setBrk('sys'), { textCls: '', small: 'break' }));
+    bk.append(mbtn('Page', 'Start a new page after this bar', brkNow(m) === 'page', () => setBrk('page'), { textCls: '', small: 'break' }));
     const g3 = grid('three');
     g3.append(mbtn('Delete', 'Delete the selected bars', false, deleteBars, { textCls: '', small: 'bars' }));
     g3.append(mbtn('Clear', 'Empty the selected bars', false, clearBars, { textCls: '', small: 'bars' }));
@@ -2413,6 +2491,8 @@ function wireKeys() {
       relayout(); syncSelBar(); renderTab(); return;
     }
     // arrows: a semitone; with ⌘ an octave; with ⇧ a step of the scale
+    // (⌘⇧↑ / ⌘⇧↓: the note onto the staff above or below of the same instrument, as in Sibelius)
+    if ((k === 'ArrowUp' || k === 'ArrowDown') && (e.metaKey || e.ctrlKey) && e.shiftKey) { e.preventDefault(); crossStaffSel(k === 'ArrowUp' ? -1 : 1); return; }
     if (k === 'ArrowUp') { e.preventDefault(); if (e.metaKey || e.ctrlKey) moveNotes(7); else if (e.shiftKey) moveNotes(1); else moveSemis(1); return; }
     if (k === 'ArrowDown') { e.preventDefault(); if (e.metaKey || e.ctrlKey) moveNotes(-7); else if (e.shiftKey) moveNotes(-1); else moveSemis(-1); return; }
     const durKey = { 1: 64, 2: 32, 3: 16, 4: 8, 5: 4, 6: 2, 7: 1 }[k];   // the Sibelius keypad
@@ -2481,9 +2561,12 @@ function keysSheet() {
 function writeAfter(L) {
   const f = selEvents().pop(); if (!f) { hint('Select a note first: what you type goes after it.'); return; }
   const time = M.timeAt(C.score, f.m);
-  let m = f.m, pos = f.pos + M.ticksOf(f.ev, time);
+  // (a rest chosen by tapping it: what is typed starts there, as in Sibelius, Dorico and MuseScore;
+  // a rest just typed is gone past, like a note)
+  const onRest = f.ev.rest && f.ev.id !== C.lastTyped && C.sel.size === 1;
+  let m = f.m, pos = onRest ? f.pos : f.pos + M.ticksOf(f.ev, time);
   // (after a note of a tuplet: past the rest of its group, which stays whole)
-  if (f.ev.tup) { const bar = f.st.bars[f.m]; for (let i = f.i + 1; i < bar.length && bar[i].tup && !(bar[i].tup.i === 0); i++) pos += M.ticksOf(bar[i], time); }
+  if (f.ev.tup && !onRest) { const bar = f.st.bars[f.m]; for (let i = f.i + 1; i < bar.length && bar[i].tup && !(bar[i].tup.i === 0); i++) pos += M.ticksOf(bar[i], time); }
   if (pos >= M.barTicks(time)) { m++; pos = 0; if (m >= C.score.measures.length) edit(() => M.addBars(C.score, 1)); }
   // (the last note written, looking back past rests, decides the octave)
   let ref = null; { let q = { m: f.m, i: f.i, ev: f.ev }, guard = 0; while (q && guard++ < 64) { if (q.ev.notes && q.ev.notes.length) { ref = q.ev.notes[0].s; break; } q = M.prevEvent(C.score, f.st, q.m, q.i); } }
@@ -2492,7 +2575,7 @@ function writeAfter(L) {
   if (L !== null) { let s = Math.floor(ref / 7) * 7 + L; if (s - ref > 3) s -= 7; if (ref - s > 3) s += 7; n = { s, a: M.keyAlter(M.keyAt(C.score, m), s) }; }
   let id = null;
   edit(() => { const ev = n ? { id: M.newId(), t: C.tool.dur, dots: C.tool.dots, notes: [n] } : { id: M.newId(), rest: true, keep: true, t: C.tool.dur, dots: C.tool.dots }; M.writeEvent(C.score, f.st, m, pos, ev); id = ev.id; });
-  C.sel.clear(); if (id) C.sel.add(id); relayout(); syncSelBar();
+  C.sel.clear(); if (id) C.sel.add(id); C.lastTyped = id; relayout(); syncSelBar();
   if (n) { unlock(); sampler.preview(soundOf(f.part, f.m), M.midiOf(n.s, n.a), 0.6, 0.4, f.part.mix || undefined); }
 }
 // a note added to the chord of the selected one: by its letter (the nearest above), or by an
@@ -2582,6 +2665,9 @@ function wirePanels() {
     cats.append(b);
   }
   $('#cnOpenGallery').addEventListener('click', () => openNewScore());
+  // ---- arranging: from Instruments
+  $('#cpArrangeBtn').addEventListener('click', () => { D.showPanel('cparrange'); renderArrange(); });
+  $('#arrGo').addEventListener('click', () => makeArrangement());
   // closing the instrument list while choosing for a new score goes back to the new score
   $('#panel-cpinst [data-close]').addEventListener('click', () => { if (C.addFor === 'new') { $('#newScore').hidden = false; renderNew(); } });
   $('#nsCancel').addEventListener('click', () => { $('#newScore').hidden = true; });
@@ -2617,6 +2703,7 @@ function wirePanels() {
     if (p === 'cpmix') renderMixer();
     if (p === 'cplayout') renderLayout();
     if (p === 'cpexport') renderExport();
+    if (p === 'cparrange') renderArrange();
     if (p === 'cpcapture') { /* fresh each time */ }
   });
   // ---- layout
@@ -2868,6 +2955,56 @@ function renderInstPanel() {
     grid.append(b);
   }
 }
+const tr = (x) => (globalThis.__tr ? globalThis.__tr(x) : x);
+// ---- Arrange: the score written again for another ensemble, as a new score
+let arrPick = 'stringquartet';
+function renderArrange() {
+  if (!C.score) return;
+  const box = $('#arrList'); box.textContent = '';
+  const groups = [...new Set(ARRANGE_FOR.map((e) => e.group))];
+  for (const g of groups) {
+    const head = el('div', 'ctl-head'); head.append(el('span', '', g)); box.append(head);
+    const grid = el('div', 'cp-arrgrid');
+    for (const e of ARRANGE_FOR.filter((x) => x.group === g)) {
+      const b = el('button', e.id === arrPick ? 'on' : '');
+      // (what each instrument is, in order: "Violin, Violin, Viola, Violoncello")
+      const cnt = new Map(); for (const i of e.insts) cnt.set(i, (cnt.get(i) || 0) + 1);
+      b.append(el('b', '', e.name), el('span', '', [...cnt].map(([i, n]) => (n > 1 ? n + ' × ' : '') + tr(INST[i].name)).join(', ')));
+      b.addEventListener('click', () => { arrPick = e.id; $$('#arrList button').forEach((x) => x.classList.toggle('on', x === b)); });
+      grid.append(b);
+    }
+    box.append(grid);
+  }
+  getSetting('arrangeBy', '').then((v) => { if (!$('#arrBy').value) $('#arrBy').value = v || ''; });
+  const sel = $('#arrTune'); sel.textContent = '';
+  sel.append(Object.assign(el('option', '', 'Found automatically'), { value: '' }));
+  C.score.parts.forEach((p, i) => { if (INST[p.inst] && !INST[p.inst].unpitched) sel.append(Object.assign(el('option', '', p.name), { value: String(i) })); });
+}
+async function makeArrangement() {
+  if (!C.score) return;
+  const ens = ARRANGE_FOR.find((e) => e.id === arrPick) || ARRANGE_FOR[0];
+  let score;
+  try { score = arrangeScore(C.score, { ensemble: ens.id, melodyPart: $('#arrTune').value === '' ? null : +$('#arrTune').value }); }
+  catch (err) { console.error(err); D.toast(err.message || 'This score could not be arranged.', 3500); return; }
+  score.layout.staffMm = defaultStaffSize(score.parts.reduce((a, p) => a + p.staves.length, 0));
+  // (the arranger's credit, under the composer: "arr. Name"; remembered for next time)
+  const by = $('#arrBy').value.trim();
+  setSetting('arrangeBy', by);
+  if (by) score.arranger = /^arr\b/i.test(by) ? by : 'arr. ' + by; else delete score.arranger;
+  try { flushLayoutNames(); } catch {}
+  await save(true).catch(() => {});
+  D.hidePanel();
+  await openScoreObject(score);
+  D.toast(`Arranged for ${ens.name}. The original score is kept in your library.`, 4000);
+}
+// a score made here (an arrangement) kept with the others and opened
+async function openScoreObject(score) {
+  const fileId = uid(), id = uid();
+  await db.put('files', { id: fileId, kind: 'comp', data: score });
+  await db.put('scores', { id, fileId, kind: 'comp', title: score.title, composer: score.composer, pages: 1, added: Date.now(), opened: Date.now(), lastPage: 0, seconds: 0, thumb: null });
+  await openComposition(id);
+  saveSoon(true);
+}
 function renderMixer() {
   if (!C.score) return;
   const snd = C.score.sound = C.score.sound || { room: 'hall', roomMix: 1, tuning: 440 };
@@ -2923,13 +3060,16 @@ function renderLayout() {
   $('#lyPage').value = C.score.layout.page || 'A4'; $('#lyOrient').value = C.score.layout.landscape ? '1' : '0';
   $('#lyConcert').checked = C.score.layout.concert !== false; $('#lyHide').checked = !!C.score.layout.hideEmpty;
   const box = $('#lyStaff'); box.textContent = '';
+  // (showing one part: its own staff size, for the player's part; the score keeps its own)
+  const vpi = viewPartIndex(), vpart = vpi !== undefined ? C.score.parts[vpi] : null;
+  const curMm = vpart ? (vpart.layout && vpart.layout.staffMm) || Math.max(7, C.score.layout.staffMm || 7) : C.score.layout.staffMm;
   for (const s of STAFF_SIZES) {
-    const b = el('button', Math.abs(s.mm - C.score.layout.staffMm) < 0.01 ? 'on' : '');
+    const b = el('button', Math.abs(s.mm - curMm) < 0.01 ? 'on' : '');
     b.append(el('b', '', s.mm + ' mm'), el('span', '', s.use));
-    b.addEventListener('click', () => { edit(() => { C.score.layout.staffMm = s.mm; }, { keepSel: true }); renderLayout(); });
+    b.addEventListener('click', () => { edit(() => { if (vpart) { vpart.layout = vpart.layout || {}; vpart.layout.staffMm = s.mm; } else C.score.layout.staffMm = s.mm; }, { keepSel: true }); renderLayout(); });
     box.append(b);
   }
-  $('#lyStaffVal').textContent = C.score.layout.staffMm + ' mm';
+  $('#lyStaffVal').textContent = curMm + ' mm' + (vpart ? ' · ' + vpart.name : '');
   // the distances: the standard unless chosen (shown in spaces and in millimetres on paper)
   const L = C.score.layout, sp = (L.staffMm || 7) / 4, multi = C.score.parts.length > 1 || C.score.parts.some((p) => p.staves.length > 1);
   const sg = +L.staffGap || 7, yg = +L.sysGap || (multi ? 11 : 8.5);

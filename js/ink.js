@@ -6,7 +6,7 @@
 //   mask        a precise whiteout of printed shapes found by the smart eraser
 import { getStroke } from '../vendor/perfect-freehand.mjs';
 import { db } from './db.js';
-import { strokeOptions, paintKind, drawNib, drawPicture, drawTextBox, tbHeight, setAssetReady, PEN_WIDTH, drawTape, tapeBounds, tapeHit, drawShape, drawBackground } from './inkx.js';
+import { strokeOptions, paintKind, drawNib, drawPicture, drawTextBox, tbHeight, setAssetReady, PEN_WIDTH, drawTape, tapeBounds, tapeHit, drawShape, drawBackground, loadWebFonts } from './inkx.js';
 export { preloadAssets } from './inkx.js';
 
 export const COLORS = ['#16181d', '#5b616e', '#d12f2f', '#ea7a17', '#e6b800', '#2f9e55', '#0f8f8f', '#2b6fd6', '#1f3a8f', '#7b3fc4', '#d23c8f', '#7a4b2a'];
@@ -32,7 +32,8 @@ const STAMP_BY_KEY = Object.fromEntries(STAMPS.map((s) => [s.k, s]));
 
 let fontReady = null;
 export function loadMusicFont() {
-  if (!fontReady) fontReady = document.fonts ? document.fonts.load('40px Bravura').catch(() => {}) : Promise.resolve();
+  // (with the typefaces that come with Stand, which the layouts are set in)
+  if (!fontReady) fontReady = document.fonts ? Promise.all([document.fonts.load('40px Bravura').catch(() => {}), loadWebFonts()]) : Promise.resolve();
   return fontReady;
 }
 
@@ -319,7 +320,7 @@ export function transformItem(s, dx, dy, k, ox, oy) {
   if (s.t === 'shape') return { ...s, x: tx(s.x), y: ty(s.y), w: s.w * k, h: s.h * k };
   if (s.t === 'bg') return s;
   if (s.t === 'tape') return { ...s, x0: tx(s.x0), y0: ty(s.y0), x1: tx(s.x1), y1: ty(s.y1), w: s.w * k };
-  if (s.t === 'tb') return measureTextBox({ ...s, x: tx(s.x), y: ty(s.y), w: s.w * k, fs: s.fs * k });
+  if (s.t === 'tb') return measureTextBox({ ...s, x: tx(s.x), y: ty(s.y), w: s.w * k, fs: s.fs * k, ...(s.mh ? { mh: s.mh * k } : {}) });
   return { ...s, s: s.s * k, p: s.p.map((p) => [+tx(p[0]).toFixed(5), +ty(p[1]).toFixed(5), p[2]]) };
 }
 
@@ -467,7 +468,7 @@ export class InkLayer {
     const live2 = LIVE.get(this.key);   // (written to while reading)
     const stored = live2 ? live2.items.slice() : rec ? (rec.items || rec.strokes || []).map(normalise) : [];
     // anything added while loading is kept on top of what was stored
-    this.items = this.touched ? [...stored, ...this.items] : stored;
+    this.items = this.fitText(this.touched ? [...stored, ...this.items] : stored);
     if (this.items.some((s) => s.t === 'stamp' || (s.t === 'shape' && s.k === 'mus'))) await loadMusicFont();
     this.ready = true;
     // (pages coming in while the pages are moved quickly: their markings are drawn one page a frame)
@@ -622,8 +623,22 @@ export class InkLayer {
   }
   flushErase() { if (!this.erasing) return; this.erasing = false; this.redraw(); this.save(); }
   // (things added at the end are new: they go in the layer being written in; undo passes raw)
+  // A text box's height (kept with it, for choosing and moving it) is measured on a page of A4's shape;
+  // on a page of another shape (sideways, a square or a story for sharing) it is measured again for
+  // that page, so the box chosen fits the words drawn.
+  fitText(items) {
+    const W = this.fullW, H = this.fullH; if (!(W > 0 && H > 0) || Math.abs(H / W - 1.4142) < 0.01) return items;
+    let out = items;
+    items.forEach((s, i) => {
+      if (s.t !== 'tb') return;
+      const h = +tbHeight(s, 1000, (1000 * H) / W).toFixed(5);
+      if (Math.abs((s.h || 0) - h) > 1e-4) { if (out === items) out = items.slice(); out[i] = { ...s, h }; }
+    });
+    return out;
+  }
   setItems(items, raw) {
     if (!raw && activeLy) { const had = new Set(this.items); for (let i = this.items.length; i < items.length; i++) if (!had.has(items[i])) items[i] = tagNew({ ...items[i] }); }
+    { const f = this.fitText(items); if (f !== items) for (let i = 0; i < f.length; i++) items[i] = f[i]; }
     this.items = items; this.redraw(); this.save();
   }
 }

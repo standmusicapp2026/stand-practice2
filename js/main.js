@@ -9,16 +9,17 @@ import { ScalePlayer, SCALE_TYPES } from './scales.js';
 import { Recorder, Player, computePeaks, peakOf, ROOMS } from './recorder.js';
 import { VideoRecorder, decodeVideoAudio, videoThumb, devShape } from './video.js';
 import { paintCover, COVER_PHOTOS, PHOTO_CATS, photoById } from './covers.js';
-import { drawNotebookPage, drawCover, PAPER_GROUPS, PAPER_TYPES, RASTRAL, COVER_STYLES, COVER_COLORS, systemsPerPage, PAGE_W as NB_PW, PAGE_H as NB_PH } from './notebook.js';
+import { drawNotebookPage, drawCover, PAPER_GROUPS, PAPER_TYPES, RASTRAL, COVER_STYLES, COVER_COLORS, systemsPerPage, PAGE_W as NB_PW, PAGE_H as NB_PH, PAGE_SHAPES, shapeOf } from './notebook.js';
 import { usableFiles, filesAsPictures } from './addpages.js';
 import { initNotes, renderNotes, noteId, openNote, closeAllNotes } from './notes.js';
 import { cleanLines, cleanEdges, eraseCrossings } from './picker-lines.js';
 import { openDocument, sizesKey, makeThumb, looksBlack, looksBlank, readScoreInfo, findComposer, findSplit, PAPERS, mapDoc, contentBox, unionBox, commonGaps, pageGaps } from './score.js';
 import { openCropper, openCutter, openGluer } from './pagetools.js';
-import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad } from './inkx.js';
+import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad, tbFitFs, testPicture } from './inkx.js';
 import { ELEMENTS, ELEMENT_CATS, elementAspect } from './elements.js';
 import { snapMove, guidesFor, distribute } from './guides.js';
 import { engrave } from './engrave.js';
+import { editorialLayouts, rhythmLayouts, socialLayouts, editorialMore, wash, WASH_KEYS } from './edlayouts.js';
 import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
 import { PracticeHost, fetchPractice, hasKnownIpad, askIpad } from './sync.js';
 import { initPhoneScores } from './phonescores.js';
@@ -2148,6 +2149,7 @@ function staleFor(i, key) {
 let layoutToken = 0;
 async function layout(fade) {
   if (!V.doc) return;
+  runReserve();
   const token = ++layoutToken;
   if (SCROLL()) return layoutScroll(token);
   V.spread = spreadSize();
@@ -4426,6 +4428,17 @@ function makeSelection(entry, idx) {
       Sel.box = d.b0; if (d.f0) Sel.fr = d.f0; placeSelection(); entry.layer.redraw();
       // a tap on a chosen text box: write in it
       if (d.mode === 'move' && tb && NBK() && Sel.idx.length === 1) { const i = Sel.idx[0]; clearSelection(); startTextBox(entry, null, i); }
+      // a tap inside a chosen group, on one of its words or on its empty photo place: write in it, or
+      // choose the photo, without ungrouping (as in Canva, where a group is entered by tapping into it)
+      if (d.mode === 'move' && NBK() && Sel.idx.length > 1 && !Sel.crop) {
+        const its = entry.layer.items, g0 = its[Sel.idx[0]] && its[Sel.idx[0]].grp;
+        if (g0 && Sel.idx.every((i) => its[i] && its[i].grp === g0)) {
+          const fx = d.p0[0] / d.PS[0], fy = d.p0[1] / d.PS[1];
+          const hit = [...Sel.idx].reverse().find((i) => !its[i].lock && (its[i].t === 'tb' || (its[i].t === 'img' && !its[i].id)) && itemHit(its[i], fx, fy, 0.004, 1, 1));
+          if (hit != null && its[hit].t === 'tb') { clearSelection(); startTextBox(entry, null, hit); return; }
+          if (hit != null) { placeFor = { entry, i: hit }; $('#insPlace').click(); return; }
+        }
+      }
       // a double tap on a photo: crop it (move and zoom it inside its frame), as in Canva
       if ((d.mode === 'move' || d.mode === 'pan') && pic && pic.id) { if (performance.now() - (Sel.tapT || 0) < 400) { Sel.tapT = 0; setCrop(!Sel.crop); } else Sel.tapT = performance.now(); }
       if (Sel.crop && pic) cropGhost(entry, entry.layer.items[Sel.idx[0]], pageSize(entry.inner.getBoundingClientRect()));
@@ -4434,9 +4447,10 @@ function makeSelection(entry, idx) {
     if (d.into >= 0) {
       // dropped on a frame: the frame takes the photo (cropped to fill it) and the photo goes
       const before = entry.layer.items.slice(), filled = fillFrame(before[d.into], d.out[0], d.PS);
-      const after = before.map((x, i) => (i === d.into ? filled : x)).filter((_, i) => !Sel.idx.includes(i));
+      let after = before.map((x, i) => (i === d.into ? filled : x)).filter((_, i) => !Sel.idx.includes(i));
+      after = fillLinks(after, after.indexOf(filled), d.PS);
       entry.layer.setItems(after); pushUndo(entry.layer.key, before, after.slice());
-      makeSelection(entry, [after.indexOf(filled)]);
+      makeSelection(entry, [after.findIndex((x) => x.id === filled.id && x.x === filled.x && x.y === filled.y)]);
       inkHint('The photo is in the frame. Double-tap it to move or zoom the photo inside.', 3200);
       return;
     }
@@ -4644,8 +4658,37 @@ function coverCrop(s, iw, ih, PS) {
 // A frame given a photo: its place, shape and style stay; the photo (and its look) fills it
 function fillFrame(frame, photo, PS) {
   const n = picSize(photo.id) || [1, 1];
-  const { pop, ...rest } = frame;   // (a pop-out painted for another photo would not fit this one)
-  return { ...rest, id: photo.id, cr: coverCrop(frame, n[0], n[1], PS), ...(photo.f ? { f: photo.f } : {}) };
+  const { pop, f, ...rest } = frame;   // (a pop-out painted for another photo would not fit this one)
+  const look = frameLook(frame, photo);
+  return { ...rest, id: photo.id, cr: coverCrop(frame, n[0], n[1], PS), ...(look ? { f: look } : {}) };
+}
+// The look a photo takes in a frame: the layout's own for that frame (frame.look: black and white, soft
+// and out of focus…), else the photo's own, else the one the frame had. (An empty place's colour, a
+// string in f, is never kept as a look: the photo's adjustments would be spread over it.)
+function frameLook(frame, photo) {
+  if (frame.look) return { ...LOOK_DEFAULT, ...frame.look };
+  if (photo && photo.f && typeof photo.f === 'object') return photo.f;
+  return frame.f && typeof frame.f === 'object' ? frame.f : undefined;
+}
+// Frames linked by a layout (the same link: a sharp strip over a soft copy of the same photo, the same
+// photo in three columns): one photo for all of them, covering the box round them all as one picture;
+// each frame shows the part of it that lies under it, so a strip lines up with the photo around it.
+function fillLinks(items, i, PS) {
+  const s = items[i]; if (!s || s.t !== 'img' || !s.link || !s.id) return items;
+  const n = picSize(s.id) || [1, 1], out = items.slice();
+  const mates = out.map((x, j) => (x && x.t === 'img' && x.link === s.link ? j : -1)).filter((j) => j >= 0);
+  if (mates.length < 2) return items;
+  const put = (j, cr) => { const { pop, f, ...r } = out[j]; const look = j === i ? (f && typeof f === 'object' ? f : undefined) : frameLook(out[j], null); out[j] = { ...r, id: s.id, cr, ...(look ? { f: look } : {}) }; };
+  // (the photo covers the box round all of them, as one picture; each frame shows its own part of it)
+  const ux0 = Math.min(...mates.map((j) => out[j].x - out[j].w / 2)), uy0 = Math.min(...mates.map((j) => out[j].y - out[j].h / 2));
+  const ux1 = Math.max(...mates.map((j) => out[j].x + out[j].w / 2)), uy1 = Math.max(...mates.map((j) => out[j].y + out[j].h / 2));
+  const U = { x: (ux0 + ux1) / 2, y: (uy0 + uy1) / 2, w: ux1 - ux0, h: uy1 - uy0 }, c = coverCrop(U, n[0], n[1], PS);
+  const u = (x) => c[0] + ((x - ux0) / U.w) * (c[2] - c[0]), v = (y) => c[1] + ((y - uy0) / U.h) * (c[3] - c[1]);
+  for (const j of mates) {
+    const S = out[j], sx0 = S.x - S.w / 2, sy0 = S.y - S.h / 2;
+    put(j, S.rot ? coverCrop(S, n[0], n[1], PS) : [u(sx0), v(sy0), u(sx0 + S.w), v(sy0 + S.h)].map((q) => +clamp(q, 0, 1).toFixed(5)));
+  }
+  return out;
 }
 // The topmost frame under a point (page fractions) that a dragged photo could drop into: an empty
 // photo place, or a photo in a shape or word (never a plain photo: photos may overlap freely)
@@ -4861,6 +4904,7 @@ window.__ed = {
   select: (idx) => { const e = centreEntry(); INK.tool = 'select'; syncInkBar(); makeSelection(e, idx); },
   page: () => { const e = centreEntry(); const r = e.inner.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height, PS: pageSize(r) }; },
   undo, redo, undoLen: () => V.undo.length,
+  fitFs: (it) => { const e = centreEntry(); const PS = pageSize(e.inner.getBoundingClientRect()); return tbFitFs(it, PS[0], PS[1]); },
   // one thing drawn alone on white at W × H; the colours at some points (fractions of the page)
   pixels: (it, W, H, pts) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); drawItem(g, it, W, H, false); return pts.map(([x, y]) => [...g.getImageData(Math.round(x * W), Math.round(y * H), 1, 1).data.slice(0, 3)]); },
 };
@@ -4877,6 +4921,8 @@ async function insertPictures(files, at) {
   // an empty photo place (or a frame) chosen: the photo goes into it, as in Canva
   { const fr = !at && imgs.length === 1 && Sel.entry && Sel.idx.length === 1 ? Sel.entry.layer.items[Sel.idx[0]] : null;
     if (fr && fr.t === 'img' && !fr.id) { placeFor = { entry: Sel.entry, i: Sel.idx[0] }; return placePicture(imgs[0]); } }
+  // (a photo dropped on a frame, an empty photo place or a photo in a shape, goes into it)
+  if (at && at.entry && at.entry.layer && imgs.length === 1) { const fi = frameAt(at.entry, at.p[0], at.p[1], -1); if (fi >= 0) { placeFor = { entry: at.entry, i: fi }; return placePicture(imgs[0]); } }
   const entry = at ? at.entry : centreEntry(); if (!entry || !entry.layer) return false;
   await entry.layer.loaded;
   if (!V.inking) setInking(true);
@@ -5093,6 +5139,8 @@ function setBackground(ch) {
 const LC = { paper: '#fbf8f2', ink: '#1f2430', soft: '#6b6f7a', gold: '#8a6a3a', rule: '#ddd3c2', navy: '#1c2433', gold2: '#c9a96a', blue: '#2f4b7c', pale: '#eef2f8' };
 // a text box measured for the page it goes on (sideways pages are wider than tall)
 const tbP = (land) => (style, x, y, txt, extra = {}) => measureTextBox({ ...tbFromStyle(style, x, y, txt), ...extra, x, y }, land ? 1414 : 1000, land ? 1000 : 1414);
+// the same for a page of any shape, W × H
+const tbD = (W, H) => (style, x, y, txt, extra = {}) => measureTextBox({ ...tbFromStyle(style, x, y, txt), ...extra, x, y }, W, H);
 // one thing under another, each placed below the last: [style, text, extra, space after]
 function flowTb(T, x, y, w, parts) {
   const items = [];
@@ -6076,12 +6124,12 @@ const LAYOUTS = [
   } },
   // ---- for sharing
   { k: 'polaroids', cat: 'social', label: 'Polaroid wall', make: () => [
-    { t: 'bg', c: '#f1ece4', pat: 'dots', a: 1 },
-    tb('note', 0.1, 0.05, 'this year in music', { w: 0.8, al: 'center', fs: 0.05, c: '#3d2e22' }),
-    ...[[0.3, 0.3, -0.08], [0.7, 0.28, 0.06], [0.28, 0.62, 0.05], [0.72, 0.64, -0.05]].map(([x, y, r]) => ({ t: 'img', id: null, x, y, w: 0.36, h: 0.2, rot: r, cr: [0, 0, 1, 1], a: 1, fr: 'polaroid', rr: 0 })),
-    { t: 'tape', x0: 0.24, y0: 0.18, x1: 0.36, y1: 0.18, w: 0.02, c: '#f4a3a3', pat: 'stripes', a: 0.85 },
-    { t: 'tape', x0: 0.64, y0: 0.16, x1: 0.76, y1: 0.16, w: 0.02, c: '#7fd1cc', pat: 'dots', a: 0.85 },
-    tb('note', 0.1, 0.86, 'first recital · summer course · new bow', { w: 0.8, al: 'center', fs: 0.03, c: '#5b4636' }),
+    { t: 'bg', c: '#efebe4', pat: '', a: 1 },
+    tb('body', 0.1, 0.05, 'This year in music', { w: 0.8, al: 'center', ff: 'playfair', i: 1, fs: 0.05, lh: 1.1, c: '#1c1a18', fit: 1, mh: 0.07 }),
+    ...[[0.3, 0.3, -0.08], [0.7, 0.28, 0.06], [0.28, 0.62, 0.05], [0.72, 0.64, -0.05]].map(([x, y, r]) => ({ t: 'img', id: null, x, y, w: 0.36, h: 0.2, rot: r, cr: [0, 0, 1, 1], a: 1, fr: 'polaroid', rr: 0, f: '#bab4aa', look: { bw: 1, c: 0.12 } })),
+    { t: 'tape', x0: 0.24, y0: 0.18, x1: 0.36, y1: 0.18, w: 0.02, c: '#d8cdbb', pat: 'plain', a: 0.85 },
+    { t: 'tape', x0: 0.64, y0: 0.16, x1: 0.76, y1: 0.16, w: 0.02, c: '#d8cdbb', pat: 'plain', a: 0.85 },
+    tb('body', 0.1, 0.875, 'First recital · summer course · a new bow', { w: 0.8, al: 'center', ff: 'inter', fs: 0.0115, caps: 1, ls: 0.25, b: 1, lh: 1.4, c: '#1c1a18' }),
   ] },
   { k: 'cover', cat: 'social', label: 'Magazine cover', make: () => [
     { t: 'img', id: null, x: 0.5, y: 0.5, w: 1, h: 1, rot: 0, cr: [0, 0, 1, 1], a: 1, fr: '', rr: 0 },
@@ -6353,23 +6401,26 @@ const KID_LAYOUTS = [
     return out;
   } },
   { k: 'k-parents', cat: 'teach', label: 'Lesson news for parents', make: () => {
-    const T = tbP(false), out = [{ t: 'bg', c: K.paper, pat: '', a: 1 },
-      shp('blob', 0.33, 0.25, 0.56, 0.3, K.peach, { rot: -0.2 }),
-      pic(0.31, 0.25, 0.42, 0.36, 'arch', '#d9a98a', { fr: 'shadow' }),
-      disc(0.76, 0.18, 0.27, K.mint), pic(0.76, 0.18, 0.24, 0.24 / 1.414, 'circle', '#9cc4b2', { ol: '#ffffff', olw: 0.008 }),
-      pic(0.7, 0.37, 0.2, 0.2 / 1.414, 'circle', '#a9b8de', { ol: '#ffffff', olw: 0.008, fr: 'shadow' }),
-      elx('sparkles', 0.9, 0.33, 0.07, K.orange), washi(0.18, 0.08, 0.3, 0.06, K.coral, 'dots')];
-    out.push(T('spaced', 0.07, 0.47, 'For parents · week of …', { w: 0.86, al: 'left', c: K.coral, fs: 0.016, ff: 'round', b: 1 }),
-      T('heading', 0.07, 0.492, 'This week in lessons', { w: 0.86, ff: 'round', b: 1, fs: 0.05, c: K.ink }));
-    const cards = [['We learnt', K.teal, K.mint, 'The new bow hold, two new notes on the A string, and the first line of “Go tell Aunt Rhody”.'],
-      ['Please practise', K.coral, K.blush, 'Five minutes a day: the open-string song, slowly, then the new line with the CD.'],
-      ['Coming up', K.blue, K.sky, 'Class concert on Saturday 3 May at 11. Wear something comfy and bring a friend!']];
-    cards.forEach(([h, col, pale, txt], i) => {
-      const y = 0.56 + i * 0.11;
-      out.push(rbox(0.07, y, 0.86, 0.095, pale), rbox(0.095, y + 0.02, 0.2, 0.034, col), tcen(T, 'heading', 0.195, y + 0.037, 0.2, h, { ff: 'round', b: 1, fs: 0.0165, c: '#ffffff' }),
-        T('body', 0.32, y + 0.017, txt, { w: 0.58, ff: 'avenir', fs: 0.0175, c: K.ink, lh: 1.35 }));
+    // (for grown-ups: a newsletter, not a children's page: warm paper, photos in black and white, thin rules)
+    const T = tbP(false), w = (x, y, ww, txt, o = {}) => T('body', x, y, txt, { w: ww, ff: 'inter', fs: 0.0145, b: 0, i: 0, caps: 0, ls: 0, lh: 1.45, al: 'left', c: '#1c1a18', ...o });
+    const out = [{ t: 'bg', c: '#f3efe8', pat: '', a: 1 },
+      w(0.07, 0.04, 0.5, 'Cello studio · news for parents', { fs: 0.0102, caps: 1, ls: 0.25, b: 1 }),
+      w(0.55, 0.04, 0.38, 'Week of …', { fs: 0.0102, caps: 1, ls: 0.25, b: 1, al: 'right' }),
+      rule(0.07, 0.065, 0.86, '#1c1a18', 0.0012),
+      w(0.07, 0.08, 0.86, 'This week in lessons', { ff: 'playfair', fs: 0.056, lh: 1.05, fit: 1, mh: 0.075 }),
+      pic(0.3, 0.315, 0.46, 0.3, '', '#bab4aa', { look: { bw: 1, c: 0.14 } }),
+      pic(0.765, 0.24, 0.33, 0.15, '', '#c9c3b9', { look: { bw: 1, c: 0.14 } }),
+      pic(0.765, 0.395, 0.33, 0.14, '', '#c9c3b9', { look: { bw: 1, c: 0.14 } })];
+    const cards = [['We learnt', 'The new bow hold, two new notes on the A string, and the first line of “Go tell Aunt Rhody”.'],
+      ['Please practise', 'Five minutes a day: the open-string song, slowly, then the new line with the recording.'],
+      ['Coming up', 'Class concert on Saturday 3 May at 11. Comfortable clothes; friends and family welcome.']];
+    cards.forEach(([h, txt], i) => {
+      const y = 0.505 + i * 0.12;
+      out.push(w(0.07, y, 0.06, '0' + (i + 1), { ff: 'playfair', fs: 0.03, c: '#8e1c1c', lh: 1 }), w(0.15, y + 0.002, 0.25, h, { fs: 0.0105, caps: 1, ls: 0.22, b: 1 }),
+        w(0.15, y + 0.025, 0.78, txt, { ff: 'cormorant', fs: 0.021, lh: 1.35, fit: 1, mh: 0.075 }), rule(0.07, y + 0.105, 0.86, '#cfc8bd', 0.0009));
     });
-    out.push(T('sticky', 0.07, 0.91, 'Proud moment: …', { w: 0.46, fs: 0.02, rot: -0.03 }), T('signature', 0.49, 0.91, 'Your teacher', { w: 0.44, al: 'right', c: K.ink, fs: 0.039 }));
+    out.push(w(0.07, 0.885, 0.5, 'A proud moment: …', { ff: 'playfair', i: 1, fs: 0.022 }), w(0.5, 0.885, 0.43, 'Your teacher', { ff: 'playfair', i: 1, fs: 0.022, al: 'right' }),
+      w(0.07, 0.94, 0.86, 'Questions? Write to me any time · name@studio.ch', { fs: 0.0095, caps: 1, ls: 0.2, c: '#7a746c', al: 'center' }));
     return out;
   } },
   // ---- music theory, playful
@@ -6511,36 +6562,45 @@ const KID_LAYOUTS = [
   } },
   // ---- a concert poster and a thank-you card
   { k: 'c-bold', cat: 'concert', label: 'Bold poster', make: () => {
-    const T = tbP(false), out = [{ t: 'bg', c: '#1d2340', pat: '', a: 1 },
-      disc(0.86, 0.17, 0.78, K.coral), disc(0.1, 0.6, 0.2, K.orange),
-      shp('arch', 0.6, 0.4, 0.56, 0.44, '', { lc: '#fbe3a1', lw: 0.003 }),
-      pic(0.57, 0.38, 0.56, 0.44, 'arch', '#c98f78', { fr: 'shadow' }),
-      elx('sparkles', 0.18, 0.2, 0.13, '#fbe3a1'), glyph('\uE050', 0.13, 0.4, 0.07, '#fbe3a1', { a: 0.8 }),
-      T('spaced', 0.07, 0.045, 'Live in concert', { w: 0.5, al: 'left', c: '#fbe3a1', fs: 0.017 }),
-      T('poster', 0.06, 0.635, 'Cello & piano', { w: 0.88, al: 'left', fs: 0.105, c: '#ffffff' }),
-      T('elegant', 0.07, 0.735, 'Bach · Schumann · Fauré · Brahms', { w: 0.86, al: 'left', fs: 0.03, c: '#fbe3a1', ls: 0 }),
-      rbox(0.07, 0.81, 0.55, 0.12, '#fbe3a1'),
-      T('heading', 0.1, 0.825, 'Saturday 14 June', { w: 0.5, ff: 'avenir', b: 1, fs: 0.032, c: '#1d2340' }),
-      T('body', 0.1, 0.875, '7.30 pm · Concert Hall', { w: 0.5, ff: 'avenir', fs: 0.021, c: '#1d2340' }),
-      shp('burst', 0.8, 0.86, 0.24, 0.24 / 1.414, K.coral, { rot: 0.2 }),
-      tcen(T, 'heading', 0.8, 0.86, 0.17, 'Free entry', { ff: 'avenir', b: 1, fs: 0.025, c: '#ffffff', rot: -0.15 })];
-    return out;
+    // (grown up: deep ink paper, an arch photo in black and white on a block of deep red, condensed capitals)
+    const T = tbP(false), w = (x, y, ww, txt, o = {}) => T('body', x, y, txt, { w: ww, ff: 'inter', fs: 0.0135, b: 0, i: 0, caps: 0, ls: 0, lh: 1.3, al: 'left', c: '#f2efe9', ...o });
+    return [{ t: 'bg', c: '#15171c', pat: '', a: 1 },
+      box(0.44, 0.1, 0.48, 0.47, '#8e1c1c'),
+      pic(0.62, 0.36, 0.46, 0.5, 'arch', '#3d3a37', { look: { bw: 1, c: 0.14 } }),
+      w(0.07, 0.045, 0.5, 'Live in concert', { fs: 0.0105, caps: 1, ls: 0.3, b: 1 }),
+      w(0.6, 0.045, 0.33, 'Nº 12 · 2027', { fs: 0.0105, caps: 1, ls: 0.3, b: 1, al: 'right' }),
+      w(0.07, 0.12, 0.3, 'An evening\nof cello\nand piano.', { ff: 'playfair', i: 1, fs: 0.022, lh: 1.25, c: '#d8d2c8' }),
+      w(0.06, 0.635, 0.88, 'Cello &\npiano', { ff: 'anton', caps: 1, fs: 0.15, lh: 0.88, fit: 1, mh: 0.27 }),
+      rule(0.07, 0.9, 0.86, '#f2efe9', 0.001),
+      w(0.07, 0.86, 0.6, 'Bach · Schumann · Fauré · Brahms', { ff: 'playfair', i: 1, fs: 0.022, c: '#d8d2c8', fit: 1 }),
+      w(0.07, 0.915, 0.5, 'Saturday 14 June · 7.30 pm\nConcert Hall', { fs: 0.0125, caps: 1, ls: 0.12, b: 1, lh: 1.6 }),
+      box(0.73, 0.918, 0.2, 0.032, '', { lc: '#f2efe9', lw: 0.001 }),
+      w(0.73, 0.926, 0.2, 'Free entry', { fs: 0.011, caps: 1, ls: 0.25, b: 1, al: 'center' })];
   } },
   { k: 'c-thanks', cat: 'concert', label: 'Thank-you card, with photo', make: () => {
-    const T = tbP(false), out = [{ t: 'bg', c: '#fbeee9', pat: '', a: 1 },
-      shp('blob', 0.5, 0.31, 0.58, 0.34, '#f6d3c8', { rot: 0.4 }),
-      pic(0.5, 0.3, 0.42, 0.42 / 1.414, 'circle', '#d9a596', { ol: '#ffffff', olw: 0.01 }),
-      elx('sprig', 0.2, 0.36, 0.1, '#7d9b76', { rot: -0.5 }), elx('sprig', 0.8, 0.36, 0.1, '#7d9b76', { rot: 0.5 }),
-      elx('sparkles', 0.8, 0.14, 0.09, K.berry), elx('sparkle', 0.2, 0.13, 0.05, K.berry),
-      T('signature', 0.08, 0.5, 'Thank you', { w: 0.84, c: '#7a2f3f', fs: 0.11 }),
-      T('spaced', 0.1, 0.65, 'for being part of our concert', { w: 0.8, c: K.berry, fs: 0.016, ff: 'round', b: 1 }),
-      T('body', 0.15, 0.695, 'Your listening, your clapping and your kind words made the evening. We hope to see you next time!', { w: 0.7, al: 'center', ff: 'avenir', fs: 0.02, c: '#5a3a40', lh: 1.5 }),
-      elx('heartline', 0.5, 0.82, 0.08, '', { lc: K.berry, lw: 0.003 }),
-      T('heading', 0.1, 0.87, 'Your Name & friends', { w: 0.8, al: 'center', ff: 'baskerville', fs: 0.026, c: '#5a3a40' })];
-    return out;
+    // (a quiet card: a black-and-white photo in a thin frame, a Didone "Thank you", a few words)
+    const T = tbP(false), w = (x, y, ww, txt, o = {}) => T('body', x, y, txt, { w: ww, ff: 'inter', fs: 0.0135, b: 0, i: 0, caps: 0, ls: 0, lh: 1.3, al: 'center', c: '#1c1a18', ...o });
+    return [{ t: 'bg', c: '#efe9e2', pat: '', a: 1 },
+      box(0.2, 0.08, 0.6, 0.42, '', { lc: '#1c1a18', lw: 0.0009 }),
+      pic(0.5, 0.29, 0.54, 0.38, '', '#bab4aa', { look: { bw: 1, c: 0.14 } }),
+      w(0.1, 0.545, 0.8, 'Thank you', { ff: 'playfair', i: 1, fs: 0.085, lh: 1, fit: 1, mh: 0.09 }),
+      w(0.1, 0.65, 0.8, 'for being part of our concert', { fs: 0.0105, caps: 1, ls: 0.3, b: 1, c: '#8e1c1c' }),
+      w(0.18, 0.69, 0.64, 'Your listening, your applause and your kind words made the evening. We hope to see you next time.', { ff: 'cormorant', fs: 0.022, lh: 1.45, c: '#4a4540', fit: 1, mh: 0.11 }),
+      rule(0.46, 0.83, 0.08, '#1c1a18', 0.001),
+      w(0.1, 0.85, 0.8, 'Your Name & friends', { ff: 'playfair', fs: 0.026 }),
+      w(0.1, 0.94, 0.8, 'Spring concert · 2027', { fs: 0.0095, caps: 1, ls: 0.3, c: '#7a746c' })];
   } },
 ];
 LAYOUTS.unshift(...KID_LAYOUTS);
+// the editorial set first in each section; the rhythm cards by level after the children's rhythm cards
+LAYOUTS.unshift(...socialLayouts({ tbD, box, rule }), ...editorialLayouts({ tbP, box, rule, vrule, musAt, END, BAR }));
+// (more editorial pages; one with the key of an older layout takes its place)
+{ const more = editorialMore({ tbP, box, rule, vrule }), keys = new Set(more.map((L) => L.k));
+  for (let i = LAYOUTS.length - 1; i >= 0; i--) if (keys.has(LAYOUTS[i].k)) LAYOUTS.splice(i, 1);
+  const at = LAYOUTS.findIndex((L) => !L.shape && !/^ed-/.test(L.k)); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...more); }
+// (the older practice and teaching sheets in the editorial look)
+for (const L of LAYOUTS) if (WASH_KEYS.includes(L.k)) { const make0 = L.make; L.make = () => wash(make0(), (o) => (L.land ? measureTextBox(o, 1414, 1000) : measureTextBox(o))); }
+{ const at = LAYOUTS.findIndex((L) => L.k === 'g-rhythm'); LAYOUTS.splice(at + 1, 0, ...rhythmLayouts({ tbP, box, rule, musAt })); }
 function tb(style, x, y, txt, extra = {}) { return measureTextBox({ ...tbFromStyle(style, x, y, txt), ...extra, x, y }); }
 const LAYOUT_CATS = [['concert', 'Concerts'], ['career', 'Career'], ['practice', 'Practice'], ['teach', 'Teaching'], ['games', 'Games and cards'], ['theory', 'Music theory'], ['ensemble', 'Ensembles and gigs'], ['social', 'For sharing']];
 // Every layout in other colours: the same design, its paper, ink and accent moved together to another
@@ -6595,6 +6655,13 @@ const LAY_FONTS = [
 ];
 let layFont = (() => { try { return localStorage.getItem('standLayFont') || 'design'; } catch { return 'design'; } })();
 const SCRIPTY = new Set(['script', 'savoye', 'zapfino', 'party', 'hand', 'note', 'marker', 'chalk', 'chalkdust']);
+// The shape of a layout's page (in the units its words are measured in): A4 upright or sideways, or a
+// page for sharing (a square, a portrait post, a story)
+const LAY_DIMS = { a4: [1000, 1414], land: [1414, 1000], sq: [1000, 1000], post: [1000, 1250], story: [1000, 1778] };
+const layDims = (L) => LAY_DIMS[(L && L.shape) || (L && L.land ? 'land' : 'a4')];
+// a gallery picture of a layout, its longer side n pixels (an A4 one as before)
+const laySize = (L, n) => { const [w, h] = layDims(L); return w >= h ? [n, Math.round((n * h) / w)] : [Math.round((n * w) / h), n]; };
+const layTag = (L) => (L.shape ? PAGE_SHAPES[L.shape].label + ' · ' + PAGE_SHAPES[L.shape].tag : L.land ? 'sideways' : '');
 function inFonts(items, k = layFont, land = false) {
   const F = LAY_FONTS.find((q) => q.k === k); if (!F || !F.head) return items;
   return items.map((it) => {
@@ -6605,7 +6672,8 @@ function inFonts(items, k = layFont, land = false) {
     if (spacedCaps) o.ff = F.small;
     else if (big) { o.ff = F.head; o.b = F.hb; o.i = F.hi || 0; if (F.caps && (o.fs || 0) >= 0.04) o.caps = 1; }
     else o.ff = F.body;
-    return land ? measureTextBox(o, 1414, 1000) : measureTextBox(o);
+    const D = Array.isArray(land) ? land : land ? [1414, 1000] : [1000, 1414];
+    return measureTextBox(o, D[0], D[1]);
   });
 }
 function inPalette(items, k = layPal) {
@@ -6645,7 +6713,7 @@ let layCat = 'concert';
   all.append(el('span', '', 'All layouts, colours and type')); all.addEventListener('click', openLayGallery);
   g.before(all, pals, pn);
   for (const L of LAYOUTS) {
-    const b = el('button', 'ins-layout' + (L.land ? ' land' : '')); const c = el('canvas'); c.width = L.land ? 283 : 200; c.height = L.land ? 200 : 283; b.append(c, el('span', '', L.label));
+    const b = el('button', 'ins-layout' + (L.land ? ' land' : '')); const c = el('canvas'); [c.width, c.height] = laySize(L, 283); if (L.shape) c.style.aspectRatio = c.width + ' / ' + c.height; b.append(c, el('span', '', L.label));
     b.dataset.cat = L.cat || 'practice'; b.hidden = b.dataset.cat !== layCat;
     b.addEventListener('click', () => useLayout(L));
     g.append(b);
@@ -6654,12 +6722,12 @@ let layCat = 'concert';
 // a layout put to use: in a notebook a new page of its own (sideways when the layout is); elsewhere,
 // on the page shown — in the colours and type chosen
 async function useLayout(L) {
-  const items = inFonts(inPalette(L.make()), layFont, !!L.land);
+  const items = inFonts(inPalette(L.make()), layFont, layDims(L));
   const bg = items.filter((x) => x.t === 'bg'), rest = items.filter((x) => x.t !== 'bg');
   closeInkPops(); clearSelection();
   try { const r = JSON.parse(localStorage.getItem('standLayRecent') || '[]').filter((k) => k !== L.k); r.unshift(L.k); localStorage.setItem('standLayRecent', JSON.stringify(r.slice(0, 12))); } catch {}
   if (NBK()) {
-    await addPaperPage('plain', { land: !!L.land, items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], quiet: true });
+    await addPaperPage('plain', { land: !!L.land, shape: L.shape || '', items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], quiet: true });
     if (!V.inking) setInking(true);
     inkHint(tr(L.label) + ': ' + tr('a new page. Tap anything to change it.'), 2800);
     return;
@@ -6669,11 +6737,11 @@ async function useLayout(L) {
   inkHint('Layout added. Tap anything to change it.', 2600);
 }
 // ---------- the gallery: every layout, big, in sections; its colours and its type for all of them ----------
-const LG = { cat: 'all', q: '', built: false, io: null };
+const LG = { cat: 'all', q: '', built: false, io: null, fmt: '' };
 const lgGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || d); } catch { return JSON.parse(d); } };
 function drawLayoutInto(c, L) {
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  for (const it0 of inFonts(inPalette(L.make()), layFont, !!L.land)) {
+  for (const it0 of inFonts(inPalette(L.make()), layFont, layDims(L))) {
     // (an empty photo place: its soft picture, without the "Add photo" sign)
     const it = it0.t === 'img' && !it0.id && it0.mask !== 'bloom' && it0.mask !== 'word' ? { ...it0, pv: 1 } : it0;
     drawItem(g, it, c.width, c.height, false);
@@ -6685,10 +6753,20 @@ function lgList() {
   const q = LG.q.trim().toLowerCase();
   let list = LG.cat === 'fav' ? LAYOUTS.filter((L) => fav.has(L.k)) : LG.cat === 'recent' ? rec.map((k) => LAYOUTS.find((L) => L.k === k)).filter(Boolean) : LG.cat === 'all' ? LAYOUTS : LAYOUTS.filter((L) => (L.cat || 'practice') === LG.cat);
   if (q) list = LAYOUTS.filter((L) => (tr(L.label) + ' ' + L.label + ' ' + (L.cat || '')).toLowerCase().includes(q));
+  // (for sharing: one shape at a time, when asked: square, portrait post, story, or the A4 pages)
+  if (LG.cat === 'social' && !q && LG.fmt) list = list.filter((L) => (L.shape || 'a4') === LG.fmt);
   return { list, fav };
 }
 function lgRender() {
   const grid = $('#lgGrid'); grid.textContent = '';
+  const fmt = $('#lgFmt'); fmt.hidden = LG.cat !== 'social' || !!LG.q.trim();
+  if (!fmt.hidden && !fmt.childElementCount) {
+    for (const [k, label] of [['', tr('All shapes')], ['sq', tr(PAGE_SHAPES.sq.label) + ' 1:1'], ['post', tr(PAGE_SHAPES.post.label) + ' 4:5'], ['story', tr(PAGE_SHAPES.story.label) + ' 9:16'], ['a4', tr('A4 pages')]]) {
+      const b = el('button', k === LG.fmt ? 'on' : '', label); b.dataset.k = k; b.setAttribute('translate', 'no');
+      b.addEventListener('click', () => { LG.fmt = k; $$('#lgFmt button').forEach((x) => x.classList.toggle('on', x === b)); lgRender(); });
+      fmt.append(b);
+    }
+  }
   const { list, fav } = lgList();
   $('#lgEmpty').hidden = list.length > 0;
   $('#lgEmpty').textContent = LG.cat === 'fav' ? tr('Tap the star on a layout to keep it here.') : LG.cat === 'recent' ? tr('The layouts you use show here.') : tr('No layout with that name.');
@@ -6696,11 +6774,11 @@ function lgRender() {
   LG.io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { const c = e.target, L = LAYOUTS.find((x) => x.k === c.dataset.k); if (L && c.dataset.drawn !== layPal + '|' + layFont) loadMusicFont().then(() => drawLayoutInto(c, L)); } }, { root: $('#lgMain'), rootMargin: '300px' });
   for (const L of list) {
     const card = el('div', 'lg-card' + (L.land ? ' land' : '')); card.setAttribute('role', 'button'); card.tabIndex = 0;
-    const c = el('canvas'); c.width = L.land ? 566 : 400; c.height = L.land ? 400 : 566; c.dataset.k = L.k;
+    const c = el('canvas'); [c.width, c.height] = L.land ? [566, 400] : laySize(L, L.shape === 'story' ? 640 : 566); if (L.shape) c.style.aspectRatio = c.width + ' / ' + c.height; c.dataset.k = L.k;
     const star = el('button', 'lg-star' + (fav.has(L.k) ? ' on' : '')); star.setAttribute('aria-label', 'Favourite');
     star.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"/></svg>';
     star.addEventListener('click', (e) => { e.stopPropagation(); const f = new Set(lgGet('standLayFav', '[]')); if (f.has(L.k)) f.delete(L.k); else f.add(L.k); try { localStorage.setItem('standLayFav', JSON.stringify([...f])); } catch {} star.classList.toggle('on', f.has(L.k)); lgCounts(); if (LG.cat === 'fav') lgRender(); });
-    const cap = el('div', 'lg-cap'); cap.append(el('b', '', L.label), el('small', '', (LAYOUT_CATS.find(([id]) => id === (L.cat || 'practice')) || ['', ''])[1] + (L.land ? ' · ' + tr('sideways') : '')));
+    const cap = el('div', 'lg-cap'); cap.append(el('b', '', L.label), el('small', '', (LAYOUT_CATS.find(([id]) => id === (L.cat || 'practice')) || ['', ''])[1] + (layTag(L) ? ' · ' + tr(layTag(L).split(' · ')[0]) + (L.shape ? ' · ' + PAGE_SHAPES[L.shape].tag : '') : '')));
     card.append(c, star, cap);
     card.addEventListener('click', () => lgPreview(L));
     grid.append(card); LG.io.observe(c);
@@ -6726,7 +6804,7 @@ function lgThemeChanged() {
 }
 function lgPreview(L) {
   LG.prev = L;
-  const c = $('#lgPrevC'); c.width = L.land ? 1414 : 1000; c.height = L.land ? 1000 : 1414; c.classList.toggle('land', !!L.land);
+  const c = $('#lgPrevC'); [c.width, c.height] = layDims(L); c.classList.toggle('land', !!L.land); c.style.aspectRatio = L.shape ? c.width + ' / ' + c.height : '';
   $('#lgPrevName').textContent = L.label; $('#lgPrev').hidden = false;
   loadMusicFont().then(() => drawLayoutInto(c, L));
   $('#lgUse').textContent = NBK() ? tr('Add as a new page') : tr('Put it on this page');
@@ -6738,7 +6816,7 @@ function buildLayGallery() {
   g.innerHTML = `<div class="lg-head"><button class="icon-btn" id="lgClose" aria-label="Close"><svg><use href="#i-close"/></svg></button><div class="lg-ht"><h2>Layouts</h2><small>Ready-made pages. Choose the colours and the type for all of them, then tap one.</small></div><input id="lgSearch" type="search" placeholder="Search layouts" autocomplete="off"></div>
     <div class="lg-body"><nav class="lg-cats" id="lgCats"></nav><div class="lg-main" id="lgMain">
       <div class="lg-theme"><div class="lg-row"><span class="lg-lab">Colours</span><div class="lg-pals" id="lgPals"></div></div><div class="lg-row"><span class="lg-lab">Type</span><div class="lg-fonts" id="lgFonts"></div></div></div>
-      <div class="lg-grid" id="lgGrid"></div><p class="hint lg-empty" id="lgEmpty" hidden></p></div></div>
+      <div class="lg-fmt" id="lgFmt" hidden></div><div class="lg-grid" id="lgGrid"></div><p class="hint lg-empty" id="lgEmpty" hidden></p></div></div>
     <div class="lg-prev" id="lgPrev" hidden><div class="lg-prev-card"><canvas id="lgPrevC"></canvas><div class="lg-prev-side"><b id="lgPrevName"></b><p class="hint">Everything on it can be changed: tap a word to write your own, a photo place to choose a photo.</p><button class="btn primary" id="lgUse">Add as a new page</button><button class="btn" id="lgPrevClose">Back to the layouts</button></div></div></div>`;
   document.body.append(g);
   const cats = $('#lgCats');
@@ -6774,10 +6852,21 @@ function openLayGallery() {
 }
 globalThis.__layouts = LAYOUTS; globalThis.__inPalette = inPalette; globalThis.__layGallery = openLayGallery;
 // (tests: a layout drawn as its page will look, empty photo places and all, in the colours and type given)
-globalThis.__layDraw = async (c, k, pal = 'cream', font = 'design') => { await loadMusicFont(); const L = LAYOUTS.find((x) => x.k === k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); for (const it of inFonts(inPalette(L.make(), pal), font, !!L.land)) drawItem(g, it, c.width, c.height, false); };
+globalThis.__layDraw = async (c, k, pal = 'cream', font = 'design') => { await loadMusicFont(); const L = LAYOUTS.find((x) => x.k === k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); for (const it of inFonts(inPalette(L.make(), pal), font, layDims(L))) drawItem(g, it, c.width, c.height, false); };
+// (tests: a layout drawn with one photo put in every photo place, the way choosing it for each would:
+// its crop to fill the place, the place's look, linked places sharing it)
+globalThis.__layDrawFilled = async (c, k, url, pal = 'cream', font = 'design') => {
+  await loadMusicFont(); const L = LAYOUTS.find((x) => x.k === k);
+  const img = new Image(); await new Promise((r) => { img.onload = r; img.onerror = r; img.src = url; }); testPicture('test-photo', img);
+  const PS = [c.width, c.height]; let items = inFonts(inPalette(L.make(), pal), font, layDims(L));
+  for (let i = 0; i < items.length; i++) { const s0 = items[i]; if (s0.t !== 'img' || s0.id) continue; const look = frameLook(s0, null); const { f: _f, ...keep } = s0; items[i] = { ...keep, id: 'test-photo', cr: coverCrop(s0, img.naturalWidth, img.naturalHeight, PS), ...(look ? { f: look } : {}) }; items = fillLinks(items, i, PS); }
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  for (const it of items) drawItem(g, it, c.width, c.height, false);
+  await new Promise((r) => setTimeout(r, 30)); for (const it of items) drawItem(g, it, c.width, c.height, false);
+};
 async function drawLayoutThumbs() {
   await loadMusicFont();
-  $$('#insLayouts canvas').forEach((c, i) => { const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); for (const it0 of inFonts(inPalette(LAYOUTS[i].make()), layFont, !!LAYOUTS[i].land)) {
+  $$('#insLayouts canvas').forEach((c, i) => { const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); for (const it0 of inFonts(inPalette(LAYOUTS[i].make()), layFont, layDims(LAYOUTS[i]))) {
     // empty photo places show as a soft picture in the little previews
     const it = it0.t === 'img' && !it0.id && it0.mask !== 'bloom' && it0.mask !== 'word' ? { ...it0, pv: 1 } : it0;
     drawItem(g, it, c.width, c.height, false);
@@ -6794,11 +6883,17 @@ async function placePicture(f) {
   // fill the place: crop the photo to its shape
   const r = P.entry.inner.getBoundingClientRect(), PS = pageSize(r);
   const cr = coverCrop(s0, pic.w, pic.h, PS);
-  const { pop, ...keep } = s0;   // (a pop-out painted for the old photo would not fit the new one)
-  const after = before.slice(); after[P.i] = { ...keep, id: pic.id, cr };
+  const { pop, f: _f, ...keep } = s0;   // (a pop-out painted for the old photo would not fit the new one)
+  const look = frameLook(s0, null);
+  let after = before.slice(); after[P.i] = { ...keep, id: pic.id, cr, ...(look ? { f: look } : {}) };
+  after = fillLinks(after, P.i, PS);
   L.setItems(after); pushUndo(L.key, before, after.slice()); makeSelection(P.entry, [P.i]);
   return true;
 }
+// (tests: every empty photo place on the page in the middle filled with one photo, as if chosen for each)
+globalThis.__layFill = async (file) => { const entry = centreEntry(); if (!entry) return 0; let n = 0;
+  for (let i = 0; i < entry.layer.items.length; i++) { const s = entry.layer.items[i]; if (s.t === 'img' && !s.id) { placeFor = { entry, i }; await placePicture(file); n++; } }
+  clearSelection(); return n; };
 $('#insPhoto').addEventListener('click', () => { closeInkPops(); $('#insFile').click(); });
 // a place for a photo that shows through big letters and stripes; then choose the photo
 $('#insWord').addEventListener('click', () => {
@@ -6910,7 +7005,9 @@ if (window.visualViewport) { visualViewport.addEventListener('resize', () => set
 function placeTextBox(fromLift) {
   const t = tbEdit; if (!t) return;
   if (!fromLift) setTimeout(keepAboveKeyboard, 0);
-  const r = t.entry.inner.getBoundingClientRect(), PS = pageSize(r), it = t.item;
+  const r = t.entry.inner.getBoundingClientRect(), PS = pageSize(r);
+  // (a box whose words fit their place is typed at the size the page draws it: smaller as it fills)
+  const it = t.item.fit ? { ...t.item, txt: t.ta.value, fs: tbFitFs({ ...t.item, txt: t.ta.value }, PS[0], PS[1]) } : t.item;
   const at = screenOf(it.x, it.y, r), px = it.fs * PS[0];
   // Laid out as the page draws it: the same padding (a little less above and below than at the
   // sides), the same width for the words (the room letter spacing takes after the last letter
@@ -6936,8 +7033,8 @@ function placeTextBox(fromLift) {
   // (turned about the middle of the box as the page draws it, which starts a little higher or lower)
   if (it.rot) t.ta.style.transformOrigin = `${w / 2}px ${(t.ta.offsetHeight - Math.max(0, shift)) / 2 - Math.min(0, shift)}px`;
   // (drawn again only when the words or their look changed, not as the page is zoomed or moved)
-  const key = live ? JSON.stringify(it) + '\u0000' + t.ta.value : '';
-  if (key !== t.liveKey || t.entry.layer.live == null !== !live) { t.liveKey = key; t.entry.layer.setLive(live ? measureTextBox({ ...it, txt: t.ta.value }) : null, live ? t.hit : -1); }
+  const key = live ? JSON.stringify(t.item) + '\u0000' + t.ta.value : '';
+  if (key !== t.liveKey || t.entry.layer.live == null !== !live) { t.liveKey = key; t.entry.layer.setLive(live ? measureTextBox({ ...t.item, txt: t.ta.value }) : null, live ? t.hit : -1); }
   if (!live && t.hit >= 0 && t.entry.layer.liveOf !== t.hit) { t.entry.layer.liveOf = t.hit; t.entry.layer.redraw(); }
 }
 const lh = (it) => it.lh || 1.28;
@@ -6981,6 +7078,8 @@ function syncTbBar() {
 }
 // change the look of the box being edited, or of the chosen one (one undo step)
 function tbChange(ch) {
+  // (a box that keeps to its place: asked bigger or smaller, its place grows or shrinks with it)
+  { const cur = tbCur(); if (ch.fs && cur && cur.mh && cur.fs) ch = { ...ch, mh: +(cur.mh * clamp(ch.fs, 0.008, 0.25) / cur.fs).toFixed(5) }; }
   if (tbEdit) { Object.assign(tbEdit.item, ch); if (ch.fs) tbEdit.item.fs = clamp(ch.fs, 0.008, 0.25); placeTextBox(); syncTbBar(); tbEdit.ta.focus({ preventScroll: true }); return; }
   if (!selTb()) return;
   if (ch.fs) ch.fs = clamp(ch.fs, 0.008, 0.25);
@@ -8374,6 +8473,8 @@ async function addPaperPage(tpl, opt = {}) {
   if (typeof tpl === 'string' && tpl !== V.file.template) V.file.pagesTpl = { ...(V.file.pagesTpl || {}), [V.file.pages - 1]: tpl };
   // (a sideways page, for a sideways layout)
   if (opt.land) V.file.pagesLand = { ...(V.file.pagesLand || {}), [V.file.pages - 1]: 1 };
+  // (a page for sharing: a square, a portrait post or a story, made into a picture at Instagram's size)
+  if (opt.shape && PAGE_SHAPES[opt.shape]) V.file.pagesShape = { ...(V.file.pagesShape || {}), [V.file.pages - 1]: opt.shape };
   const orig = V.file.pages - 1 + (V.file.cover ? 1 : 0);
   if (V.score.pageMap) V.score.pageMap.push(orig);
   // what goes on it from the start (a layout)
@@ -8396,6 +8497,7 @@ $('#pgTurn').addEventListener('click', async () => {
   const o = V.doc.orig(V.page);
   if (file.kind === 'paper') {
     const k = o - (file.cover ? 1 : 0); if (k < 0) { toast('The cover stays as it is.'); return; }
+    if (shapeOf(file, k)) { toast('A page for sharing keeps its shape.'); return; }
     const land = { ...(file.pagesLand || {}) }; if (land[k]) delete land[k]; else land[k] = 1;
     file.pagesLand = land; await db.put('files', file);
   } else {
@@ -8833,14 +8935,20 @@ function fillExportPics() {
   const num = (i) => (i < cover ? tr('The cover') : tr('Page') + ' ' + (i + 1 - cover));
   box.append(el('div', 'exp-group', 'As a picture'));
   const list = el('div', 'exp-list');
-  for (const i of shown) list.append(expRow('i-image', shown.length > 1 ? (i === V.page ? 'Left page' : 'Right page') : 'This page', num(i) + ' · JPEG · ' + tr('with your markings'), () => doExportPicture(i)));
+  for (const i of shown) { const sh = pageShapeAt(i); list.append(expRow('i-image', shown.length > 1 ? (i === V.page ? 'Left page' : 'Right page') : 'This page', num(i) + ' · JPEG · ' + (sh ? tr('for Instagram') + ' · ' + PAGE_SHAPES[sh].px.join(' × ') : tr('with your markings')), () => doExportPicture(i))); }
   box.append(list);
 }
+// (tests: the picture of the page on show as it is exported, its width and height)
+globalThis.__expPic = async () => { const i = V.page, sh = pageShapeAt(i), size = sh ? PAGE_SHAPES[sh].px : null; const b = await exportPicture({ score: V.score, doc: V.doc, i, withInk: true, box: size ? null : cropOf(i, true), size }); setPaperColor(PAPER_COLOR[S.paper] || '#fff'); const bm = await createImageBitmap(b); return [bm.width, bm.height, sh, b.type]; };
+// the shape of a notebook page on show, when it is a page for sharing ('' otherwise)
+function pageShapeAt(i) { if (!V.file || V.file.kind !== 'paper' || !V.doc) return ''; const k = V.doc.orig(i) - (V.file.cover ? 1 : 0); return k >= 0 ? shapeOf(V.file, k) : ''; }
 async function doExportPicture(i) {
   hidePanel(); toast('Making the picture…', 60000);
   try {
-    let blob; try { blob = await exportPicture({ score: V.score, doc: V.doc, i, withInk: !stage.classList.contains('hide-ink'), box: cropOf(i, true) }); } finally { setPaperColor(PAPER_COLOR[S.paper] || '#fff'); }
-    const name = (V.score.title || 'Score').replace(/[\\/:*?"<>|]+/g, '').slice(0, 80) + ' – page ' + (i + 1) + '.jpg';
+    // (a page for sharing: exactly the size Instagram wants, 1080 wide)
+    const sh = pageShapeAt(i), size = sh ? PAGE_SHAPES[sh].px : null;
+    let blob; try { blob = await exportPicture({ score: V.score, doc: V.doc, i, withInk: !stage.classList.contains('hide-ink'), box: size ? null : cropOf(i, true), size }); } finally { setPaperColor(PAPER_COLOR[S.paper] || '#fff'); }
+    const name = (V.score.title || 'Score').replace(/[\\/:*?"<>|]+/g, '').slice(0, 80) + ' – page ' + (i + 1) + (sh ? ' – ' + size[0] + '×' + size[1] : '') + '.jpg';
     $('#toast').hidden = true;
     await shareBlob(blob, name);
   } catch (e) { console.error(e); toast('The picture could not be made: ' + (e.message || e)); }
@@ -8852,7 +8960,16 @@ $('#nbPhotoBtn').addEventListener('click', () => { if (!V.inking) setInking(true
 $('#nbAddBtn').addEventListener('click', () => {
   // which paper for the new page: the same, or any other
   const p = $('#addPagePop'); const open = p.hidden; closeInkPops(); p.hidden = !open;
-  if (open && !p.dataset.built) { p.dataset.built = '1'; fillPaperChoices($('#apPapers'), async (k) => { p.hidden = true; await addPaperPage(k); }); }
+  if (open && !p.dataset.built) {
+    p.dataset.built = '1'; fillPaperChoices($('#apPapers'), async (k) => { p.hidden = true; await addPaperPage(k); });
+    // pages for sharing: a blank square, portrait post or story (the layouts for them are in Designs)
+    for (const [k, S0] of Object.entries(PAGE_SHAPES)) {
+      const b = el('button'); b.dataset.shape = k;
+      const ic = el('i', 'ap-shape'); ic.style.aspectRatio = '1 / ' + S0.ratio; b.append(ic, el('b', '', S0.label), el('small', '', S0.tag + ' · ' + S0.px.join(' × ')));
+      b.addEventListener('click', async () => { p.hidden = true; await addPaperPage('plain', { shape: k }); });
+      $('#apShapes').append(b);
+    }
+  }
 });
 $('#apSame').addEventListener('click', async () => { $('#addPagePop').hidden = true; const last = V.file && V.file.pagesTpl && V.file.pagesTpl[(V.file.pages || 1) - 1]; await addPaperPage(last || undefined); });
 $('#nbPagesBtn').addEventListener('click', () => showPanel('pages'));
@@ -10778,9 +10895,7 @@ function dockReading(r) {
   $('#tdCents').textContent = Math.abs(r.cents) < 3 ? '✓' : (r.cents > 0 ? '+' : '−') + Math.abs(r.cents).toFixed(0);
   $('#tuneDock').classList.toggle('intune', Math.abs(r.cents) < 3);
 }
-try {
-  new IntersectionObserver((es) => { for (const e of es) { const d = $('#tuneDock'); d.hidden = e.isIntersecting || !tuner.running; } }, { root: $('#tab-tune'), threshold: 0.15 }).observe($('#tunerFace'));
-} catch {}
+// (no small tuner that stays at the top when the dial scrolls away: a bar that always stays was not wanted)
 function miniReading(r) {
   if (!TU.mini) return;
   const box = $('#miniTuner');
@@ -11350,6 +11465,8 @@ async function recPreview(on = true) {
     await vrec.open(S.cam, sh, { canvas: PHONE || sh !== devShape() });
     if (openPanel !== 'record' || box.hidden) return;
     v.srcObject = vrec.stream; v.classList.toggle('mirror', S.cam === 'user'); v.play().catch(() => {});
+    // (for a problem report: how the camera's frames came and what was done with them)
+    try { const sv = vrec.src; NATIVE && NATIVE.standDiag && NATIVE.standDiag.postMessage({ op: 'log', text: `record preview: frames ${sv ? sv.videoWidth + 'x' + sv.videoHeight : '?'}, held ${devShape()}, video ${sh}, ${vrec.direct ? 'direct' : vrec.turnFrames ? 'turned' : vrec.cropUpright ? 'middle' : 'drawn'}` }); } catch {}
   } catch (e) {
     box.hidden = true;
     // said, never just hidden: what stopped the camera, and that Video still records
@@ -14272,6 +14389,8 @@ function startRun(kind, name, items) {
   // (a practice session: when it began, what was done in it; the note left last time, shown first)
   if (kind === 'study') { RUN.t0 = Date.now(); RUN.done = new Map(); RUN.atT = Date.now(); if (S.studyNote) setTimeout(() => toast(tr('From your last session') + ': ' + S.studyNote, 6000), 900); }
   hidePanel();
+  // (the pill is there from the start, so the first page is laid out above its strip, not twice)
+  $('#runPill').hidden = false; $('#runPill').dataset.kind = kind;
   runGo(0);
 }
 function endRun() {
@@ -14279,7 +14398,8 @@ function endRun() {
   const was = RUN.kind === 'study' && RUN.on ? { t0: RUN.t0, done: RUN.done, items: RUN.items } : null;
   if (was) runTimeTo(runItem());
   RUN.on = false; RUN.items = []; RUN.idx = 0;
-  $('#runPill').hidden = true;
+  runCard(false); runPeek(false);
+  $('#runPill').hidden = true; runReserve();
   if (V.doc && !$('#score').hidden) layout();
   if (was && Date.now() - was.t0 > 60000) studyEndShow(was);
 }
@@ -14296,27 +14416,76 @@ function runTimeTo(it) {
 }
 function runNoteUsed() { if (RUN.on && RUN.kind === 'study' && metro.running) RUN.usedBpm = Math.max(RUN.usedBpm || 0, metro.bpm); }
 function runToolsShow(it) {
-  const box = $('#runTools'), nt = $('#runNote');
   const p = RUN.kind === 'study' ? runPass(it) : null;
-  box.hidden = !p; nt.hidden = !(p && p.note);
-  if (!p) return;
+  $('#runTools').hidden = !p; $('#runNoteBtn').hidden = !p;
+  if (!p) { $('#runMini').textContent = ''; $('#runDot').hidden = true; $('#runHint').hidden = true; return; }
   const last = p.log.length ? p.log[p.log.length - 1].bpm : p.start || 60;
   // (each passage at its own tempo: the metronome, if on, goes to it)
   RUN.bpm = last; if (metro.running) setBpm(last);
-  $('#runBpm').textContent = String(RUN.bpm);
   $('#runGoal').textContent = p.target ? '→ ' + p.target : '';
-  $('#runTempo').classList.toggle('on', !!metro.running);
-  if (p.note) nt.textContent = tr('Your note') + ': ' + p.note;
+  runTempoShow();
+  // the note, on its post-it (written straight on) and, beside the pill, as the passage comes up
+  const ta = $('#runNoteTa'); if (document.activeElement !== ta) ta.value = p.note || '';
+  $('#runNote').textContent = p.note || '';
+  $('#runDot').hidden = !p.note;
 }
-function runSetBpm(v) { RUN.bpm = clamp(Math.round(v), 20, 300); $('#runBpm').textContent = String(RUN.bpm); if (metro.running) { setBpm(RUN.bpm); runNoteUsed(); } }
-$('#runTempo').addEventListener('click', () => { if (metro.running) stopMetro(); else { setBpm(RUN.bpm || 60); startMetro(); } setTimeout(() => { $('#runTempo').classList.toggle('on', !!metro.running); runNoteUsed(); }, 60); });
+// the tempo shown on the pill and in the card, and whether the metronome is going
+function runTempoShow() {
+  const on = !!metro.running;
+  $('#runBpm').textContent = String(RUN.bpm);
+  $('#runMini').textContent = RUN.kind === 'study' && runPass(runItem()) ? '♩ ' + RUN.bpm : '';
+  $('#runMini').classList.toggle('on', on);
+  $('#runTempo').classList.toggle('on', on);
+  $('#runHint').hidden = RUN.kind !== 'study' || on;
+}
+function runSetBpm(v) { RUN.bpm = clamp(Math.round(v), 20, 300); if (metro.running) { setBpm(RUN.bpm); runNoteUsed(); } runTempoShow(); }
+$('#runTempo').addEventListener('click', () => { if (metro.running) stopMetro(); else { setBpm(RUN.bpm || 60); startMetro(); } setTimeout(() => { runTempoShow(); runNoteUsed(); }, 60); });
 $('#runSlower').addEventListener('click', () => runSetBpm((RUN.bpm || 60) - 5));
 $('#runFaster').addEventListener('click', () => runSetBpm((RUN.bpm || 60) + 5));
-$('#runNoteBtn').addEventListener('click', async () => {
+// the note: one tap on the post-it and write; kept as it is typed (and when the card closes)
+let runNoteT = 0;
+function runNoteSave(flash) {
+  clearTimeout(runNoteT); runNoteT = 0;
   const it = runItem(), p = runPass(it); if (!p) return;
-  const v = await askText(tr('A note for this passage, shown next time'), p.note || '');
-  if (v === null) return; setPassageNote(it.sid, it.pid, v); runToolsShow(it);
-});
+  const v = $('#runNoteTa').value.trim().slice(0, 240);
+  if ((p.note || '') === v) return;
+  setPassageNote(it.sid, it.pid, v);
+  $('#runNote').textContent = v; $('#runDot').hidden = !v;
+  if (flash) { const pi = $('#runNoteBtn'); pi.classList.remove('saved'); void pi.offsetWidth; pi.classList.add('saved'); }
+}
+$('#runNoteBtn').addEventListener('click', () => $('#runNoteTa').focus());
+$('#runNoteTa').addEventListener('input', () => { clearTimeout(runNoteT); runNoteT = setTimeout(() => runNoteSave(true), 500); });
+$('#runNoteTa').addEventListener('blur', () => runNoteSave(true));
+// the pill opens into the card (a tap on it), and closes again (the chevron, or a tap anywhere else)
+function runCard(open) {
+  const pill = $('#runPill'); if (open === pill.classList.contains('open')) return;
+  if (!open) runNoteSave(false);
+  pill.classList.toggle('open', open);
+  $('#runOpen').setAttribute('aria-expanded', open ? 'true' : 'false'); $('#runCard').setAttribute('aria-hidden', open ? 'false' : 'true');
+  if (open) runPeek(false);
+}
+$('#runOpen').addEventListener('click', () => runCard(true));
+$('#runClose').addEventListener('click', () => runCard(false));
+document.addEventListener('pointerdown', (e) => { const pill = $('#runPill'); if (pill.classList.contains('open') && !pill.contains(e.target)) runCard(false); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#runPill').classList.contains('open')) runCard(false); });
+// the note left for a passage, shown beside the pill for a few seconds as the passage comes up
+let runPeekT = 0;
+function runPeek(show) {
+  const pk = $('#runPeek'); clearTimeout(runPeekT);
+  if (!show) { if (!pk.hidden) { pk.classList.add('out'); runPeekT = setTimeout(() => { pk.hidden = true; pk.classList.remove('out'); }, 300); } return; }
+  pk.classList.remove('out'); pk.hidden = true; void pk.offsetWidth; pk.hidden = false;
+  runPeekT = setTimeout(() => runPeek(false), 7000);
+}
+$('#runPeek').addEventListener('click', () => runCard(true));
+// While a session runs, the page keeps a strip at the bottom for the pill: the music is laid out
+// above it, so the pill never covers a staff (and zoomed in, the music is clipped above it too).
+function runReserve() {
+  const pill = $('#runPill'), on = RUN.on && !pill.hidden && !document.body.classList.contains('performing') && !$('#score').hidden;
+  let px = 0;
+  if (on) { const bar = $('#runBar'), pb = parseFloat(getComputedStyle(pill).bottom) || 8; px = Math.ceil((bar.offsetHeight || 34) + pb + 6); }
+  const was = stage.style.bottom; stage.style.bottom = px ? px + 'px' : '';
+  return was !== stage.style.bottom;
+}
 // the session done: how long, what was played, and one note for next time
 function studyEndShow(was) {
   const min = Math.max(1, Math.round((Date.now() - was.t0) / 60000));
@@ -14333,19 +14502,28 @@ function runShow(newScore) {
   const sc = scores.find((s) => s.id === it.sid) || V.score;
   const title = sc ? sc.title : '';
   const n = RUN.items.length;
+  const first = $('#runPill').hidden;
   $('#runPill').hidden = false;
   $('#runPill').dataset.kind = RUN.kind;
   runToolsShow(it);
+  // (the pill: just the name, and the tempo; the card says the rest)
+  const name = RUN.kind === 'study' ? it.name : title || RUN.name;
+  const nm = $('#runTitle'); if (nm.textContent !== name) { nm.textContent = name; nm.classList.remove('swap'); void nm.offsetWidth; nm.classList.add('swap'); }
   if (RUN.kind === 'study') {
-    $('#runTitle').textContent = `${it.name}`;
-    $('#runSub').textContent = `Passage ${RUN.idx + 1} of ${n} · ${PRIO_LABEL[it.prio] || ''} · ${title}`;
+    $('#runCardTitle').textContent = it.name;
+    $('#runSub').textContent = [`${tr('Passage')} ${RUN.idx + 1} / ${n}`, tr(PRIO_LABEL[it.prio] || ''), title].filter(Boolean).join(' · ');
+    $('#runEnd').textContent = tr('End session');
+    const p = runPass(it); if (p && p.note && !first) runPeek(true); else if (p && p.note && first) setTimeout(() => runPeek(true), 700); else runPeek(false);
   } else {
     const r = runRange();
     const pg = r ? (r[0] === r[1] ? `page ${r[0] + 1}` : `pages ${r[0] + 1}–${r[1] + 1}`) : '';
-    $('#runTitle').textContent = RUN.name;
-    $('#runSub').textContent = `${RUN.idx + 1} of ${n} · ${title}${pg ? ' · ' + pg : ''}`;
+    $('#runCardTitle').textContent = RUN.name;
+    $('#runSub').textContent = `${RUN.idx + 1} / ${n} · ${title}${pg ? ' · ' + pg : ''}`;
+    $('#runEnd').textContent = tr('End set');
+    runPeek(false);
   }
   $('#runPrev').disabled = RUN.idx === 0; $('#runNext').disabled = RUN.idx >= n - 1;
+  if (runReserve() && V.doc && !$('#score').hidden) layout();
   if (newScore && RUN.idx > 0) toast(RUN.kind === 'study' ? `${it.name} · ${title}` : `${title}`, 1600);
 }
 // the passage being practised is pointed out for a moment when its page opens

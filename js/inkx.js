@@ -426,8 +426,8 @@ export async function preloadAssets(items) {
 export const LOOK_DEFAULT = { b: 0, c: 0, s: 0, w: 0, bw: 0 };
 // the photo cropped and with its look, at most 1800 px; kept while in use
 function lookCanvas(s, p) {
-  const f = s.f || LOOK_DEFAULT, cr = s.cr || [0, 0, 1, 1];
-  const key = `${s.id}|${cr.join(',')}|${f.b},${f.c},${f.s},${f.w},${f.bw}`;
+  const f = s.f && typeof s.f === 'object' ? s.f : LOOK_DEFAULT, cr = s.cr || [0, 0, 1, 1];
+  const key = `${s.id}|${cr.join(',')}|${f.b},${f.c},${f.s},${f.w},${f.bw},${f.bl || 0}`;
   let c = looks.get(key);
   if (c) { looks.delete(key); looks.set(key, c); return c; }   // (the most recently used stay)
   const iw = p.img.naturalWidth, ih = p.img.naturalHeight;
@@ -448,51 +448,67 @@ function lookCanvas(s, p) {
     }
     g.putImageData(d, 0, 0);
   }
+  // a soft, out-of-focus copy (f.bl: how soft, a part of the photo's width), as behind a sharp strip
+  if (f.bl > 0) blurInto(c, f.bl);
   // (fewer kept, and the one let go of is emptied: iOS keeps a canvas's memory until it is shrunk)
   while (looks.size >= 12) { const k0 = looks.keys().next().value, c0 = looks.get(k0); looks.delete(k0); if (c0) { c0.width = 0; c0.height = 0; } }
   looks.set(key, c);
   return c;
 }
+// blur a canvas in place, by r (a part of its width): the browser's own blur where it has one, else made
+// small step by step and grown back (smooth, with no hard blocks); the edges stay filled
+function blurInto(c, bl) {
+  // (made small step by step and grown back step by step: smooth, and the same in every browser —
+  // WebKit takes a canvas filter without drawing it, so the browser's own blur is not relied on)
+  const W = c.width, H = c.height, r = Math.max(1, bl * W), goal = Math.max(6, Math.round(W / (r * 1.8)));
+  const steps = []; let src = c, w = W, h = H;
+  while (w / 2 >= goal) { const n = document.createElement('canvas'); n.width = Math.max(2, Math.round(w / 2)); n.height = Math.max(2, Math.round(h / 2)); const ng = n.getContext('2d'); ng.imageSmoothingQuality = 'high'; ng.drawImage(src, 0, 0, n.width, n.height); steps.push(n); src = n; w = n.width; h = n.height; }
+  // (a last soft pass: the smallest picture spread a little over itself, so no blocks show)
+  if (steps.length) { const s = steps[steps.length - 1], g0 = s.getContext('2d'), k = document.createElement('canvas'); k.width = s.width; k.height = s.height; const kg = k.getContext('2d'); kg.drawImage(s, 0, 0); g0.globalAlpha = 0.5; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g0.drawImage(k, dx, dy); g0.globalAlpha = 1; k.width = k.height = 0; }
+  for (let i = steps.length - 2; i >= 0; i--) { const t = steps[i], tg = t.getContext('2d'); tg.imageSmoothingQuality = 'high'; tg.clearRect(0, 0, t.width, t.height); tg.drawImage(src, 0, 0, t.width, t.height); src = t; }
+  const cg = c.getContext('2d'); cg.imageSmoothingQuality = 'high'; cg.clearRect(0, 0, W, H); cg.drawImage(src, 0, 0, W, H);
+  for (const n of steps) { n.width = n.height = 0; }
+}
+// (tests: a picture known by an id without being stored, for drawing layouts with a photo in them)
+export function testPicture(id, img) { pics.set(id, { img, ready: true }); }
 export function picSize(id) { const p = pics.get(id); return p && p.ready ? [p.img.naturalWidth, p.img.naturalHeight] : null; }
 
-// An empty photo place (from a layout, waiting for its photo): a soft picture of out-of-focus light
-// in the place's own colour (s.f, which follows the layout's colours), with a small "Add photo" sign
-// in the middle. s.pv: a small preview (the layouts gallery), drawn without the sign.
+// An empty photo place (from a layout, waiting for its photo): a quiet, even tone, as a studio backdrop
+// (the place's own colour, s.f, which follows the layout's colours, a little lighter in the middle),
+// with a thin picture sign and the words "Add photo" in small spaced capitals.
+// s.pv: a small preview (the layouts gallery), drawn without the sign.
 // (the path of the place is the current path; the caller saved the context)
 function drawPhotoPlace(ctx, s, w, h, m) {
-  const base = /^#[0-9a-f]{6}$/i.test(s.f || '') ? s.f : '#cfc2b3';
+  const base = /^#[0-9a-f]{6}$/i.test(s.f || '') ? s.f : '#c9c4bc';
   ctx.clip();
-  const g = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
-  g.addColorStop(0, lighten(base, 0.38)); g.addColorStop(0.55, base); g.addColorStop(1, darken(base, 0.22));
-  ctx.fillStyle = g; ctx.fillRect(-w / 2, -h / 2, w, h);
-  // soft round lights, always in the same places for the same photo place
-  let seed = (Math.round(((s.x || 0) * 9173 + (s.y || 0) * 7919 + (s.w || 0) * 3571) * 1000) % 2147483646) + 1; if (seed <= 0) seed += 2147483646;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const big = Math.max(w, h);
-  for (let i = 0; i < 9; i++) {
-    const x = (rnd() - 0.5) * w, y = (rnd() - 0.5) * h, r = big * (0.08 + rnd() * 0.22), a = 0.1 + rnd() * 0.22;
-    const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, `rgba(255,255,255,${a.toFixed(3)})`); rg.addColorStop(0.7, `rgba(255,255,255,${(a * 0.35).toFixed(3)})`); rg.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = rg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  const L = lum(base), dark = L < 0.42;
+  ctx.fillStyle = base; ctx.fillRect(-w / 2, -h / 2, w, h);
+  // the backdrop: lighter behind where a person would stand, a little deeper at the edges
+  const R = Math.hypot(w, h) * 0.62, rg = ctx.createRadialGradient(0, -h * 0.08, 0, 0, -h * 0.08, R);
+  rg.addColorStop(0, dark ? 'rgba(255,255,255,.07)' : 'rgba(255,255,255,.22)'); rg.addColorStop(0.55, 'rgba(255,255,255,0)'); rg.addColorStop(1, dark ? 'rgba(0,0,0,.22)' : 'rgba(0,0,0,.08)');
+  ctx.fillStyle = rg; ctx.fillRect(-w / 2, -h / 2, w, h);
+  if (s.pv || m < 44) return;
+  // the sign, in a deeper (or, on a dark place, lighter) tone of the place itself (s.hy: where it sits
+  // up or down, a part of the place's height, when words are set over the middle of a big photo)
+  if (s.hy != null || s.hx != null) ctx.translate(((s.hx ?? 0.5) - 0.5) * w, ((s.hy ?? 0.5) - 0.5) * h);
+  const col = dark ? lighten(base, 0.5) : darken(base, 0.42);
+  const fs = Math.max(8, Math.min(15, m * 0.045)), word = (globalThis.__tr ? globalThis.__tr('Add photo') : 'Add photo').toUpperCase();
+  const ic = Math.max(14, Math.min(34, m * 0.11));
+  ctx.font = `600 ${fs}px Inter, -apple-system, "Helvetica Neue", sans-serif`;
+  const sp = fs * 0.22, tw = [...word].reduce((t, ch) => t + ctx.measureText(ch).width, 0) + sp * (word.length - 1);
+  const showWord = tw <= w * 0.86 && m >= 90;
+  const iy = showWord ? -ic * 0.75 : -ic * 0.4;
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(1, ic * 0.055); ctx.lineJoin = 'round'; ctx.globalAlpha *= 0.9;
+  ctx.beginPath(); ctx.rect(-ic / 2, iy - ic * 0.4, ic, ic * 0.8); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-ic * 0.36, iy + ic * 0.28); ctx.lineTo(-ic * 0.1, iy - ic * 0.02); ctx.lineTo(ic * 0.08, iy + ic * 0.16); ctx.lineTo(ic * 0.2, iy + ic * 0.06); ctx.lineTo(ic * 0.36, iy + ic * 0.28); ctx.stroke();
+  ctx.beginPath(); ctx.arc(ic * 0.2, iy - ic * 0.16, ic * 0.07, 0, Math.PI * 2); ctx.fill();
+  if (showWord) {
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    let x = -tw / 2; const y = iy + ic * 0.4 + fs * 1.5;
+    for (const ch of word) { ctx.fillText(ch, x, y); x += ctx.measureText(ch).width + sp; }
   }
-  // light falling from the top
-  const v = ctx.createLinearGradient(0, -h / 2, 0, h / 2); v.addColorStop(0, 'rgba(255,255,255,.18)'); v.addColorStop(1, 'rgba(0,0,0,.10)');
-  ctx.fillStyle = v; ctx.fillRect(-w / 2, -h / 2, w, h);
-  if (s.pv || m < 60) return;
-  // the sign: a little picture icon and the words, on a pill of frosted white
-  const fs = Math.max(9, Math.min(26, m * 0.06)), word = globalThis.__tr ? globalThis.__tr('Add photo') : 'Add photo';
-  ctx.font = `600 ${fs}px -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif`;
-  const ic = fs * 1.1, tw = ctx.measureText(word).width, pw = Math.min(w * 0.9, tw + ic + fs * 2.1), ph = fs * 2;
-  const showWord = m >= 150 && tw + ic + fs * 2.1 <= w * 0.9;
-  const PW = showWord ? pw : ph;
-  ctx.fillStyle = 'rgba(255,255,255,.82)'; ctx.beginPath(); ctx.roundRect(-PW / 2, -ph / 2, PW, ph, ph / 2); ctx.fill();
-  const ix = showWord ? -PW / 2 + fs * 0.8 : -ic / 2, iy = -ic * 0.4, col = darken(base, 0.55);
-  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(1, fs * 0.1); ctx.lineJoin = 'round';
-  ctx.beginPath(); ctx.roundRect(ix, iy, ic, ic * 0.8, ic * 0.14); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(ix + ic * 0.12, iy + ic * 0.68); ctx.lineTo(ix + ic * 0.4, iy + ic * 0.38); ctx.lineTo(ix + ic * 0.6, iy + ic * 0.56); ctx.lineTo(ix + ic * 0.72, iy + ic * 0.46); ctx.lineTo(ix + ic * 0.9, iy + ic * 0.68); ctx.stroke();
-  ctx.beginPath(); ctx.arc(ix + ic * 0.7, iy + ic * 0.24, ic * 0.08, 0, Math.PI * 2); ctx.fill();
-  if (showWord) { ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(word, ix + ic + fs * 0.5, fs * 0.04); }
 }
+const lum = (hex) => { const v = parseInt(hex.slice(1), 16); return (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; };
 export const FRAMES = [['', 'None'], ['shadow', 'Shadow'], ['white', 'White border'], ['polaroid', 'Instant photo'], ['tape', 'Tape']];
 // A shadow under a photo or a shape (s.shd, optional): 'soft' (the old "Shadow" frame, the same to the
 // pixel) or 'hard' (a solid offset shadow with no blur, as in Canva's "Offset"). m: the thing's size.
@@ -623,8 +639,10 @@ function popCanvas(s, p, w, h, k) {
 const words = new Map();
 function wordCanvas(s, p, w, h, k) {
   const sc = Math.min(k, 2400 / Math.max(w, h, 1)), Wc = Math.max(8, Math.round(w * sc)), Hc = Math.max(8, Math.round(h * sc));
-  const f = s.f || LOOK_DEFAULT, word = (s.word || (s.mask === 'bloom' ? 'ENCORE' : 'MUSIC')).trim().slice(0, 16) || ' ';
-  const key = [s.id, p ? 1 : 0, s.mask, word, s.wf, Wc, Hc, (s.cr || []).join(), f.b, f.c, f.s, f.w, f.bw, s.fx, s.fy].join('|');
+  const f = s.f && typeof s.f === 'object' ? s.f : LOOK_DEFAULT, word = (s.word || (s.mask === 'bloom' ? 'ENCORE' : 'MUSIC')).trim().slice(0, 16) || ' ';
+  const wfont = FONTS[s.wf || 'condensed'] || FONTS.condensed; needFont({ ff: s.wf || 'condensed', b: 1 });
+  let ready = 1; try { if (wfont.web && document.fonts) ready = document.fonts.check(`700 20px "${wfont.web}"`) ? 1 : 0; } catch {}
+  const key = [s.id, p ? 1 : 0, s.mask, word, s.wf, Wc, Hc, (s.cr || []).join(), f.b, f.c, f.s, f.w, f.bw, f.bl, s.fx, s.fy, typeof s.f === 'string' ? s.f : '', ready].join('|');
   let c = words.get(key); if (c) return c;
   c = document.createElement('canvas'); c.width = Wc; c.height = Hc;
   const g = c.getContext('2d'), css = (FONTS[s.wf || 'condensed'] || FONTS.condensed).css, bold = s.wf === 'script' ? 400 : 800;
@@ -644,7 +662,7 @@ function wordCanvas(s, p, w, h, k) {
   if (p) {
     g.save(); if (s.fx || s.fy) { g.translate(s.fx ? Wc : 0, s.fy ? Hc : 0); g.scale(s.fx ? -1 : 1, s.fy ? -1 : 1); }
     g.imageSmoothingQuality = 'high'; g.drawImage(lookCanvas(s, p), 0, 0, Wc, Hc); g.restore();
-  } else { g.fillStyle = 'rgba(120,132,160,.4)'; g.fillRect(0, 0, Wc, Hc); }
+  } else { g.fillStyle = /^#[0-9a-f]{6}$/i.test(s.f || '') ? s.f : 'rgba(120,132,160,.4)'; g.fillRect(0, 0, Wc, Hc); }
   if (words.size > 10) words.delete(words.keys().next().value);
   words.set(key, c);
   return c;
@@ -662,6 +680,11 @@ export const FONTS = {
   optima: { label: 'Optima', css: 'Optima, Candara, "Avenir Next", sans-serif' },
   round: { label: 'Rounded', css: 'ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Avenir Next", sans-serif' },
   display: { label: 'Didot', css: 'Didot, "Bodoni 72", "Bodoni MT", Georgia, serif' },
+  // (typefaces that come with Stand itself, so the editorial layouts look the same everywhere)
+  anton: { label: 'Anton', css: 'Anton, "Avenir Next Condensed", "Arial Narrow", sans-serif', web: 'Anton' },
+  playfair: { label: 'Playfair', css: '"Playfair Display", Didot, "Bodoni 72", Georgia, serif', web: 'Playfair Display' },
+  cormorant: { label: 'Cormorant', css: '"Cormorant Garamond", "Hoefler Text", Garamond, Georgia, serif', web: 'Cormorant Garamond' },
+  inter: { label: 'Inter', css: 'Inter, -apple-system, "Helvetica Neue", Arial, sans-serif', web: 'Inter' },
   bodoni: { label: 'Bodoni', css: '"Bodoni 72", "Bodoni MT", Didot, Georgia, serif' },
   baskerville: { label: 'Baskerville', css: 'Baskerville, "Baskerville Old Face", Georgia, serif' },
   hoefler: { label: 'Hoefler', css: '"Hoefler Text", Garamond, Georgia, serif' },
@@ -681,6 +704,50 @@ export const FONTS = {
   mono: { label: 'Typewriter', css: '"American Typewriter", "Courier New", monospace' },
   code: { label: 'Menlo', css: 'Menlo, Consolas, monospace' },
 };
+// The typefaces that come with Stand are fetched when first used; the page is drawn again once they are here.
+const webWait = new Set();
+function needFont(s) {
+  const F = FONTS[s.ff]; if (!F || !F.web || !document.fonts) return;
+  const spec = `${s.i ? 'italic ' : ''}${s.b ? 700 : 400} 20px "${F.web}"`;
+  if (webWait.has(spec)) return;
+  try { if (document.fonts.check(spec)) return; } catch { return; }
+  webWait.add(spec);
+  document.fonts.load(spec).then(() => { fits.clear(); onReady && onReady(); }).catch(() => {});
+}
+// all of them at once (before a gallery of layouts is drawn)
+export function loadWebFonts() {
+  if (!document.fonts) return Promise.resolve();
+  const specs = [];
+  for (const F of Object.values(FONTS)) if (F.web) for (const w of ['400', '700', 'italic 400', 'italic 700']) specs.push(`${w} 20px "${F.web}"`);
+  return Promise.all(specs.map((q) => document.fonts.load(q).catch(() => {}))).then(() => { fits.clear(); });
+}
+// Words that fit their place (s.fit, as a design app's "auto-size"): the type gets smaller, never bigger
+// than it was set, so that no word is cut in two and, with s.mh (the most height the box may take, a
+// part of the page's height), the box stays inside its place however much is typed in it.
+const fits = new Map();
+export function tbFitFs(s, W, H = W * 1.414) {
+  if (!s.fit || !s.fs) return s.fs;
+  const key = [s.txt, s.fs, s.w, s.ff, s.b, s.i, s.caps, s.ls, s.lh, s.mh || 0, s.list, s.bg, s.pad, s.curve, W, H].join('\u0001');
+  const had = fits.get(key); if (had != null) return had;
+  if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+  const tooBig = (fs) => {
+    const t = { ...s, fs }, px = fs * W, ls = (t.ls || 0) * px, maxW = t.w * W - pad(t, W) * 2;
+    mctx.font = tbFont(t, px);
+    for (const word of tbText(t).split(/\s+/)) if (word && spaced(mctx, word, ls) > maxW - 0.5) return true;
+    return !!(t.mh && rawHeight(t, W, H) > t.mh + 1e-4);
+  };
+  let fs = s.fs;
+  if (tooBig(fs)) {
+    // (halving the gap between too big and small enough, a dozen times: exact to a fraction of a pixel)
+    let lo = s.fs * 0.12, hi = s.fs;
+    for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (tooBig(mid)) hi = mid; else lo = mid; }
+    fs = lo;
+  }
+  if (fits.size > 400) fits.clear();
+  fits.set(key, fs);
+  return fs;
+}
+const fitted = (s, W, H) => (s.fit ? { ...s, fs: tbFitFs(s, W, H) } : s);
 // ready-made combinations, like the ones in a design app
 export const TEXT_STYLES = [
   { k: 'title', label: 'Title', ff: 'display', fs: 0.062, b: 1, al: 'left' },
@@ -743,7 +810,9 @@ export function tbLines(s, W) {
       const t = cur + word;
       if (cur && spaced(mctx, t.trimEnd(), ls) > maxW) { push(cur.trimEnd()); cur = word.trimStart(); }
       else cur = t;
-      while (spaced(mctx, cur, ls) > maxW && cur.length > 1) {
+      // (a word too long for the line is cut, but only the word: the space typed after it does not
+      // count, or a word that just fits was cut in two as soon as anything was typed after it)
+      while (spaced(mctx, cur.trimEnd(), ls) > maxW && cur.trimEnd().length > 1) {
         let n = cur.length - 1; while (n > 1 && spaced(mctx, cur.slice(0, n), ls) > maxW) n--;
         push(cur.slice(0, n)); cur = cur.slice(n);
       }
@@ -772,7 +841,8 @@ export const tbPad = (s, W) => pad(s, W);
 const pad = (s, W) => (s.bg ? s.fs * W * (s.pad ? 0.8 : 0.45) : 0);
 export const lineH = (s) => s.lh || 1.28;
 // height of a text box as a fraction of the page height
-export function tbHeight(s, W, H) {
+export function tbHeight(s0, W, H) { return rawHeight(fitted(s0, W, H), W, H); }
+function rawHeight(s, W, H) {
   const n = Math.max(1, tbLines(s, W).length), px = s.fs * W;
   const curveExtra = s.curve ? px * Math.min(3, Math.abs(s.curve) / 30) : 0;
   return (n * px * lineH(s) + pad(s, W) * 1.4 + curveExtra) / H;
@@ -809,9 +879,10 @@ function arcLine(ctx, t, cx, baseY, ls, curve, px, stroke) {
     a += (widths[i] + ls) / R;
   });
 }
-export function drawTextBox(ctx, s, W, H) {
-  const px = s.fs * W, lines = tbLines(s, W), lh = px * lineH(s), P = pad(s, W), ls = (s.ls || 0) * px;
-  const x = s.x * W, y = s.y * H, w = s.w * W, h = tbHeight(s, W, H) * H;
+export function drawTextBox(ctx, s0, W, H) {
+  needFont(s0);
+  const s = fitted(s0, W, H), px = s.fs * W, lines = tbLines(s, W), lh = px * lineH(s), P = pad(s, W), ls = (s.ls || 0) * px;
+  const x = s.x * W, y = s.y * H, w = s.w * W, h = rawHeight(s, W, H) * H;
   ctx.translate(x, y); if (s.rot) { ctx.translate(w / 2, h / 2); ctx.rotate(s.rot); ctx.translate(-w / 2, -h / 2); }
   ctx.globalAlpha = s.a ?? 1;
   const color = s.c || '#16181d', fc = s.fc || '#16181d', fx = s.fx || '';
@@ -1144,4 +1215,4 @@ export const PHOTO_FILTERS = [
   ['soft', 'Soft', { b: 0.1, c: -0.22, s: -0.1, w: 0.1, bw: 0 }], ['drama', 'Drama', { b: -0.08, c: 0.4, s: 0.1, w: 0, bw: 0 }],
 ];
 export const PHOTO_SHAPES = [['', 'Square'], ['circle', 'Circle'], ['round', 'Rounded'], ['arch', 'Arch'], ['heart', 'Heart'], ['star', 'Star'], ['hexagon', 'Hexagon'], ['blob', 'Blob'], ['flower', 'Flower'], ['squircle', 'Soft square'], ['stamp', 'Postage stamp'], ['diamond', 'Diamond'], ['bars', 'Stripes'], ['word', 'Inside a word']];
-export const WORD_FONTS = [['condensed', 'Poster'], ['futura', 'Futura'], ['display', 'Didot'], ['rockwell', 'Slab'], ['script', 'Script'], ['round', 'Rounded']];
+export const WORD_FONTS = [['anton', 'Anton'], ['playfair', 'Playfair'], ['condensed', 'Poster'], ['futura', 'Futura'], ['display', 'Didot'], ['rockwell', 'Slab'], ['script', 'Script'], ['round', 'Rounded']];

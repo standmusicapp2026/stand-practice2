@@ -55,9 +55,12 @@ export class VideoRecorder {
       return this.stream;
     }
     this.direct = false;
-    // frames that come the other way round when the camera opens are turned (the iPad); frames
-    // that turn later with the phone are drawn upright, whole, with bars at the sides
-    this.turnFrames = !!vw && (vw > vh) !== land;
+    // Frames are turned only when they come the other way round from how the device is held (some
+    // iPads give them sideways). Frames that are already upright are never turned: a wide video
+    // chosen with the iPhone upright takes the middle of the upright picture (turning it laid the
+    // picture on its side); frames that turn later with the phone are drawn upright, whole, with bars.
+    this.turnFrames = !!vw && (vw > vh) !== (devShape() === 'landscape');
+    this.cropUpright = !!vw && !this.turnFrames && (vw > vh) !== land;
     const c = this.canvas = document.createElement('canvas');
     c.width = land ? 960 : 540; c.height = land ? 540 : 960;   // smaller frames keep the rotated picture smooth on an iPad
     const g = c.getContext('2d', { alpha: false });
@@ -70,7 +73,7 @@ export class VideoRecorder {
           g.save(); g.translate(c.width / 2, c.height / 2); g.rotate(Math.PI / 2);
           const k = Math.max(c.height / w, c.width / h); g.drawImage(v, -w * k / 2, -h * k / 2, w * k, h * k);
           g.restore();
-        } else if (fl !== cl) {
+        } else if (fl !== cl && !this.cropUpright) {
           g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
           const k = Math.min(c.width / w, c.height / h); g.drawImage(v, (c.width - w * k) / 2, (c.height - h * k) / 2, w * k, h * k);
         } else {
@@ -90,7 +93,7 @@ export class VideoRecorder {
     const land = shape === 'landscape';
     this.canvas.width = land ? 960 : 540; this.canvas.height = land ? 540 : 960;
     const v = this.src, vw = v ? v.videoWidth : 0, vh = v ? v.videoHeight : 0;
-    this.shape = shape; this.turnFrames = !!vw && (vw > vh) !== land;
+    this.shape = shape; this.turnFrames = !!vw && (vw > vh) !== (devShape() === 'landscape'); this.cropUpright = !!vw && !this.turnFrames && (vw > vh) !== land;
     return true;
   }
   start() {
