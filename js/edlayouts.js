@@ -21,7 +21,7 @@ export const ED = {
 const MONO = { bw: 1, c: 0.14 }, DEEP = { bw: 1, c: 0.2, b: -0.06 }, SOFT = { bw: 1, c: -0.08, b: 0.03, bl: 0.035 };
 
 // the parts every editorial layout is made of
-function kit(H) {
+export function kit(H) {
   const { box } = H;
   // a photo place by its top-left corner, in black and white
   const ph = (x, y, w, h, extra = {}) => ({ t: 'img', id: null, x: +(x + w / 2).toFixed(5), y: +(y + h / 2).toFixed(5), w, h, rot: 0, cr: [0, 0, 1, 1], a: 1, fr: '', rr: 0, mask: '', f: ED.ph, look: MONO, ...extra });

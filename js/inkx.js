@@ -414,8 +414,21 @@ function picture(id) {
   }
   return p;
 }
+// A cut-out of the subject (s.cut, optional, on a photo): a mask at the photo's own size, kept in the
+// store as a see-through PNG ('img:<id>', like a photo), black where the subject is. Made on the iPad
+// by the system's subject lifting; it fills what pops out of the frame, or stands in front of a word.
+export async function putMask(blob) {
+  const id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  await db.put('kv', { k: 'img:' + id, v: blob });
+  const im = new Image(); const url = URL.createObjectURL(blob);
+  await new Promise((r) => { im.onload = r; im.onerror = r; im.src = url; });
+  pics.set(id, { img: im, ready: true });
+  return id;
+}
+// the photo as it is kept (for the subject to be found in it)
+export async function pictureBlob(id) { const r = await db.get('kv', 'img:' + id).catch(() => null); return r && r.v ? r.v : null; }
 export async function preloadAssets(items) {
-  const ids = items.filter((s) => s.t === 'img').map((s) => s.id);
+  const ids = items.filter((s) => s.t === 'img').flatMap((s) => (s.cut ? [s.id, s.cut] : [s.id]));
   await Promise.all(ids.map((id) => new Promise((res) => {
     const p = picture(id);
     if (p.ready || p.failed) return res();
@@ -545,6 +558,12 @@ export function drawPicture(ctx, s, W, H) {
     if (shd) setShadow(ctx, shd, m);
     const T = ctx.getTransform(), k = Math.min(3, Math.hypot(T.a, T.b) || 1);
     ctx.drawImage(wordCanvas(s, p.ready ? p : null, w, h, k), -w / 2, -h / 2, w, h);
+    // the subject in front of the letters (cut out, or painted): the person stands over the word
+    if (p.ready && s.id && (s.cut || (s.pop && s.pop.st && s.pop.st.length))) {
+      ctx.shadowColor = 'transparent';
+      if (s.fx || s.fy) ctx.scale(s.fx ? -1 : 1, s.fy ? -1 : 1);
+      ctx.drawImage(popCanvas(s, p, w, h, k), -w / 2, -h / 2, w, h);
+    }
     ctx.restore();
     return;
   }
@@ -600,7 +619,7 @@ function drawPopOut(ctx, s, p, w, h, rr, shd, W) {
   if (shd || bg) { ctx.fillStyle = bg || '#fff'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0; ctx.shadowBlur = 0; }
   if (p.ready && !bg) { ctx.save(); ctx.clip(); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lookCanvas(s, p), -w / 2, -h / 2, w, h); ctx.restore(); }
   if (s.ol) { popPath(ctx, s, w, h, rr); ctx.strokeStyle = s.ol; ctx.lineWidth = Math.max(1, (s.olw || 0.008) * W); ctx.lineJoin = 'round'; ctx.stroke(); }
-  if (p.ready && s.pop.st && s.pop.st.length) {
+  if (p.ready && ((s.pop.st && s.pop.st.length) || s.cut)) {
     const T = ctx.getTransform(), k = Math.min(3, Math.hypot(T.a, T.b) || 1);
     ctx.drawImage(popCanvas(s, p, w, h, k), -w / 2, -h / 2, w, h);
   }
@@ -611,12 +630,16 @@ const pops = new WeakMap();
 function popCanvas(s, p, w, h, k) {
   const sc = Math.min(k, 1600 / Math.max(w, h, 1)), Wc = Math.max(8, Math.round(w * sc)), Hc = Math.max(8, Math.round(h * sc));
   const f = s.f || LOOK_DEFAULT, cr = s.cr || [0, 0, 1, 1];
-  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw].join('|');
-  const had = pops.get(s.pop); if (had && had.key === key) return had.c;
+  // (the subject's cut-out first, when there is one: the painted strokes then add to it or rub out)
+  const cm = s.cut ? picture(s.cut) : null, cmOk = !!(cm && cm.ready && cm.img.naturalWidth);
+  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw, f.bl || 0, s.cut || '', cmOk ? 1 : 0].join('|');
+  const st0 = (s.pop && s.pop.st) || [], holder = s.pop || s;
+  const had = pops.get(holder); if (had && had.key === key) return had.c;
   const cw = Math.max(1e-6, cr[2] - cr[0]), ch = Math.max(1e-6, cr[3] - cr[1]);
   const m = document.createElement('canvas'); m.width = Wc; m.height = Hc;
   const g = m.getContext('2d'); g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#000'; g.fillStyle = '#000';
-  for (const st of s.pop.st) {
+  if (cmOk) { const iw = cm.img.naturalWidth, ih = cm.img.naturalHeight; g.imageSmoothingQuality = 'high'; g.drawImage(cm.img, cr[0] * iw, cr[1] * ih, cw * iw, ch * ih, 0, 0, Wc, Hc); }
+  for (const st of st0) {
     const pts = (st.p || []).map(([u, v]) => [((u - cr[0]) / cw) * Wc, ((v - cr[1]) / ch) * Hc]), lw = Math.max(1, (2 * (st.r || 0.03) / cw) * Wc);
     if (!pts.length) continue;
     g.globalCompositeOperation = st.e ? 'destination-out' : 'source-over';
@@ -627,12 +650,13 @@ function popCanvas(s, p, w, h, k) {
   // a soft edge, so the cut-out sits in the page like a photo, not a sticker
   const c = document.createElement('canvas'); c.width = Wc; c.height = Hc;
   const g2 = c.getContext('2d');
-  try { g2.filter = `blur(${Math.max(0.6, Wc / 500).toFixed(2)}px)`; } catch {}
+  // (a cut-out already has a soft edge of its own: only painted strokes are softened more)
+  try { g2.filter = `blur(${Math.max(0.6, Wc / (cmOk ? 1400 : 500)).toFixed(2)}px)`; } catch {}
   g2.drawImage(m, 0, 0); g2.filter = 'none';
   g2.globalCompositeOperation = 'source-in'; g2.imageSmoothingQuality = 'high'; g2.drawImage(lookCanvas(s, p), 0, 0, Wc, Hc);
   m.width = m.height = 0;
   if (had && had.c) { had.c.width = 0; had.c.height = 0; }
-  pops.set(s.pop, { key, c });
+  pops.set(holder, { key, c });
   return c;
 }
 
@@ -642,7 +666,8 @@ function wordCanvas(s, p, w, h, k) {
   const f = s.f && typeof s.f === 'object' ? s.f : LOOK_DEFAULT, word = (s.word || (s.mask === 'bloom' ? 'ENCORE' : 'MUSIC')).trim().slice(0, 16) || ' ';
   const wfont = FONTS[s.wf || 'condensed'] || FONTS.condensed; needFont({ ff: s.wf || 'condensed', b: 1 });
   let ready = 1; try { if (wfont.web && document.fonts) ready = document.fonts.check(`700 20px "${wfont.web}"`) ? 1 : 0; } catch {}
-  const key = [s.id, p ? 1 : 0, s.mask, word, s.wf, Wc, Hc, (s.cr || []).join(), f.b, f.c, f.s, f.w, f.bw, f.bl, s.fx, s.fy, typeof s.f === 'string' ? s.f : '', ready].join('|');
+  const lc = s.pop && /^#[0-9a-f]{6}$/i.test(s.pop.bg || '') ? s.pop.bg : '';
+  const key = [s.id, p ? 1 : 0, lc, s.mask, word, s.wf, Wc, Hc, (s.cr || []).join(), f.b, f.c, f.s, f.w, f.bw, f.bl, s.fx, s.fy, typeof s.f === 'string' ? s.f : '', ready].join('|');
   let c = words.get(key); if (c) return c;
   c = document.createElement('canvas'); c.width = Wc; c.height = Hc;
   const g = c.getContext('2d'), css = (FONTS[s.wf || 'condensed'] || FONTS.condensed).css, bold = s.wf === 'script' ? 400 : 800;
@@ -652,14 +677,17 @@ function wordCanvas(s, p, w, h, k) {
   const fitWord = (bandH, top) => {
     let px = bandH; g.font = `${bold} ${px}px ${css}`;
     let m = g.measureText(word); px *= Math.min(6, (Wc * 0.96) / Math.max(1, m.width)); g.font = `${bold} ${px}px ${css}`; m = g.measureText(word);
-    const asc = m.actualBoundingBoxAscent || px * 0.72, desc = m.actualBoundingBoxDescent || 0, th = Math.max(1, asc + desc);
+    let asc = m.actualBoundingBoxAscent || px * 0.72, desc = m.actualBoundingBoxDescent || 0, th = Math.max(1, asc + desc);
+    // (a narrow word, one tall letter: as big as the height allows, never cut off at the top or bottom)
+    if (bandH / th < 0.9) { px *= bandH / th / 0.9; g.font = `${bold} ${px}px ${css}`; m = g.measureText(word); asc = m.actualBoundingBoxAscent || px * 0.72; desc = m.actualBoundingBoxDescent || 0; th = Math.max(1, asc + desc); }
     const sy = Math.max(0.6, Math.min(2.2, bandH / th)), hh = th * sy;
     g.save(); g.translate(Wc / 2, top + (bandH - hh) / 2); g.scale(1, sy); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(word, 0, asc); g.restore();
   };
   g.fillStyle = '#000';
   fitWord(Hc * 0.96, Hc * 0.02);
   g.globalCompositeOperation = 'source-in';
-  if (p) {
+  if (lc) { g.fillStyle = lc; g.fillRect(0, 0, Wc, Hc); }
+  else if (p) {
     g.save(); if (s.fx || s.fy) { g.translate(s.fx ? Wc : 0, s.fy ? Hc : 0); g.scale(s.fx ? -1 : 1, s.fy ? -1 : 1); }
     g.imageSmoothingQuality = 'high'; g.drawImage(lookCanvas(s, p), 0, 0, Wc, Hc); g.restore();
   } else { g.fillStyle = /^#[0-9a-f]{6}$/i.test(s.f || '') ? s.f : 'rgba(120,132,160,.4)'; g.fillRect(0, 0, Wc, Hc); }
@@ -1193,7 +1221,16 @@ export const BACKGROUNDS = [
   ['#ffffff', ''], ['#fbf6ea', ''], ['#fdeef0', ''], ['#eaf4ec', ''], ['#e9f0fb', ''], ['#f1ecfa', ''], ['#fff6d6', ''], ['#1d2233', ''],
   ['#fde2e4', '#e2ece9'], ['#fff1c1', '#ffd6e0'], ['#d6e8ff', '#e9ddff'], ['#e3f2e1', '#fdf6e3'], ['#0f2027', '#2c5364'], ['#ffecd2', '#fcb69f'],
 ];
-export const BG_PATTERNS = [['', 'Plain'], ['dots', 'Dots'], ['grid', 'Grid'], ['lines', 'Lines'], ['stripes', 'Stripes'], ['staves', 'Staves']];
+export const BG_PATTERNS = [['', 'Plain'], ['dots', 'Dots'], ['grid', 'Grid'], ['lines', 'Lines'], ['stripes', 'Stripes'], ['staves', 'Staves'], ['grain', 'Paper grain']];
+// a fine grain, as on printed paper (the same every time; one small tile, repeated)
+const grainTiles = {};
+function grainTile(dark) {
+  if (grainTiles[dark]) return grainTiles[dark];
+  const c = document.createElement('canvas'); c.width = c.height = 160; const g = c.getContext('2d'), d = g.createImageData(160, 160), a = d.data;
+  let sd = 11; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < a.length; i += 4) { const v = r(), lt = dark ? v > 0.5 : v > 0.62; a[i] = a[i + 1] = a[i + 2] = lt ? 255 : 0; a[i + 3] = Math.round((dark ? 6 : 5) + r() * (dark ? 12 : 11)); }
+  g.putImageData(d, 0, 0); grainTiles[dark] = c; return c;
+}
 export function drawBackground(ctx, s, W, H) {
   if (s.c2) { const g = ctx.createLinearGradient(0, 0, W * 0.4, H); g.addColorStop(0, s.c); g.addColorStop(1, s.c2); ctx.fillStyle = g; } else ctx.fillStyle = s.c;
   ctx.globalAlpha = s.a ?? 1; ctx.fillRect(0, 0, W, H);
@@ -1204,6 +1241,7 @@ export function drawBackground(ctx, s, W, H) {
   else if (s.pat === 'grid') { ctx.lineWidth = Math.max(1, W / 1400); for (let x = step; x < W; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); } for (let y = step; y < H; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); } }
   else if (s.pat === 'lines') { ctx.lineWidth = Math.max(1, W / 1200); for (let y = step * 3; y < H - step; y += step * 1.2) { ctx.beginPath(); ctx.moveTo(W * 0.06, y); ctx.lineTo(W * 0.94, y); ctx.stroke(); } }
   else if (s.pat === 'stripes') { ctx.lineWidth = step * 0.5; for (let x = -H; x < W; x += step * 1.6) { ctx.beginPath(); ctx.moveTo(x, H); ctx.lineTo(x + H, 0); ctx.stroke(); } }
+  else if (s.pat === 'grain') { const P = ctx.createPattern(grainTile(dark ? 1 : 0), 'repeat'); if (P) { ctx.save(); ctx.fillStyle = P; ctx.fillRect(0, 0, W, H); ctx.restore(); } }
   else if (s.pat === 'staves') { ctx.lineWidth = Math.max(1, W / 1100); const sp = W / 110; for (let y = H * 0.1; y < H * 0.92; y += sp * 11) for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.moveTo(W * 0.07, y + k * sp); ctx.lineTo(W * 0.93, y + k * sp); ctx.stroke(); } }
 }
 

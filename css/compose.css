@@ -149,6 +149,12 @@
 .xp-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 0; }
 .xp-head b { font: 700 15px var(--font); }
 .xp-all { background: none; border: 0; color: var(--accent-text, var(--accent)); font: 600 14px var(--font); padding: 6px 4px; }
+.xp-head { gap: 10px; }
+.xp-box { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-solid); color: var(--ink); text-align: left; cursor: pointer; }
+.xp-box span { display: flex; flex-direction: column; gap: 2px; }
+.xp-box small { font: 500 13px var(--font); color: var(--muted); }
+.xp-box svg { width: 20px; height: 20px; flex: none; color: var(--muted); transition: transform .2s; }
+.xp-box.open svg { transform: rotate(180deg); }
 .xp-list { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface-solid); max-height: 46vh; overflow-y: auto; }
 .xp-fam { padding: 10px 14px 4px; font: 600 12px var(--font); color: var(--muted); background: var(--sunk); border-top: 1px solid var(--line); }
 .xp-fam:first-child { border-top: 0; }
@@ -322,3 +328,4 @@
 .pk-back svg { width: 15px; height: 15px; }
 .pk-here { font-size: 17px; font-weight: 700; margin-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pkLib .card.folder .thumb { aspect-ratio: 3 / 4; }
+.newscore { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }

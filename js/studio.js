@@ -4730,21 +4730,27 @@ async function exportRealtime() {
   await keepExport(blob, a, b, total);
 }
 // the finished video: kept in Recordings, then shared
-async function keepExport(blob, a, b, total, { share = true } = {}) {
-  const id = uid();
-  const take = { id, kind: 'video', mime: blob.type, scoreId: ST.take.scoreId, page: ST.take.page, name: (ST.take.name || 'Video') + ' · Studio', created: Date.now(), mirror: false, fav: false, thumb: await videoThumb(blob) };
-  await db.put('files', { id: 'video:' + id, data: blob });
-  if (ST.pcm) {
-    const part = ST.pcm.slice(Math.floor(a * ST.sr), Math.min(ST.pcm.length, Math.ceil(b * ST.sr)));
-    take.sr = ST.sr; take.dur = part.length / ST.sr; take.peaks = computePeaks(part); take.peak = peakOf(part); take.pcm = true;
-    await db.put('files', { id: 'audio:' + id, data: part });
-  } else { take.pcm = false; take.dur = total; }
-  await db.put('takes', take);
-  D.onSaved && D.onSaved(take);
-  D.toast('Saved in Recordings.', 2500);
+// The finished video goes where it is sent; it is kept in Recordings only when asked for (the
+// recording itself already keeps its score in Studio: no second copy of the video every time).
+async function keepExport(blob, a, b, total, { share = true, keep = false } = {}) {
+  const save = async () => {
+    const id = uid();
+    const take = { id, kind: 'video', mime: blob.type, scoreId: ST.take.scoreId, page: ST.take.page, name: (ST.take.name || 'Video') + ' · Studio', created: Date.now(), mirror: false, fav: false, thumb: await videoThumb(blob) };
+    await db.put('files', { id: 'video:' + id, data: blob });
+    if (ST.pcm) {
+      const part = ST.pcm.slice(Math.floor(a * ST.sr), Math.min(ST.pcm.length, Math.ceil(b * ST.sr)));
+      take.sr = ST.sr; take.dur = part.length / ST.sr; take.peaks = computePeaks(part); take.peak = peakOf(part); take.pcm = true;
+      await db.put('files', { id: 'audio:' + id, data: part });
+    } else { take.pcm = false; take.dur = total; }
+    await db.put('takes', take);
+    D.onSaved && D.onSaved(take);
+    D.toast('Kept in Recordings.', 2500);
+    return take;
+  };
+  ST.lastExport = { blob, save };
   const ext = blob.type.includes('webm') ? '.webm' : '.mp4';
-  if (share) shareChooser(blob, (take.name || 'Studio').replace(/[\\/:*?"<>|]+/g, '') + ext);
-  return take;
+  if (share) shareChooser(blob, (ST.take.name || 'Studio').replace(/[\\/:*?"<>|]+/g, '') + ' · Studio' + ext, save);
+  return keep ? save() : null;
 }
 
 // ---------- Export in the app: every picture drawn here, the film made by iOS ----------
@@ -4840,7 +4846,7 @@ async function exportNative({ share = true, noOver = false } = {}) {
   OUTQ.set(id, { evs: [], wake: null });
   const post = (m) => window.webkit.messageHandlers.standVideoOut.postMessage({ id, ...m });
   let cancelled = false; ST.exportCancelled = false;
-  ST.busyCancel = () => { cancelled = true; ST.exportCancelled = true; try { post({ op: 'cancel' }); } catch {} };
+  ST.busyCancel = () => { cancelled = true; ST.exportCancelled = true; try { post({ op: 'cancel' }); } catch {} try { ST.media.pause(); } catch {} };
   ST.exporting = true; lsStop();
   busy('Making the video…', 'Getting the video ready.', 0);
   const isVideo = ST.take.kind === 'video';
@@ -5014,7 +5020,7 @@ async function exportNative({ share = true, noOver = false } = {}) {
               if (last !== null && t - last > 1.6 / fps) {
                 // (pictures passed by unseen: each looked for in turn, then back to this one)
                 const n = Math.round((t - last) * fps) - 1;
-                for (let k = 1; k <= n; k++) { const tt = last + (k * (t - last)) / (n + 1); await seekTo(tt + 0.3 / fps); doFrame(tt); skipped++; }
+                for (let k = 1; k <= n && !cancelled; k++) { const tt = last + (k * (t - last)) / (n + 1); await seekTo(tt + 0.3 / fps); doFrame(tt); skipped++; }
                 await seekTo(t + 0.3 / fps);
               }
               doFrame(t); last = t;
@@ -5077,10 +5083,10 @@ const SOCIAL = [
   ['facebook', 'Facebook', 'Any shape', '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="16.5" cy="10" r="2.4"/><path d="M15 14.2a4.5 4.5 0 0 1 5.5 4.8"/>'],
   ['whatsapp', 'WhatsApp', 'To a person or a group', '<path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V16h0.5A2.5 2.5 0 0 1 5 13.5z"/>'],
 ];
-export function shareChooser(blob, name) {
+export function shareChooser(blob, name, save = null) {
   const native = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standShare);
   const wrap = el('div', 'st-busy st-share'); const card = el('div', 'st-busy-card');
-  card.append(el('b', '', 'Share your video'), el('span', 'hint', 'It is saved in Recordings. Send it to:'));
+  card.append(el('b', '', 'Share your video'), el('span', 'hint', 'Send it to:'));
   const grid = el('div', 'st-share-grid');
   const go = (to) => { wrap.remove(); D.shareBlob(blob, name, to); };
   if (native) for (const [k, label, tip, svg] of SOCIAL) {
@@ -5094,7 +5100,10 @@ export function shareChooser(blob, name) {
   more.append(el('span', 'st-share-name', 'Other apps'), el('span', 'st-share-tip', 'Messages, Mail, Files, AirDrop…'));
   more.addEventListener('click', () => go('')); grid.append(more);
   const close = el('button', 'btn small', 'Not now'); close.addEventListener('click', () => wrap.remove());
-  card.append(grid, close); wrap.append(card);
+  const row = el('div', 'st-share-row');
+  if (save) { const keepB = el('button', 'btn small', 'Keep a copy in Recordings'); keepB.addEventListener('click', async () => { keepB.disabled = true; await save(); keepB.textContent = 'Kept in Recordings'; }); row.append(keepB); }
+  row.append(close);
+  card.append(grid, row); wrap.append(card);
   wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
   $('#studio').append(wrap);
 }
@@ -5105,6 +5114,8 @@ export function shareChooser(blob, name) {
 function busy(title, text, f) {
   const b = $('#stBusy');
   if (title === null) { b.hidden = true; ST.busyCancel = null; return; }
+  // (a step of work cancelled a moment ago telling its progress: the card stays away)
+  if (b.hidden && f > 0 && performance.now() - (ST.busyHeld || 0) < 4000 && !ST.busyCancel) return;
   b.hidden = false; $('#stBusyTitle').textContent = title; $('#stBusyText').textContent = text || '';
   $('#stBusyBar').style.width = Math.round((f || 0) * 100) + '%';
 }
@@ -5130,7 +5141,11 @@ function wire() {
   // (the Tap ball, and the ball you tap while tapping: big, over the picture, in its bottom right-hand
   // corner — where the thumb is, nothing of the timeline under it)
   { const stg = $('#stStage'); stg.append($('#stTapGo'), $('#stTap')); $('#stTapGo').addEventListener('pointerdown', (e) => e.stopPropagation()); }
-  $('#stBusyCancel').addEventListener('click', () => { if (ST.busyCancel) ST.busyCancel(); busy(null); });
+  // (at the touch itself, not the click after it: while the video is being made Stand is busy, and the
+  // click came late or not at all — Cancel seemed to do nothing and the card came back)
+  const cancelBusy = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } const f = ST.busyCancel; busy(null); ST.busyHeld = performance.now(); if (f) f(); };
+  $('#stBusyCancel').addEventListener('pointerdown', cancelBusy);
+  $('#stBusyCancel').addEventListener('click', (e) => { if (performance.now() - (ST.busyHeld || 0) > 800) cancelBusy(e); });
   wireTimeline(); wireStage();
   window.addEventListener('resize', () => { if (!$('#studio').hidden && ST.media) { if (!sheetMode() && !ST.tab) ST.tab = 'score'; sizeCanvas(); renderSide(); renderTimeline(); frame(); } });
   document.addEventListener('keydown', (e) => {

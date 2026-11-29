@@ -211,7 +211,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         var corners: [CGPoint]?
         if let page = request.results?.first, page.confidence > 0.5,
            page.boundingBox.width * page.boundingBox.height > 0.12 {
-            corners = [page.topLeft, page.topRight, page.bottomRight, page.bottomLeft]
+            corners = PageScanner.oneSheet(of: [page.topLeft, page.topRight, page.bottomRight, page.bottomLeft], handler: handler)
         } else {
             // (a page on a light table, or half in shadow: its edges looked for as a rectangle instead)
             let rect = VNDetectRectanglesRequest()
@@ -339,6 +339,43 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
     }
 
     /// Straightens the page (perspective), keeps it sharp and writes a JPEG into the incoming folder.
+    /// Two or three sheets lying side by side are found as one "document": the sheets inside it are
+    /// looked for as rectangles of a page's shape, and when there are two or more, only the one nearest
+    /// the middle of the picture (where the camera is aimed) is kept.
+    static func oneSheet(of doc: [CGPoint], handler: VNImageRequestHandler) -> [CGPoint] {
+        func area(_ q: [CGPoint]) -> CGFloat {
+            var a: CGFloat = 0
+            for i in 0..<4 { let p = q[i], n = q[(i + 1) % 4]; a += p.x * n.y - n.x * p.y }
+            return abs(a) / 2
+        }
+        let whole = area(doc)
+        guard whole > 0.2 else { return doc }
+        let rect = VNDetectRectanglesRequest()
+        rect.minimumAspectRatio = 0.5; rect.maximumAspectRatio = 0.9; rect.minimumSize = 0.2
+        rect.minimumConfidence = 0.55; rect.quadratureTolerance = 20; rect.maximumObservations = 6
+        try? handler.perform([rect])
+        let xs = doc.map { $0.x }, ys = doc.map { $0.y }
+        let box = CGRect(x: xs.min()! - 0.03, y: ys.min()! - 0.03, width: xs.max()! - xs.min()! + 0.06, height: ys.max()! - ys.min()! + 0.06)
+        var sheets: [[CGPoint]] = []
+        for r in rect.results ?? [] {
+            let q = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft], a = area(q)
+            // a sheet: inside the document, a good part of it, but clearly not all of it
+            guard a > whole * 0.22, a < whole * 0.72, q.allSatisfy({ box.contains($0) }) else { continue }
+            let c = CGPoint(x: q.map { $0.x }.reduce(0, +) / 4, y: q.map { $0.y }.reduce(0, +) / 4)
+            // (not the same sheet twice)
+            if sheets.contains(where: { s in let d = CGPoint(x: s.map { $0.x }.reduce(0, +) / 4, y: s.map { $0.y }.reduce(0, +) / 4); return hypot(d.x - c.x, d.y - c.y) < 0.12 }) { continue }
+            sheets.append(q)
+        }
+        guard sheets.count >= 2 else { return doc }
+        // (together they must make up most of the document: two sheets, not a sheet and a box drawn on it)
+        guard sheets.map(area).reduce(0, +) > whole * 0.75 else { return doc }
+        return sheets.min(by: { a, b in
+            let ca = CGPoint(x: a.map { $0.x }.reduce(0, +) / 4, y: a.map { $0.y }.reduce(0, +) / 4)
+            let cb = CGPoint(x: b.map { $0.x }.reduce(0, +) / 4, y: b.map { $0.y }.reduce(0, +) / 4)
+            return hypot(ca.x - 0.5, ca.y - 0.5) < hypot(cb.x - 0.5, cb.y - 0.5)
+        }) ?? doc
+    }
+
     private static func straighten(_ data: Data, hint: [CGPoint]? = nil) -> URL? {
         guard var image = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
         let box = image.extent
@@ -348,14 +385,17 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         var found: VNRectangleObservation? = request.results?.first.flatMap { $0.confidence > 0.3 ? $0 : nil }
         // (the outline seen on the screen a moment before is the page too: when the photo's own finding
         // is much smaller than it — a part of the page taken for all of it — the outline is kept)
-        var corners: [CGPoint]? = found.map { [$0.topLeft, $0.topRight, $0.bottomRight, $0.bottomLeft] }
+        var corners: [CGPoint]? = found.map { PageScanner.oneSheet(of: [$0.topLeft, $0.topRight, $0.bottomRight, $0.bottomLeft], handler: handler) }
         if let h = hint, h.count == 4 {
             func area(_ q: [CGPoint]) -> CGFloat {
                 var a: CGFloat = 0
                 for i in 0..<4 { let p = q[i], n = q[(i + 1) % 4]; a += p.x * n.y - n.x * p.y }
                 return abs(a) / 2
             }
-            if let c = corners, area(c) >= area(h) * 0.8 { } else if area(h) > 0.12 { corners = h; found = nil }
+            if let c = corners, area(c) >= area(h) * 0.8 {
+                // (the outline on the screen was one sheet and the photo found several together: the sheet)
+                if area(c) > area(h) * 1.6, area(h) > 0.12 { corners = h; found = nil }
+            } else if area(h) > 0.12 { corners = h; found = nil }
         }
         if corners == nil {
             // (the page's edges as a rectangle, when the page itself was not made out)

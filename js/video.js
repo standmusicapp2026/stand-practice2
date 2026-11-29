@@ -22,21 +22,27 @@ export class VideoRecorder {
     // already open the same way (opened ahead of time): start at once
     if (this.cam && this.facing === facing && this.shape === shape && (!forceCanvas || !this.direct) && this.cam.getVideoTracks().every((t) => t.readyState === 'live')) return this.stream;
     this.close();
+    // (asked again while opening — front to back tapped quickly: only the last one opens the camera)
+    const my = this.seq = (this.seq || 0) + 1;
+    const superseded = () => { const e = new Error('superseded'); e.superseded = true; return e; };
     const land = shape === 'landscape';
     // (the sound set to play-and-record first: in the app iOS refuses the camera's microphone otherwise)
     cameraMic(true);
     try {
-      this.cam = await navigator.mediaDevices.getUserMedia({
+      var cam = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: facing, width: { ideal: land ? 1280 : 720 }, height: { ideal: land ? 720 : 1280 }, frameRate: { ideal: 30, max: 30 } },
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
       });
-    } catch (e) { this.cam = null; cameraMic(false); throw e; }
+    } catch (e) { if (my === this.seq) { this.cam = null; cameraMic(false); } throw e; }
+    if (my !== this.seq) { cam.getTracks().forEach((t) => t.stop()); throw superseded(); }
+    this.cam = cam;
     // (the sound from the iPad's own microphone, never the headphones' — with headphones on to play
     // along, the video still hears the instrument from the room)
     try {
       const a0 = this.cam.getAudioTracks()[0];
       if (a0) { const own = await preferBuiltIn(new MediaStream([a0])); const a1 = own.getAudioTracks()[0]; if (a1 && a1 !== a0) { this.cam.removeTrack(a0); a0.stop(); this.cam.addTrack(a1); } }
     } catch {}
+    if (my !== this.seq) throw superseded();
     this.shape = shape; this.facing = facing;
     cameraMic(true);
     // the camera's own picture, kept in the page (iOS slows down videos that are not on the page)
@@ -46,6 +52,7 @@ export class VideoRecorder {
     v.srcObject = new MediaStream(this.cam.getVideoTracks());
     await v.play().catch(() => {});
     if (!v.videoWidth) await new Promise((r) => { const t = setTimeout(r, 1500); v.addEventListener('loadedmetadata', () => { clearTimeout(t); r(); }, { once: true }); });
+    if (my !== this.seq || this.src !== v) throw superseded();
     const vw = v.videoWidth, vh = v.videoHeight;
     // When the camera already gives the picture the right way round, it is recorded directly: no
     // copying of frames, so nothing on screen can make the video stutter.
