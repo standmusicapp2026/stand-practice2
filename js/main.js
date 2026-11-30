@@ -15,7 +15,7 @@ import { initNotes, renderNotes, noteId, openNote, closeAllNotes } from './notes
 import { cleanLines, cleanEdges, eraseCrossings } from './picker-lines.js';
 import { openDocument, sizesKey, makeThumb, looksBlack, looksBlank, readScoreInfo, findComposer, findSplit, PAPERS, mapDoc, contentBox, unionBox, commonGaps, pageGaps } from './score.js';
 import { openCropper, openCutter, openGluer } from './pagetools.js';
-import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad, tbFitFs, testPicture, putMask, pictureBlob } from './inkx.js';
+import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, SHAPE_GROUPS, SHAPE_ASPECT, DS_PRESETS, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad, tbFitFs, testPicture, putMask, pictureBlob } from './inkx.js';
 import { ELEMENTS, ELEMENT_CATS, elementAspect } from './elements.js';
 import { snapMove, guidesFor, distribute } from './guides.js';
 import { engrave } from './engrave.js';
@@ -4322,7 +4322,8 @@ function makeSelection(entry, idx) {
     bar.append(...(shp.sc ? [mk('Edit scale', () => editScale(entry, idx[0]), 'accent', 'music')] : []), ...(shp.ex ? [mk('Change', () => editExam(entry, idx[0]), 'accent', 'music')] : []),
       mk('Colour', () => editSelection((s) => ({ ...s, f: penColor() })), '', 'colour'), ...common());
   } else if (shp) {
-    bar.append(mk('Style', () => openShapePop(), '', 'style'), mk('Colour', () => editSelection((s) => (s.k === 'line' ? { ...s, lc: penColor() } : { ...s, f: penColor(), metal: undefined })), '', 'colour'), ...common());
+    bar.append(mk('Style', () => openShapePop(), '', 'style'), mk('Colour', () => editSelection((s) => (s.k === 'line' || (s.k === 'path' && !s.cl) ? { ...s, lc: penColor(), lw: s.lw || 0.004 } : { ...s, f: penColor(), metal: undefined })), '', 'colour'),
+      ...(shp.k === 'path' ? [mk('Edit points', () => { const i = idx[0]; startPenShape({ entry, i, item: entry.layer.items[i] }); }, '', 'points')] : []), ...common());
   } else if (tb) {
     // in a notebook the text bar above already has Edit text
     bar.append(...(NBK() ? [] : [mk('Edit', () => { const e2 = Sel.entry, i = Sel.idx[0]; clearSelection(); startTextBox(e2, null, i); }, '', 'text')]), ...common());
@@ -4653,6 +4654,7 @@ const SEL_ICONS = {
   brush: `<g ${SVG_S}><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M12.5 6.5l5 5"/></g>`,
   erase: `<g ${SVG_S}><path d="M8 20h12M5.5 14.5l8.5-8.5 5 5-8.5 8.5H8.5z"/><path d="M9.5 10.5l5 5"/></g>`,
   check: `<g ${SVG_S}><path d="M5 12.5l4.5 4.5L19 7.5"/></g>`,
+  points: `<g ${SVG_S}><path d="M4 18 L8 6 Q15 2 20 12"/><rect x="2.5" y="16.5" width="3" height="3" rx=".6" fill="currentColor"/><rect x="6.5" y="4.5" width="3" height="3" rx=".6" fill="currentColor"/><circle cx="20" cy="12" r="1.7" fill="currentColor"/></g>`,
   flipv: `<g ${SVG_S}><path d="M3 12h18" stroke-dasharray="2 2"/><path d="M7 9L17 4v5z"/><path d="M7 15l10 5v-5z" fill="currentColor"/></g>`,
 };
 // The bar acts as the finger lifts; the click the browser sends just after would land on whatever
@@ -5157,14 +5159,23 @@ function buildShapes() {
   $('#elHint').hidden = ELX.cat !== 'shapes';
   const g = $('#insShapes'); g.textContent = '';
   const demoCol = '#3d4350';
-  const list = ELX.cat === 'shapes' ? [...SHAPES, ['arrowline', 'Arrow line']].map(([k, label]) => ({ k, label, shape: true })) : ELEMENTS.filter((e) => e.cat === ELX.cat).map((e) => ({ k: 'e:' + e.k, label: e.label, ar: elementAspect(e.k) }));
+  const NAMES = Object.fromEntries([...SHAPES, ['arrowline', 'Arrow line']]);
+  const list = ELX.cat === 'shapes' ? SHAPE_GROUPS.flatMap(([grp, ks]) => ks.map((k, i) => ({ k, label: NAMES[k] || k, shape: true, head: i ? '' : grp }))) : ELEMENTS.filter((e) => e.cat === ELX.cat).map((e) => ({ k: 'e:' + e.k, label: e.label, ar: elementAspect(e.k) }));
+  // (one's own shape, drawn point by point with straight or curved sides: first among the shapes)
+  if (ELX.cat === 'shapes') {
+    const b = el('button', 'ins-shape ins-pen'); b.id = 'insPenShape';
+    b.innerHTML = '<svg viewBox="0 0 48 36" aria-hidden="true"><path d="M8 28 L14 8 Q24 2 30 12 T42 26 Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="8" cy="28" r="2.6" fill="currentColor"/><circle cx="14" cy="8" r="2.6" fill="currentColor"/><circle cx="30" cy="12" r="2.6" fill="currentColor"/><circle cx="42" cy="26" r="2.6" fill="currentColor"/></svg>';
+    b.append(el('span', '', 'Draw a shape')); b.addEventListener('click', () => startPenShape());
+    g.append(b);
+  }
   for (const it0 of list) {
+    if (it0.head) { const h = el('div', 'ins-shape-head', it0.head); g.append(h); }
     const { k, label } = it0;
     const b = el('button', 'ins-shape'); const c = el('canvas'); c.width = 120; c.height = 90; b.append(c, el('span', '', label));
     let demo;
     if (k === 'line' || k === 'arrowline') demo = { t: 'shape', k: 'line', ah: k === 'arrowline' ? 1 : 0, x: 0.5, y: 0.5, w: 0.7, h: 0.05, lc: '#2b6fd6', lw: 0.03 };
     else if (k === 'glass') demo = { t: 'shape', k, x: 0.5, y: 0.5, w: 0.7, h: 0.66, f: '#ffffff' };
-    else if (it0.shape) demo = { t: 'shape', k, x: 0.5, y: 0.5, w: 0.62, h: 0.78, f: '#2b6fd6' };
+    else if (it0.shape) { const ar = SHAPE_ASPECT[k] || 1, bw = Math.min(0.66, 0.78 * (90 / 120) / ar); demo = { t: 'shape', k, x: 0.5, y: 0.5, w: bw, h: Math.min(0.78, (bw * ar * 120) / 90), f: '#2b6fd6' }; }
     else { const ar = it0.ar, bw = Math.min(0.8, 0.72 * ar * 0.75), bh = (bw * 120) / ar / 90; demo = { t: 'shape', k, x: 0.5, y: 0.5, w: bw, h: Math.min(0.82, bh), f: demoCol }; if (bh > 0.82) demo.w = (0.82 * 90 * ar) / 120; }
     const g2 = c.getContext('2d');
     if (k === 'glass') { const gr = g2.createLinearGradient(0, 0, 120, 90); gr.addColorStop(0, '#e8907a'); gr.addColorStop(1, '#6a8fb5'); g2.fillStyle = gr; g2.fillRect(0, 0, 120, 90); }
@@ -5178,7 +5189,11 @@ function addElement(it0) {
   let it;
   if (k === 'line' || k === 'arrowline') it = { t: 'shape', k: 'line', ah: k === 'arrowline' ? 1 : 0, x: 0.5, y: 0.45, w: 0.4, h: 0.02, lc: col, lw: 0.004, a: 1, rot: 0 };
   else if (k === 'glass') it = { t: 'shape', k, x: 0.5, y: 0.45, w: 0.62, h: 0.3, f: '#ffffff', a: 1, rot: 0 };
-  else if (it0.shape) it = { t: 'shape', k, x: 0.5, y: 0.42, w: 0.3, h: k === 'banner' ? 0.08 : k === 'bubble' || k === 'cloud' ? 0.16 : k === 'bars' ? 0.3 : 0.3 / 1.414, f: k === 'bubble' || k === 'cloud' ? '#ffffff' : col, lc: k === 'bubble' || k === 'cloud' ? col : '', lw: k === 'bubble' || k === 'cloud' ? 0.003 : 0, a: 1, rot: 0 };
+  else if (it0.shape) {
+    // (in its own shape on any page: a square stays square on a slide or an A5 page)
+    const e0 = centreEntry(), A = e0 && e0.iw ? e0.ih / e0.iw : 1.414, speech = ['bubble', 'cloud', 'oval', 'callout'].includes(k), w = ['banner', 'ribbon', 'scroll'].includes(k) ? 0.42 : 0.3;
+    it = { t: 'shape', k, x: 0.5, y: 0.42, w, h: +((w * (SHAPE_ASPECT[k] || 1)) / A).toFixed(5), f: speech ? '#ffffff' : col, lc: speech ? col : '', lw: speech ? 0.003 : 0, a: 1, rot: 0 };
+  }
   else {
     const e = k.slice(2), cat = ELEMENTS.find((x) => x.k === e).cat;
     const w = cat === 'divider' ? 0.56 : cat === 'frame' ? 0.42 : cat === 'arrow' || cat === 'doodle' ? 0.3 : 0.24;
@@ -5187,6 +5202,138 @@ function addElement(it0) {
   addItems([it]);
 }
 buildShapes();
+// ---------- one's own shape: the pen tool ----------
+// Tap for a corner, press and drag for a curve (the drag pulls its handles out, as in Keynote and
+// Illustrator); tap the first point to close the shape. Done keeps an open line. The shape is then
+// like any other: moved, resized, turned, filled, outlined, given a shadow, and its points can be
+// changed later (Edit points on its bar). Points are page fractions while drawing; the shape keeps
+// them as parts of its own box (pathShape in inkx.js).
+const PENS = { on: null };
+function penNodesBox(nodes, closed, PS) {
+  // the box round the path: its curves sampled, in page pixels
+  const pts = [], P = (q) => [q[0] * PS[0], q[1] * PS[1]];
+  const seg = (a, b) => { const A = P(a), B = P(b), c1 = a.length > 4 ? P([a[4], a[5]]) : A, c2 = b.length > 4 ? P([b[2], b[3]]) : B;
+    for (let i = 0; i <= 16; i++) { const t = i / 16, u = 1 - t; pts.push([u * u * u * A[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * B[0], u * u * u * A[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * B[1]]); } };
+  for (let i = 1; i < nodes.length; i++) seg(nodes[i - 1], nodes[i]);
+  if (closed) seg(nodes[nodes.length - 1], nodes[0]);
+  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+  return { x0: Math.min(...xs) / PS[0], y0: Math.min(...ys) / PS[1], x1: Math.max(...xs) / PS[0], y1: Math.max(...ys) / PS[1] };
+}
+// page-fraction points → a shape item (its points as parts of its box)
+function penItem(nodes, closed, PS, base) {
+  const b = penNodesBox(nodes, closed, PS), w = Math.max(0.004, b.x1 - b.x0), h = Math.max(0.004, b.y1 - b.y0), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  const n = (v, c, d) => +((v - c) / d).toFixed(5);
+  const pts = nodes.map((q) => (q.length > 4 ? [n(q[0], cx, w), n(q[1], cy, h), n(q[2], cx, w), n(q[3], cy, h), n(q[4], cx, w), n(q[5], cy, h)] : [n(q[0], cx, w), n(q[1], cy, h)]));
+  const { fx, fy, rot, ...keep } = base || {};
+  return { ...keep, t: 'shape', k: 'path', pts, cl: closed ? 1 : 0, x: +cx.toFixed(5), y: +cy.toFixed(5), w: +w.toFixed(5), h: +h.toFixed(5), rot: 0 };
+}
+// a path shape's points on the page (page fractions), its turn and flips taken in
+function penNodesOf(s, PS) {
+  const c = Math.cos(s.rot || 0), sn = Math.sin(s.rot || 0), fx = s.fx ? -1 : 1, fy = s.fy ? -1 : 1;
+  const at = (u, v) => { const lx = u * s.w * PS[0] * fx, ly = v * s.h * PS[1] * fy; return [(s.x * PS[0] + lx * c - ly * sn) / PS[0], (s.y * PS[1] + lx * sn + ly * c) / PS[1]]; };
+  return (s.pts || []).map((q) => (q.length > 4 ? [...at(q[0], q[1]), ...at(q[2], q[3]), ...at(q[4], q[5])] : at(q[0], q[1])));
+}
+function startPenShape(edit = null) {
+  closeInkPops(); finishTextBox();
+  const entry = edit ? edit.entry : centreEntry(); if (!entry || !entry.layer) return;
+  if (PENS.on) PENS.on.cancel();
+  if (!V.inking) setInking(true);
+  clearSelection();
+  const inner = entry.inner, rect = () => inner.getBoundingClientRect();
+  const PS0 = pageSize(rect()), HS = (1000 * PS0[1]) / PS0[0];
+  const st = { nodes: edit ? penNodesOf(edit.item, PS0) : [], closed: edit ? !!edit.item.cl : false, drag: null, hover: null };
+  const ov = el('div', 'pen-ov'); const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none');
+  ov.append(svg); inner.append(ov);
+  if (edit) { entry.layer.redraw(new Set([edit.i])); }
+  const bar = el('div', 'sel-bar icons float pen-bar');
+  const mkb = (label, fn, cls = '') => { const b = el('button', cls, label); b.setAttribute('aria-label', label); b.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); }); b.addEventListener('pointerup', (e) => { e.stopPropagation(); dropNextClick(); fn(); }); return b; };
+  const bUndo = mkb('Undo point', () => { if (st.nodes.length) { st.nodes.pop(); st.closed = false; render(); } });
+  const bClose = mkb('Close shape', () => { if (st.nodes.length >= 3) { st.closed = true; finish(); } });
+  const bDone = mkb('Done', () => finish(), 'accent');
+  const bCancel = mkb('Cancel', () => cancel());
+  if (edit) bar.append(bCancel, bDone); else bar.append(bUndo, bClose, bCancel, bDone);
+  $('#score').append(bar);
+  const placeBar = () => { const ib = $('#inkbar').getBoundingClientRect(); bar.style.left = Math.max(8, (innerWidth - bar.offsetWidth) / 2) + 'px'; bar.style.top = Math.max(70, (ib.bottom || 60) + 10) + 'px'; };
+  placeBar();
+  inkHint(tr(edit ? 'Drag a point or a handle. Tap a point to make it a corner or a curve.' : 'Tap to add corners. Press and drag for a curve. Tap the first point to close the shape.'), 4200);
+  const col = penColor();
+  const sv = (q) => [q[0] * 1000, q[1] * HS];
+  function pathD() {
+    const N = st.nodes; if (!N.length) return '';
+    let d = `M${sv(N[0]).join(' ')}`;
+    const seg = (a, b) => { const c1 = a.length > 4 ? sv([a[4], a[5]]) : null, c2 = b.length > 4 ? sv([b[2], b[3]]) : null; d += !c1 && !c2 ? ` L${sv(b).join(' ')}` : ` C${(c1 || sv(a)).join(' ')} ${(c2 || sv(b)).join(' ')} ${sv(b).join(' ')}`; };
+    for (let i = 1; i < N.length; i++) seg(N[i - 1], N[i]);
+    if (st.closed) { seg(N[N.length - 1], N[0]); d += ' Z'; }
+    return d;
+  }
+  function render() {
+    const k = 1000 / rect().width, r = 6.5 * k, out = [];
+    const fill = edit ? (edit.item.cl && edit.item.f ? edit.item.f : 'none') : st.closed ? col : 'none';
+    out.push(`<path d="${pathD()}" fill="${fill}" fill-opacity="${edit ? 0.9 : 0.25}" stroke="${edit && edit.item.lc && edit.item.lw ? edit.item.lc : '#2b6fd6'}" stroke-width="${2 * k}" stroke-linejoin="round" stroke-linecap="round"/>`);
+    st.nodes.forEach((q, i) => {
+      const [x, y] = sv(q);
+      if (q.length > 4) { const a = sv([q[2], q[3]]), b = sv([q[4], q[5]]); out.push(`<path d="M${a.join(' ')} L${x} ${y} L${b.join(' ')}" stroke="#2b6fd6" stroke-width="${1.2 * k}" fill="none"/><circle cx="${a[0]}" cy="${a[1]}" r="${r * 0.7}" fill="#fff" stroke="#2b6fd6" stroke-width="${1.2 * k}"/><circle cx="${b[0]}" cy="${b[1]}" r="${r * 0.7}" fill="#fff" stroke="#2b6fd6" stroke-width="${1.2 * k}"/>`); }
+      out.push(`<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" rx="${q.length > 4 ? r : r * 0.25}" fill="${i === 0 && !st.closed && st.nodes.length > 2 ? '#2b6fd6' : '#fff'}" stroke="#2b6fd6" stroke-width="${1.6 * k}"/>`);
+    });
+    svg.innerHTML = out.join('');
+    bUndo.disabled = !st.nodes.length; bClose.disabled = st.nodes.length < 3 || st.closed; bDone.disabled = !edit && st.nodes.length < 2;
+  }
+  const here = (e) => fracOf(e.clientX, e.clientY, rect());
+  const near = (a, b, px = 16) => { const r0 = rect(); return Math.hypot((a[0] - b[0]) * r0.width, (a[1] - b[1]) * r0.height) < px; };
+  ov.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation(); try { ov.setPointerCapture(e.pointerId); } catch {}
+    const p = here(e), N = st.nodes;
+    // a handle or a point already there: drag it (a tap on a point: corner ⇄ curve, when editing)
+    for (let i = N.length - 1; i >= 0; i--) {
+      const q = N[i];
+      if (q.length > 4 && near(p, [q[4], q[5]])) { st.drag = { i, kind: 'out', p0: p }; return; }
+      if (q.length > 4 && near(p, [q[2], q[3]])) { st.drag = { i, kind: 'in', p0: p }; return; }
+    }
+    for (let i = 0; i < N.length; i++) if (near(p, N[i])) {
+      if (!edit && i === 0 && N.length >= 3 && !st.closed) { st.closed = true; render(); finish(); return; }
+      st.drag = { i, kind: 'anchor', p0: p, q0: N[i].slice(), moved: false }; return;
+    }
+    if (edit || st.closed) return;
+    N.push([p[0], p[1]]); st.drag = { i: N.length - 1, kind: 'new', p0: p }; render();
+  });
+  ov.addEventListener('pointermove', (e) => {
+    const d = st.drag; if (!d) return;
+    const p = here(e), N = st.nodes, q = N[d.i];
+    if (d.kind === 'new') { if (!near(p, d.p0, 6) || q.length > 4) N[d.i] = [q[0], q[1], 2 * q[0] - p[0], 2 * q[1] - p[1], p[0], p[1]]; }
+    else if (d.kind === 'anchor') { if (!near(p, d.p0, 4)) d.moved = true; const dx = p[0] - d.p0[0], dy = p[1] - d.p0[1]; N[d.i] = d.q0.map((v, j) => v + (j % 2 ? dy : dx)); }
+    else if (d.kind === 'out' || d.kind === 'in') { const o = d.kind === 'out' ? [p[0], p[1]] : [2 * q[0] - p[0], 2 * q[1] - p[1]]; N[d.i] = [q[0], q[1], 2 * q[0] - o[0], 2 * q[1] - o[1], o[0], o[1]]; }
+    render();
+  });
+  const up = () => {
+    const d = st.drag; st.drag = null; if (!d) return;
+    // (a tap on a point while editing: a corner becomes a curve, a curve a corner)
+    if (edit && d.kind === 'anchor' && !d.moved) {
+      const N = st.nodes, q = N[d.i];
+      if (q.length > 4) N[d.i] = [q[0], q[1]];
+      else { const a = N[(d.i - 1 + N.length) % N.length], b = N[(d.i + 1) % N.length], tx = (b[0] - a[0]) / 4, ty = (b[1] - a[1]) / 4; N[d.i] = [q[0], q[1], q[0] - tx, q[1] - ty, q[0] + tx, q[1] + ty]; }
+      render();
+    }
+  };
+  ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
+  function close() { ov.remove(); bar.remove(); PENS.on = null; entry.layer.redraw(); }
+  function cancel() { close(); }
+  function finish() {
+    const PS = pageSize(rect());
+    if (st.nodes.length < 2) { close(); return; }
+    if (edit) {
+      const before = entry.layer.items.slice(), after = before.slice(), i = edit.i;
+      after[i] = penItem(st.nodes, st.closed, PS, before[i]);
+      close(); entry.layer.setItems(after); pushUndo(entry.layer.key, before, after.slice()); INK.tool = 'select'; syncInkBar(); makeSelection(entry, [i]);
+      return;
+    }
+    const it = penItem(st.nodes, st.closed, PS, st.closed ? { f: col, lc: '', lw: 0, a: 1 } : { f: '', lc: col, lw: 0.004, a: 1 });
+    close(); lastEntry = entry; addItems([it]);
+  }
+  PENS.on = { cancel, finish, st, render };
+  render();
+}
+window.__pen = { start: () => startPenShape(), get on() { return PENS.on; } };   // (tests)
 // ---------- an engraved scale on the page ----------
 // (its height follows from its shape and the page's: the music is never stretched)
 function musHeight(entry, w, m) {

@@ -3012,3 +3012,13 @@ body.phone.dock-on .home { padding-bottom: calc(env(safe-area-inset-bottom, 0px)
 .lg-size .lg-lab { display: block; margin-bottom: 4px; }
 .ctl-head.sub { margin-top: 2px; }
 .lg-size .lg-lab { width: auto !important; white-space: nowrap; }
+
+/* ---------- the pen tool: one's own shape, point by point ---------- */
+.pen-ov { position: absolute; inset: 0; z-index: 6; touch-action: none; cursor: crosshair; }
+.pen-ov svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pen-bar { gap: 4px; padding: 5px; }
+.pen-bar button { color: #fff; font-size: 14px; font-weight: 600; padding: 7px 12px; border-radius: 9px; }
+.pen-bar button.accent { background: var(--accent); color: var(--accent-ink); }
+.pen-bar button:disabled { opacity: .4; }
+.ins-shape-head { grid-column: 1 / -1; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 8px 2px 0; }
+.ins-pen svg { width: 60px; height: 45px; color: var(--accent-text); }
