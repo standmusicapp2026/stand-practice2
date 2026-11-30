@@ -4929,6 +4929,41 @@ function lockSelection(on) {
 }
 // the look of a chosen shape
 function selShape() { return Sel.entry && Sel.idx.length === 1 && Sel.entry.layer.items[Sel.idx[0]].t === 'shape' ? Sel.entry.layer.items[Sel.idx[0]] : null; }
+// ---------- shadows: one set of controls for text, shapes and photos ----------
+// A shadow as in a design app: none, or soft, drop, hard, glow or lift, then its colour, distance,
+// direction, blur and strength. cur: the thing's own shadow (ds), or an older one ('soft', 'hard');
+// set(ds or null) changes it (one undo step per change, by the caller).
+const DS_KINDS = [['', 'None'], ['soft', 'Soft'], ['drop', 'Drop'], ['hard', 'Hard'], ['glow', 'Glow'], ['lift', 'Lift']];
+function dsControls(box, cur, set) {
+  box.textContent = '';
+  const ds = cur && typeof cur === 'object' ? cur : cur ? { ...DS_PRESETS[cur === 'hard' ? 'hard' : 'soft'] } : null;
+  const kind = ds ? (DS_KINDS.find(([k]) => k && JSON.stringify(DS_PRESETS[k]) === JSON.stringify(ds)) || ['custom'])[0] : '';
+  const seg = el('div', 'seg full ds-kinds');
+  for (const [k, label] of DS_KINDS) {
+    const b = el('button', (k === kind || (!k && !ds)) ? 'on' : '', label); b.dataset.v = k; b.type = 'button';
+    b.addEventListener('click', () => { const n = k ? { ...DS_PRESETS[k], ...(ds && k !== 'glow' && ds.c && kind !== 'glow' ? { c: ds.c } : {}) } : null; set(n); dsControls(box, n, set); });
+    seg.append(b);
+  }
+  box.append(seg);
+  if (!ds) return;
+  const cols = el('div', 'tp-cols ds-cols');
+  for (const c of ['#000000', '#16181d', '#5b616e', '#ffffff', '#1f3a8f', '#7a1520', '#e8907a', '#f3c54b', '#2f9e55', '#ff2d87']) {
+    const b = el('button', 'tp-col' + ((ds.c || '').toLowerCase() === c ? ' on' : '')); b.style.setProperty('--c', c); b.setAttribute('aria-label', 'Shadow colour ' + c); b.type = 'button';
+    b.addEventListener('click', () => { const n = { ...ds, c }; set(n); dsControls(box, n, set); }); cols.append(b);
+  }
+  const pick = el('input'); pick.type = 'color'; pick.className = 'tp-pick'; pick.value = /^#[0-9a-f]{6}$/i.test(ds.c || '') ? ds.c : '#000000'; pick.setAttribute('aria-label', 'Any shadow colour');
+  pick.addEventListener('change', () => { const n = { ...ds, c: pick.value }; set(n); dsControls(box, n, set); }); cols.append(pick);
+  box.append(cols);
+  const live = { ...ds };
+  const sl = (label, key, min, max, k) => {
+    const w = el('div', 'ctl'), h = el('div', 'ctl-head'), n = el('span', 'num'), r = el('input'); r.type = 'range'; r.min = min; r.max = max; r.value = Math.round((ds[key] ?? 0) * k);
+    n.textContent = r.value + (key === 'an' ? '°' : ''); h.append(el('span', '', label), n); w.append(h, r);
+    r.addEventListener('input', () => { n.textContent = r.value + (key === 'an' ? '°' : ''); live[key] = +r.value / k; set({ ...live }); });
+    r.addEventListener('change', () => { $$('.ds-kinds button', box).forEach((b) => b.classList.remove('on')); });
+    box.append(w);
+  };
+  sl('Distance', 'd', 0, 40, 100); sl('Direction', 'an', 0, 359, 1); sl('Blur', 'b', 0, 100, 100); sl('Strength', 'a', 5, 100, 100);
+}
 function openShapePop() {
   const s0 = selShape(); if (!s0) return;
   closeInkPops(); $('#shapePop').hidden = false;
@@ -4949,7 +4984,7 @@ function openShapePop() {
     b.addEventListener('click', () => { shapeEdit((s) => ({ ...s, metal: k || undefined })); openShapePop(); });
     mt.append(b);
   }
-  $('#spGrad').checked = !!s0.g; $$('#spShadow button').forEach((b) => b.classList.toggle('on', b.dataset.v === (s0.sh ? (s0.shd === 'hard' ? 'hard' : 'soft') : ''))); $('#spRoundRow').hidden = !(s0.k === 'rect' || s0.k === 'round'); $('#spRound').value = Math.round((s0.rr ?? (s0.k === 'round' ? 0.44 : 0)) * 100); $('#spArrow').checked = !!s0.ah; $('#spArrowRow').hidden = s0.k !== 'line';
+  $('#spGrad').checked = !!s0.g; dsControls($('#spShadow'), s0.ds || (s0.sh ? (s0.shd === 'hard' ? 'hard' : 'soft') : ''), (ds) => shapeEdit((s) => { const { shd, sh, ds: _d, ...r } = s; return { ...r, ...(ds ? { ds } : {}) }; })); $('#spRoundRow').hidden = !(s0.k === 'rect' || s0.k === 'round'); $('#spRound').value = Math.round((s0.rr ?? (s0.k === 'round' ? 0.44 : 0)) * 100); $('#spArrow').checked = !!s0.ah; $('#spArrowRow').hidden = s0.k !== 'line';
   $('#spLw').value = Math.round((s0.lw || 0) * 1000); $('#spAlpha').value = Math.round((s0.a ?? 1) * 100);
 }
 const SPX = { before: null, t: 0 };
@@ -4963,7 +4998,6 @@ function shapeEdit(fn) {
 }
 $('#spGrad').addEventListener('change', (e) => shapeEdit((s) => ({ ...s, g: e.target.checked ? 1 : 0, g2: s.g2 || '#ffffff' })));
 // shadow: none, soft (as before) or hard (a solid offset one); corners rounded on a square or box
-$$('#spShadow button').forEach((b) => b.addEventListener('click', () => { const v = b.dataset.v; shapeEdit((s) => { const { shd, ...r } = s; return { ...r, sh: v ? 1 : 0, ...(v === 'hard' ? { shd: 'hard' } : {}) }; }); openShapePop(); }));
 $('#spRound').addEventListener('input', (e) => shapeEdit((s) => ({ ...s, rr: +e.target.value / 100 })));
 $('#spArrow').addEventListener('change', (e) => shapeEdit((s) => ({ ...s, ah: e.target.checked ? 1 : 0 })));
 $('#spLw').addEventListener('input', (e) => shapeEdit((s) => ({ ...s, lw: +e.target.value / 1000, lc: s.lc || penColor() })));
@@ -7625,13 +7659,31 @@ function fillTextPop() {
     const g = el('div', 'tp-fx');
     for (const [k, label] of TEXT_EFFECTS) {
       const b = el('button', 'tp-fxb' + ((it.fx || '') === k ? ' on' : '')); const c = el('canvas'); c.width = 160; c.height = 64; b.append(c, el('span', '', label));
-      const sample = measureTextBox({ ...it, txt: 'Aa', x: 0.05, y: 0.1, w: 0.9, fs: 0.3, fx: k, curve: 0, bg: '', al: 'center', ls: 0, caps: 0 }, 160, 64);
+      const sample = measureTextBox({ ...it, txt: 'Aa', x: 0.05, y: 0.1, w: 0.9, fs: 0.3, fx: k, curve: 0, tp: undefined, ds: undefined, tw: undefined, bg: '', al: 'center', ls: 0, caps: 0 }, 160, 64);
       try { drawItem(c.getContext('2d'), sample, 160, 64, false); } catch {}
       b.addEventListener('click', () => { tbChange({ fx: k }); fillTextPop(); });
       g.append(b);
     }
     body.append(g);
-    body.append(slider('Curve', it.curve || 0, -100, 100, (v) => tbChange({ curve: v })));
+    // (the outline's thickness, for the effects that draw one)
+    if (['outline', 'hollow', 'splice'].includes(it.fx || '')) body.append(slider('Outline thickness', Math.round((it.tw || (it.fx === 'outline' ? 0.14 : it.fx === 'hollow' ? 0.08 : 0.1)) * 100), 2, 40, (v) => tbChange({ tw: v / 100 })));
+    // the line's shape: straight, an arc, the whole way round a circle, or along a line drawn on the page
+    body.append(el('div', 'ctl-head', 'Shape of the line'));
+    const mode = it.tp ? 'path' : (it.curve || 0) > 100 ? 'circle' : it.curve ? 'arc' : '';
+    const ls = el('div', 'seg full tp-line');
+    for (const [k, label] of [['', 'Straight'], ['arc', 'Arc'], ['circle', 'Circle'], ['path', 'Along a line']]) {
+      const b = el('button', k === mode ? 'on' : '', label); b.dataset.v = k; b.type = 'button';
+      b.addEventListener('click', () => {
+        if (k === 'path') { startTextPath(); return; }
+        tbChange({ tp: undefined, curve: k === 'circle' ? 133 : k === 'arc' ? (it.curve && it.curve <= 100 ? it.curve : 40) : 0 }); fillTextPop();
+      });
+      ls.append(b);
+    }
+    body.append(ls);
+    if (mode === 'arc' || mode === 'circle') body.append(slider('Curve', it.curve || 0, -100, 133, (v) => tbChange({ curve: v })));
+    if (mode === 'path') body.append(el('p', 'hint', 'Draw the line again with Along a line. Straight puts the words back on one line.'));
+    body.append(el('div', 'ctl-head', 'Shadow'));
+    const dsb = el('div', 'ds-box'); dsControls(dsb, it.ds || '', (ds) => tbChange({ ds: ds || undefined })); body.append(dsb);
   } else {
     body.append(slider('Letter spacing', Math.round((it.ls || 0) * 100), -5, 50, (v) => tbChange({ ls: v / 100 })));
     body.append(slider('Line spacing', Math.round((it.lh || 1.28) * 100), 80, 220, (v) => tbChange({ lh: v / 100 })));
@@ -7644,6 +7696,46 @@ function fillTextPop() {
     w.append(h, r); return w;
   }
 }
+// Words along a line: a line drawn with the Pencil or a finger over the page; the text box takes it
+// (the line kept as part of the box, so it moves, grows and turns with it). Straight takes it away.
+function startTextPath() {
+  if (tbEdit) finishTextBox();
+  const tb0 = selTb(); if (!tb0) return;
+  const entry = Sel.entry, i = Sel.idx[0];
+  closeTextPop(); clearSelection();
+  const inner = entry.inner, ov = el('div', 'pen-ov path-ov'); const NS = 'http://www.w3.org/2000/svg';
+  const r0 = inner.getBoundingClientRect(), PS0 = pageSize(r0), HS = (1000 * PS0[1]) / PS0[0];
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none'); ov.append(svg); inner.append(ov);
+  inkHint(tr('Draw the line the words should follow.'), 4000);
+  const pts = []; let down = false;
+  const draw = () => { svg.innerHTML = `<path d="${pts.map((q, k) => (k ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}" fill="none" stroke="#2b6fd6" stroke-width="${3 * 1000 / r0.width}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${8 * 1000 / r0.width} ${6 * 1000 / r0.width}"/>`; };
+  const cancel = (e) => { if (e && e.key && e.key !== 'Escape') return; ov.remove(); removeEventListener('keydown', cancel); makeSelection(entry, [i]); };
+  addEventListener('keydown', cancel);
+  ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); try { ov.setPointerCapture(e.pointerId); } catch {} down = true; pts.length = 0; pts.push(fracOf(e.clientX, e.clientY, inner.getBoundingClientRect())); draw(); });
+  ov.addEventListener('pointermove', (e) => { if (!down) return; const p = fracOf(e.clientX, e.clientY, inner.getBoundingClientRect()), l = pts[pts.length - 1]; if (Math.hypot((p[0] - l[0]) * PS0[0], (p[1] - l[1]) * PS0[1]) > 3) { pts.push(p); draw(); } });
+  ov.addEventListener('pointerup', () => {
+    if (!down) return; down = false; ov.remove(); removeEventListener('keydown', cancel);
+    const PS = pageSize(inner.getBoundingClientRect());
+    if (pts.length < 2) { makeSelection(entry, [i]); return; }
+    // (the line made simpler, in page pixels, then kept as parts of the box's width)
+    const px = rdpPts(pts.map((q) => [q[0] * PS[0], q[1] * PS[1]]), 1.5);
+    const xs = px.map((q) => q[0]), ys = px.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys);
+    const before = entry.layer.items.slice(), s0 = before[i], wpx = Math.max(PS[0] * 0.06, x1 - x0), asc = s0.fs * PS[0] * 0.95;
+    const top = y0 - asc, left = x0 - (wpx - (x1 - x0)) / 2;
+    const tp = px.map((q) => [+((q[0] - left) / wpx).toFixed(4), +((q[1] - top) / wpx).toFixed(4)]);
+    const { curve, rot, ...keep } = s0;
+    const it = measureTextBox({ ...keep, x: +(left / PS[0]).toFixed(5), y: +(top / PS[1]).toFixed(5), w: +(wpx / PS[0]).toFixed(5), tp, curve: 0, rot: 0, al: 'center' }, PS[0], PS[1]);
+    const after = before.slice(); after[i] = it;
+    entry.layer.setItems(after); pushUndo(entry.layer.key, before, after.slice()); makeSelection(entry, [i]);
+  });
+}
+function rdpPts(P, eps) {
+  if (P.length < 3) return P;
+  const [a, b] = [P[0], P[P.length - 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  let k = 0, d = 0; for (let i = 1; i < P.length - 1; i++) { const q = P[i], dd = Math.abs((q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0])) / L; if (dd > d) { d = dd; k = i; } }
+  return d > eps ? [...rdpPts(P.slice(0, k + 1), eps).slice(0, -1), ...rdpPts(P.slice(k), eps)] : [a, b];
+}
+window.__textPath = startTextPath;   // (tests)
 (function buildTbBar() {
   const keep = (e) => { if (e.target.closest('input, select')) return; e.preventDefault(); if (tbEdit) tbEdit.ta.focus({ preventScroll: true }); };
   $('#tbBar').addEventListener('pointerdown', keep);
@@ -7754,8 +7846,8 @@ $('#picWord').addEventListener('input', (e) => picEdit((s) => ({ ...s, word: e.t
 // Effects for a photo: shadow (none, soft, hard), an outline in its shape (any colour; the colours
 // already on the page come first) and its width, round corners and opacity
 function syncPicFx(s) {
-  const cur = s.shd || (s.fr === 'shadow' ? 'soft' : '');
-  $$('#picShadow button').forEach((b) => b.classList.toggle('on', b.dataset.v === cur));
+  const cur = s.ds || s.shd || (s.fr === 'shadow' ? 'soft' : '');
+  if (!PICX.dsLive) dsControls($('#picShadow'), cur, (ds) => { PICX.dsLive = true; picEdit((x) => { const { shd, ds: _d, ...r } = x; return { ...r, fr: r.fr === 'shadow' ? '' : r.fr, ...(ds ? { ds } : {}) }; }); PICX.dsLive = false; $$('#picFrames button').forEach((y) => y.classList.toggle('on', y.dataset.v === (selPic().fr || ''))); });
   const g = $('#picOl'); g.textContent = '';
   const doc = pageColours(Sel.entry), cols = ['', ...doc, ...['#ffffff', '#16181d', '#e8907a', '#f3c54b', '#7cc47f', '#6a8fb5', '#b493e0', '#ff2d87'].filter((c) => !doc.includes(c))];
   for (const c of cols.slice(0, 16)) {
@@ -7855,7 +7947,6 @@ $$('#picPopOn button').forEach((b) => b.addEventListener('click', () => {
 }));
 $$('#picBrush button').forEach((b) => b.addEventListener('click', () => startPopPaint(b.dataset.v === 'behind')));
 $('#picPopT').addEventListener('input', (e) => picEdit((s) => ({ ...s, pop: { ...s.pop, t: +e.target.value / 100 } })));
-$$('#picShadow button').forEach((b) => b.addEventListener('click', () => { const v = b.dataset.v; picEdit((s) => { const { shd, ...r } = s; return { ...r, fr: r.fr === 'shadow' ? '' : r.fr, ...(v ? { shd: v } : {}) }; }); syncPicFx(selPic()); $$('#picFrames button').forEach((x) => x.classList.toggle('on', x.dataset.v === (selPic().fr || ''))); }));
 $('#picOlw').addEventListener('input', (e) => picEdit((s) => ({ ...s, olw: +e.target.value / 1000 })));
 // The colours already used on the page (fills, outlines, words, backgrounds), newest first: the
 // "document colours" of a design app, so a page keeps to its own colours

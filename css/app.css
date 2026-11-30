@@ -3022,3 +3022,7 @@ body.phone.dock-on .home { padding-bottom: calc(env(safe-area-inset-bottom, 0px)
 .pen-bar button:disabled { opacity: .4; }
 .ins-shape-head { grid-column: 1 / -1; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 8px 2px 0; }
 .ins-pen svg { width: 60px; height: 45px; color: var(--accent-text); }
+.ds-box { display: flex; flex-direction: column; gap: 8px; }
+.ds-kinds button { padding: 0 6px; font-size: 13px; }
+.tp-line button { padding: 0 6px; font-size: 13px; }
+.path-ov { cursor: crosshair; }
