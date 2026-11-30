@@ -2355,7 +2355,9 @@ const SC = { boxes: [], doc: null, token: 0, spread: null, raf: 0, mom: 0, anim:
 // (Scroll down is for notebooks only, chosen for each one: a score always turns like a book, and so
 // does a notebook until Scroll down is chosen for it)
 const isNotebook = () => !!(V.base && V.base.paper);
-const SCROLL = () => !!(V.score && V.score.scroll && (isNotebook() || window.__scrollAny) && V.doc && !TURN() && !(typeof DUO !== 'undefined' && DUO.on));
+// (a notebook's pages are one under the other unless it was set to turn like a book)
+const scrollOn = () => !!(V.score && (V.score.scroll ?? (isNotebook() && !globalThis.__nbBookDefault)));
+const SCROLL = () => !!(V.score && scrollOn() && (isNotebook() || window.__scrollAny) && V.doc && !TURN() && !(typeof DUO !== 'undefined' && DUO.on));
 function scrollWidth(sr) { return Math.floor(Math.min(sr.width - 16, Math.max(sr.height * 1.05, 560))); }
 // (where a page is in the column; a moved column is the pages' own frame for offsetTop, a still one is not)
 const scTop0 = (b) => (b.pg.offsetParent === SC.spread ? b.pg.offsetTop : b.pg.offsetTop - SC.spread.offsetTop);
@@ -2512,7 +2514,8 @@ function scrollToPage(i, glide = true) {
 // let go while moving: the column runs on and slows down
 function scrollMomentum(v) {
   cancelAnimationFrame(SC.mom);
-  if (Math.abs(v) < 0.15) { scheduleSharpen(); return; }
+  // (a calm flick runs on too, slowly, as on the iPhone: only a finger that had stopped leaves the pages still)
+  if (Math.abs(v) < 0.05) { scheduleSharpen(); return; }
   let last = performance.now();
   SC.speed = Math.abs(v);
   const step = () => {
@@ -2570,14 +2573,14 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 function setScrollPages(on) {
   if (!V.score || !(isNotebook() || window.__scrollAny)) return;
-  if (!!V.score.scroll === !!on) { syncFlowSeg(); return; }
+  if (scrollOn() === !!on) { syncFlowSeg(); return; }
   V.score.scroll = !!on; db.put('scores', V.score).catch(() => {});
   syncFlowSeg();
   if (V.doc) { V.half = false; clearCache(); layout(); }
 }
 for (const b of $$('[data-flow]')) b.addEventListener('click', () => setScrollPages(b.dataset.flow === 'scroll'));
 function syncFlowSeg() {
-  const nb = isNotebook() || !!window.__scrollAny, on = !!(V.score && V.score.scroll);
+  const nb = isNotebook() || !!window.__scrollAny, on = scrollOn();
   for (const s2 of $$('.flow-seg')) s2.hidden = !nb;
   for (const b of $$('[data-flow]')) b.classList.toggle('on', (b.dataset.flow === 'scroll') === on);
 }
@@ -3308,7 +3311,7 @@ document.addEventListener('keydown', (e) => {
 const Z = { s: 1, x: 0, y: 0, el: null, sharpT: 0, sharp: 1 };
 // A notebook page can be made a little smaller than the screen; a score never: pinched smaller it
 // settles back to fit the screen exactly.
-const ZOOM_MIN_NB = 0.7;
+const ZOOM_MIN_NB = 0.4;   // (a notebook seen small: several pages at once, as in Pages or GoodNotes)
 const zoomMin = () => (NBK() ? ZOOM_MIN_NB : 1);
 // Zoomed in on a score, the page can be pulled a little past its top and bottom edges, so the top
 // line can be brought down below the markings bar to write above it.
@@ -8560,7 +8563,10 @@ function pointerEnd(e) {
     const pgEntry = entryAt(e.clientX, e.clientY);
     let sideTap = e.clientX > window.innerWidth * 0.9 || e.clientX < window.innerWidth * 0.1;
     if (!sideTap && pgEntry) { const pr = pgEntry.pg.getBoundingClientRect(); const fx = (e.clientX - pr.left) / pr.width; sideTap = (fx > 0.88 && pgEntry === V.pages[V.pages.length - 1]) || (fx < 0.12 && pgEntry === V.pages[0]); }
-    if (V.inking && NBK() && sideTap && !Sel.entry) { if (e.clientX > window.innerWidth / 2) turn(1); else turn(-1); return; }
+    // (pages one under the other: a tap never turns the page — the column is moved with the finger, and
+    // a tap that stops it gliding leaves it where it is)
+    const colTap = scrollReady() && NBK();
+    if (V.inking && NBK() && sideTap && !Sel.entry && !colTap) { if (e.clientX > window.innerWidth / 2) turn(1); else turn(-1); return; }
     if (V.inking && NBK()) {
       const hit = objectAt(e.clientX, e.clientY, INK.tool === 'select');
       if (hit) {
@@ -8582,8 +8588,8 @@ function pointerEnd(e) {
     lastTap = { t: now(), x: e.clientX, y: e.clientY };
     // a tap near the top, where the toolbar lives, brings the toolbar back (never turns a page)
     if ($('#score').classList.contains('chrome-off') && e.clientY < stage.getBoundingClientRect().top + 80) { showChrome(true); return; }
-    if (e.clientX > w * 0.68) turn(1);
-    else if (e.clientX < w * 0.32) turn(-1);
+    if (e.clientX > w * 0.68 && !colTap) turn(1);
+    else if (e.clientX < w * 0.32 && !colTap) turn(-1);
     // writing on a score: a finger tap in the middle shows or hides the writing tools
     else if (V.inking && !NBK() && e.pointerType !== 'pen') { if ($('#inkbar').classList.contains('away')) { inkBarBack(); inkBarAwaySoon(); } else inkBarAwayNow(); }
     else showChrome($('#score').classList.contains('chrome-off'));
@@ -11130,7 +11136,11 @@ function miniReading(r) {
 }
 async function showMiniTuner(on) {
   TU.mini = on; $('#miniTuner').hidden = !on;
+  // (a video playing over the score goes on playing: if iOS paused it as the microphone started, it
+  // is played again)
+  const vidWas = MP.on && MP.kind === 'youtube' && MP.playing;
   if (on) { hidePanel(); if (!tuner.running) await startTuner(); miniReading(lastReading); }
+  if (on && vidWas) for (const ms of [400, 1200, 2500]) setTimeout(() => { if (MP.on && MP.kind === 'youtube' && !MP.playing) mediaCmd({ cmd: 'play' }); }, ms);
   else if (openPanel !== 'tuner' && tuner.active && !H.follow) { tuner.stop(); tuner.onReading(null); updateTunerButtons(); }
 }
 $('#tunerFloat').addEventListener('click', () => showMiniTuner(true));
@@ -13006,6 +13016,7 @@ function serviceLinks(q) {
     ['yt', 'YouTube', `https://www.youtube.com/results?search_query=${e}`],
     ['sp', 'Spotify', `https://open.spotify.com/search/${e}`],
     ['am', 'Apple Music', `https://music.apple.com/search?term=${e}`],
+    ['ym', 'YouTube Music', `https://music.youtube.com/search?q=${e}`],
   ];
 }
 function renderServices(box, q, small) {
@@ -13056,6 +13067,9 @@ const SVC = {
   // (Spotify lets no other app search it: the recordings come from Apple's catalogue, which has the
   // same ones, and the one chosen opens in Spotify at that recording)
   sp: { name: 'Spotify', cap: 'amFind', ask: 'am', test: '__amFindTest', link: 1, looking: 'Looking for recordings…', choose: 'Choose a recording', failed: 'Recordings could not be searched just now.', none: 'No recording found for this.', more: 'More on Spotify', noWho: (w) => `No recording with ${w} found. These are the closest:` },
+  // (YouTube Music is YouTube's own catalogue: found the same way, and played here in the little
+  // player like a video; the recording chosen can open in YouTube Music too)
+  ym: { name: 'YouTube Music', cap: 'ytFind', ask: 'yt', test: '__ytFindTest', link: 3, looking: 'Looking on YouTube Music…', choose: 'Choose a recording', failed: 'YouTube Music could not be searched just now.', none: 'Nothing found on YouTube Music for this.', more: 'More on YouTube Music', noWho: (w) => `No recording with ${w} found. These are the closest:` },
   am: { name: 'Apple Music', cap: 'amFind', test: '__amFindTest', link: 2, looking: 'Looking on Apple Music…', choose: 'Choose a recording', failed: 'Apple Music could not be searched just now.', none: 'Nothing found on Apple Music for this.', more: 'More on Apple Music', noWho: (w) => `No recording with ${w} found. These are the closest:` },
 };
 function ytCanFind(svc = 'yt') { const v = SVC[svc]; return !!((NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps[v.cap]) || window[v.test]); }
@@ -13080,7 +13094,7 @@ function ytFound(m) {
 const ytWords = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 1);
 function ytPicks(state) {
   const box = $('#lsPicks'); box.textContent = ''; box.hidden = false;
-  const svc = YF.svc, V = SVC[svc], yt = svc === 'yt', sp = svc === 'sp', am = svc === 'am';
+  const svc = YF.svc, V = SVC[svc], ym = svc === 'ym', yt = svc === 'yt' || ym, sp = svc === 'sp', am = svc === 'am';
   // (videos with their picture; recordings as words only)
   box.classList.toggle('words', !yt);
   const who = ($('#lsCustom').value.trim() || LS.who || '').trim();
@@ -13123,7 +13137,7 @@ function ytPicks(state) {
     t.append(el('span', 'yp-title', it.title), el('span', 'yp-by', (yt ? [it.by, it.views] : [it.by, it.album]).filter(Boolean).join(' · ')));
     b.append(t);
     if (!yt && it.len) b.append(el('span', 'yp-dur num', it.len));
-    if (yt) b.addEventListener('click', () => { hidePanel(); openMedia('https://www.youtube.com/watch?v=' + it.id, it.title, it.by); });
+    if (yt) b.addEventListener('click', () => { hidePanel(); openMedia((ym ? 'https://music.youtube.com/watch?v=' : 'https://www.youtube.com/watch?v=') + it.id, it.title, it.by); });
     // Spotify: opens in Spotify at that recording (its title and who plays it)
     else if (sp) { b.setAttribute('aria-label', it.title + ' — Spotify'); b.addEventListener('click', () => openApp(['spotify:search:' + encodeURIComponent(it.title + ' ' + it.by), serviceLinks(it.title + ' ' + it.by)[1][2]])); }
     // Apple Music: plays here (with the bar at the bottom); or, beside it, in the Music app
@@ -13212,7 +13226,7 @@ function openMedia(url, name, by) {
   if (MP.kind === 'music' && NATIVE && NATIVE.standMedia) NATIVE.standMedia.postMessage({ op: 'musicCmd', cmd: 'close' });
   o.dock = o.kind === 'youtube'; mediaPillShow(false); if (o.dock) mediaPillShow(true);
   // (in the iPad app: a player of its own, which YouTube accepts)
-  if (NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.media) { NATIVE.standMedia.postMessage({ op: 'open', ...o }); MEDIA.kind = o.kind; return; }
+  if (NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.media) { if (o.kind === 'youtube') applySession(); NATIVE.standMedia.postMessage({ op: 'open', ...o }); MEDIA.kind = o.kind; return; }
   mediaFrame(o);
 }
 window.__mediaOf = mediaOf; window.__openMedia = openMedia;
