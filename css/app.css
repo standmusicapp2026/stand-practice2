@@ -3049,3 +3049,4 @@ body.phone.dock-on .home { padding-bottom: calc(env(safe-area-inset-bottom, 0px)
 .cut-way[hidden] { display: none; }
 .lasso-ov { cursor: crosshair; }
 #picHalf button { padding: 0 6px; font-size: 13px; }
+.ex-kinds { display: flex; flex-direction: column; gap: 6px; }

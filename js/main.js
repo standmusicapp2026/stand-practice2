@@ -27,6 +27,7 @@ import { theoryWorksheets } from './edworksheets.js';
 import { bookSets } from './edbooks.js';
 import { paperSets } from './edpapers.js';
 import { workSets, groupOf, GROUP_ORDER } from './edsets.js';
+import { morePapers } from './edexams.js';
 import { tplText, tplLang, tplChoice, setTplChoice, loadTpl, tplReady } from './tpltext.js';
 import { exMusic, openExamDialog } from './exam.js';
 import { refineCutout } from './cutrefine.js';
@@ -6990,7 +6991,7 @@ LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
 // (the graded papers, Grades 1–8, and the worksheets on one subject, first among the theory pages;
 // the books and the academic papers and theses first in their sections)
 { const TK = { tbP, rule, rbox, box, mus, musBottom, ansBox, question, TH };
-  const fresh = [...gradePaperSets(TK), ...theoryWorksheets(TK)], keys = new Set(fresh.map((L) => L.k));
+  const fresh = [...gradePaperSets(TK), ...morePapers(TK), ...theoryWorksheets(TK)], keys = new Set(fresh.map((L) => L.k));
   // (the papers made first, at levels 1, 3 and 5, are made again here with their answers, under the same names)
   for (let i = LAYOUTS.length - 1; i >= 0; i--) if (keys.has(LAYOUTS[i].k)) LAYOUTS.splice(i, 1);
   const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...fresh);
@@ -7002,11 +7003,11 @@ LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
 // (the papers at levels 1, 3 and 5 are the third paper of their grade)
 { for (const L of LAYOUTS) if (L.cat === 'theory' && !L.grp) L.grp = /^th-/.test(L.k) ? 'Worksheets' : 'More sheets';
   // (each grade's papers together, in order: A, B, then C)
-  const th = LAYOUTS.filter((L) => L.cat === 'theory'), order = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Worksheets', 'More sheets'];
+  const th = LAYOUTS.filter((L) => L.cat === 'theory'), order = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'School and entrance', 'Worksheets', 'More sheets'];
   const sorted = th.slice().sort((a, b) => order.indexOf(a.grp) - order.indexOf(b.grp) || (a.grp.startsWith('Grade') ? a.label.localeCompare(b.label) : th.indexOf(a) - th.indexOf(b)));
   const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); for (let i = LAYOUTS.length - 1; i >= 0; i--) if (LAYOUTS[i].cat === 'theory') LAYOUTS.splice(i, 1);
   LAYOUTS.splice(at, 0, ...sorted); }
-const THEORY_GROUPS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Worksheets', 'More sheets'];
+const THEORY_GROUPS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'School and entrance', 'Worksheets', 'More sheets'];
 // (the pages for concerts, career, practice and teaching: after the others of their section, and every
 // page of those sections in a group by what it is for, edsets.js)
 { for (const L of workSets({ tbP, tbD, box, rule, vrule })) { let at = -1; LAYOUTS.forEach((x, i) => { if (x.cat === L.cat) at = i; }); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at + 1, 0, L); } }
