@@ -223,12 +223,12 @@ async function addScore(opt = {}) {
     busy(null);
     stackLines();
     saveSoon(); renderSide(); renderTimeline(); frame();
-    // first the line looked over (its bars, and what is shown of it), then lined up with the playing
-    reviewLine(o, () => {
-      o.reviewed = true; saveSoon(); renderSide();
-      if (ST.pcm) { if (second && scoreLines().length === 2) syncBoth(); else autoSync(o); }
-      else { ST.tab = 'timing'; renderSide(); D.toast(`${o.layout.bars.length} bars. Tap along to line them up with the video.`, 4500); }
-    });
+    // straight on to the playing: the bars as Stand found them and the line cleaned by itself (no
+    // screen to look over first). To check the bars or wipe something more away: the score panel's
+    // "Check the bars and cleaning", any time later
+    o.reviewed = true; saveSoon(); renderSide();
+    if (ST.pcm) { if (second && scoreLines().length === 2) syncBoth(); else autoSync(o); }
+    else { ST.tab = 'timing'; renderSide(); D.toast(`${o.layout.bars.length} bars. Tap along to line them up with the video.`, 4500); }
   } catch (err) { console.error(err); busy(null); D.toast('That part of the score could not be read.'); }
 }
 // The score's lines on the video: one, or two (a part on each). A second line looks like the first
@@ -3853,7 +3853,10 @@ function renderScoreTab(side) {
   side.append(place);
   const line = sec('The line of music');
   if (o.reviewed) {
-    line.append(el('p', 'hint', 'Its bars and what it shows were looked over when it was chosen. To look again, choose the score again.'));
+    line.append(el('p', 'hint', 'Stand found its bars and cleaned it when it was chosen. To see where each bar begins, or to wipe away something more:'));
+    const ck = el('button', 'btn'); ck.id = 'stCheckLine'; ck.append(el('span', '', 'Check the bars and cleaning'));
+    ck.addEventListener('click', () => checkLine(o));
+    line.append(ck);
     const again = el('button', 'btn'); again.append(el('span', '', 'Choose the score again'));
     again.addEventListener('click', () => addScore(o.line === 2 ? { second: true } : {}));
     line.append(again);
@@ -3976,8 +3979,8 @@ function renderTimingTab(side) {
     nudgeBar(o, k, clamp(v, lo, hi) - T[k], { stay: true }); });
   bs.append(atLine);
   bs.append(el('p', 'hint', 'Tap a bar on the timeline to choose it, or drag its start there. Hold still a moment on it to look closer.'));
-  if (!o.reviewed) { const eb = el('button', 'btn small ghost'); eb.append(el('span', '', 'A bar missing, or one too many? Edit the bars'));
-    eb.addEventListener('click', () => openBars(o)); bs.append(eb); }
+  { const eb = el('button', 'btn small ghost'); eb.append(el('span', '', 'A bar missing, or one too many? Edit the bars'));
+    eb.addEventListener('click', () => (o.reviewed ? checkLine(o) : openBars(o))); bs.append(eb); }
   if (show('bar')) side.append(bs);
 }
 const fmt2 = (s) => { const neg = s < 0; s = Math.abs(s); const m = Math.floor(s / 60), r = s - m * 60; return (neg ? '−' : '') + m + ':' + r.toFixed(2).padStart(5, '0'); };
@@ -4130,6 +4133,12 @@ function renderFormat(side) {
 function reviewLine(o, then) {
   const rv = { review: true, then, go: (v) => (v === 'clean' ? openEraser(o, rv) : openBars(o, rv)) };
   openBars(o, rv);
+}
+// (later, from the score panel: the same two views, for the line as it is now; Done goes back to the
+// Studio — the bars left as they were keep their times, as when the bars are edited)
+function checkLine(o) {
+  pause();
+  reviewLine(o, () => { saveSoon(); renderSide(); renderTimeline(); frame(); });
 }
 const reviewSwitch = (rv, now, save) => seg([['bars', 'Bars'], ['clean', 'Clean']], now, (v) => { if (v === now) return; save(); rv.go(v); });
 async function openEraser(o, rv = null) {
