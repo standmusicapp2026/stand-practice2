@@ -74,8 +74,9 @@ async function openStudioNow(takeId, me) {
   ST.pcm = af ? af.data : null; ST.sr = take.sr || 48000;
   if (take.kind === 'video') {
     const vf = await db.get('files', 'video:' + takeId);
-    if (!vf) { D.toast('That video could not be opened.'); return false; }
-    ST.url = URL.createObjectURL(vf.data);
+    if (!vf || !(vf.data || vf.path)) { D.toast('That video could not be opened.'); return false; }
+    // (a video kept as a file by the app is played from there, in parts: any size)
+    ST.url = vf.path || URL.createObjectURL(vf.data);
     const v = document.createElement('video'); v.playsInline = true; v.preload = 'auto'; v.src = ST.url; v.muted = false;
     ST.media = v;
   } else {
@@ -4857,7 +4858,8 @@ async function exportNative({ share = true, noOver = false } = {}) {
     await outNext(id, ['ready']);
     if (isVideo) {
       const vf = await db.get('files', 'video:' + ST.take.id);
-      if (vf && vf.data) {
+      if (vf && vf.path) { post({ op: 'src', part: 'path', path: vf.path }); srcInfo = await outNext(id, ['src']); }
+      else if (vf && vf.data) {
         srcInfo = await outUpload(id, 'src', vf.data, ST.take.mime && /mp4/.test(ST.take.mime) ? 'v.mp4' : 'v.mov');
         if (srcInfo.fps > 1) fps = Math.max(24, Math.min(60, Math.round(srcInfo.fps)));
       }
@@ -5189,14 +5191,18 @@ export const _exportNative = (o) => exportNative(o);
 // at once). null where iOS cannot do it (then it is cut the old way).
 export async function cutVideoNative(blob, segs, mime) {
   if (!videoOutNative()) return null;
-  const ext = /mp4/.test(mime || blob.type || '') ? 'mp4' : 'mov';
+  // (a recording's video kept as a file by the app: cut where it is, the result kept the same way)
+  const kept = blob && !(blob instanceof Blob) && typeof blob.path === 'string' ? blob.path : null;
+  const ext = /mp4/.test(mime || (kept ? kept : blob.type) || '') ? 'mp4' : 'mov';
   const id = 'c' + uid(); OUTQ.set(id, { evs: [], wake: null });
   const post = (m) => window.webkit.messageHandlers.standVideoOut.postMessage({ id, ...m });
   try {
     post({ op: 'begin', w: 16, h: 16, fps: 30 }); await outNext(id, ['ready']);
-    await outUpload(id, 'src', blob, 'v.' + ext);
+    if (kept) { post({ op: 'src', part: 'path', path: kept }); await outNext(id, ['src']); }
+    else await outUpload(id, 'src', blob, 'v.' + ext);
     post({ op: 'cut', segs: segs.map((q) => [+q[0], +q[1]]) });
     const done = await outNext(id, ['done'], 600000);
+    if (/^\/__media\//.test(done.path || '')) return { path: done.path, type: ext === 'mp4' ? 'video/mp4' : 'video/quicktime' };
     const res = await fetch(done.path); if (!res.ok) throw new Error('missing');
     const out = new Blob([await res.blob()], { type: ext === 'mp4' ? 'video/mp4' : 'video/quicktime' });
     try { window.webkit.messageHandlers.standDone.postMessage({ path: done.path }); } catch {}

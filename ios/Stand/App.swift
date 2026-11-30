@@ -20,6 +20,15 @@ let incomingDir: URL = {
     return dir
 }()
 
+// Videos brought into Recordings (any size): kept here as files, played and used straight from
+// here (/__media/…), never copied into the page's own storage (a big video there failed or used all
+// the memory). Part of the app's data: kept in the iPad's backup.
+let mediaDir: URL = {
+    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Media", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}()
+
 // Set from the page: nil follows the iPad, .landscape keeps the app sideways.
 var orientationLock: UIInterfaceOrientationMask? = nil
 
@@ -94,6 +103,8 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         let rel: String
         if path.hasPrefix("/__incoming/") {
             base = incomingDir; rel = String(path.dropFirst("/__incoming/".count))
+        } else if path.hasPrefix("/__media/") {
+            base = mediaDir; rel = String(path.dropFirst("/__media/".count))
         } else if path.hasPrefix("/__picked/"), let picked = standPickedFolder {
             // a folder chosen to bring scores from another app (StandFolderImport.swift)
             base = picked; rel = String(path.dropFirst("/__picked/".count))
@@ -121,24 +132,78 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         let mime = Self.types[file.pathExtension.lowercased()] ?? "application/octet-stream"
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
+        let total = size.int64Value
+        // A part of the file when the page asks for one (a video plays by asking for the parts it needs:
+        // a long one starts at once and can be moved anywhere, without the whole file read first)
+        var first: Int64 = 0, last: Int64 = total - 1, partial = false
+        if let r = task.request.value(forHTTPHeaderField: "Range"), r.lowercased().hasPrefix("bytes="), total > 0 {
+            let spec = r.dropFirst(6).split(separator: ",").first.map(String.init) ?? ""
+            let parts = spec.split(separator: "-", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.count == 2 {
+                if parts[0].isEmpty, let n = Int64(parts[1]) { first = max(0, total - n) }
+                else if let a = Int64(parts[0]) { first = a; if let b = Int64(parts[1]) { last = min(b, total - 1) } }
+                partial = true
+            }
+            if first > last || first >= total {
+                try? handle.close()
+                let bad = HTTPURLResponse(url: url, statusCode: 416, httpVersion: "HTTP/1.1", headerFields: ["Content-Range": "bytes */\(total)"])!
+                task.didReceive(bad); task.didReceive(Data()); task.didFinish()
+                return
+            }
+        }
+        let length = max(0, last - first + 1)
+        var headers = [
             "Content-Type": mime,
-            "Content-Length": size.stringValue,
+            "Content-Length": String(length),
+            "Accept-Ranges": "bytes",
             "Access-Control-Allow-Origin": "*",
             "Cache-Control": "no-cache",
-        ])!
+        ]
+        if partial { headers["Content-Range"] = "bytes \(first)-\(last)/\(total)" }
+        let response = HTTPURLResponse(url: url, statusCode: partial ? 206 : 200, httpVersion: "HTTP/1.1", headerFields: headers)!
         task.didReceive(response)
-        // in pieces, so a long video never has to fit in memory at once
-        while true {
-            let chunk = autoreleasepool { handle.readData(ofLength: 1 << 20) }
-            if chunk.isEmpty { break }
-            task.didReceive(chunk)
+        if first > 0 { try? handle.seek(toOffset: UInt64(first)) }
+        // small files (the app's own): at once; big ones (videos): read away from the main thread, in
+        // pieces, so a long video never has to fit in memory and never holds the app up
+        if length <= 4 << 20 {
+            var left = length
+            while left > 0 {
+                let chunk = autoreleasepool { handle.readData(ofLength: Int(min(left, 1 << 20))) }
+                if chunk.isEmpty { break }
+                left -= Int64(chunk.count)
+                task.didReceive(chunk)
+            }
+            try? handle.close()
+            task.didFinish()
+            return
         }
-        try? handle.close()
-        task.didFinish()
+        let key = ObjectIdentifier(task)
+        live.insert(key)
+        Self.reader.async { [weak self] in
+            var left = length
+            while left > 0 {
+                let chunk = autoreleasepool { handle.readData(ofLength: Int(min(left, 1 << 20))) }
+                if chunk.isEmpty { break }
+                left -= Int64(chunk.count)
+                var going = true
+                DispatchQueue.main.sync {
+                    guard let self = self, self.live.contains(key) else { going = false; return }
+                    task.didReceive(chunk)
+                }
+                if !going { break }
+            }
+            try? handle.close()
+            DispatchQueue.main.async {
+                guard let self = self, self.live.remove(key) != nil else { return }
+                task.didFinish()
+            }
+        }
     }
+    private static let reader = DispatchQueue(label: "stand.files", qos: .userInitiated, attributes: .concurrent)
+    private var live = Set<ObjectIdentifier>()
 
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    // (the page no longer wants it — a video moved to another place, or closed: the reading stops)
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { live.remove(ObjectIdentifier(task)) }
 }
 
 final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler, UIPencilInteractionDelegate {
@@ -532,6 +597,25 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             if let t = body["path"] as? String, body["cmd"] as? String == "test" {
                 let p = t.hasPrefix("/") ? t : documentsDir.appendingPathComponent(t).path
                 StandVideoKit.shared.bringInForTest(p); return
+            }
+            // a video kept in Recordings: let go when the recording is deleted; shared as it is
+            if body["cmd"] as? String == "forget", let m = body["path"] as? String, m.hasPrefix("/__media/") {
+                let f = mediaDir.appendingPathComponent(String(m.dropFirst("/__media/".count))).standardizedFileURL
+                if f.path.hasPrefix(mediaDir.standardizedFileURL.path) { try? FileManager.default.removeItem(at: f) }
+                return
+            }
+            if body["cmd"] as? String == "share", let m = body["path"] as? String, m.hasPrefix("/__media/") {
+                let f = mediaDir.appendingPathComponent(String(m.dropFirst("/__media/".count))).standardizedFileURL
+                guard f.path.hasPrefix(mediaDir.standardizedFileURL.path), FileManager.default.fileExists(atPath: f.path) else { return }
+                // (under the recording's own name: a link to the file, never a copy of a big video)
+                let name = ((body["name"] as? String) ?? "Video").replacingOccurrences(of: "/", with: "-")
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share-" + UUID().uuidString, isDirectory: true)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let named = dir.appendingPathComponent(name + "." + f.pathExtension)
+                if (try? FileManager.default.linkItem(at: f, to: named)) == nil { try? FileManager.default.copyItem(at: f, to: named) }
+                let target = FileManager.default.fileExists(atPath: named.path) ? named : f
+                if let to = body["to"] as? String, !to.isEmpty { shareTo(to, target) } else { presentShareSheet(target) }
+                return
             }
             var at: CGRect? = nil
             if let r = body["rect"] as? [Double], r.count == 4 { at = CGRect(x: r[0], y: r[1], width: r[2], height: r[3]) }

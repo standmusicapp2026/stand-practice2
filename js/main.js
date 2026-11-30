@@ -12275,10 +12275,32 @@ async function keepVideo(blob, audio, name, dur) {
 }
 window.standVideoInEvent = async (ev) => {
   if (!ev || ev.type === 'cancel') return;
-  if (ev.type === 'busy') { toast('Bringing in the video…', 600000); return; }
+  if (ev.type === 'busy') { toast(ev.f != null && ev.f < 1 ? tr('Downloading the video from iCloud… {0}%').replace('{0}', Math.round(ev.f * 100)) : 'Bringing in the video…', 600000); return; }
   const letGo = () => { for (const p of [ev.video, ev.audio]) if (p) try { NATIVE.standDone.postMessage({ path: p }); } catch {} };
   if (ev.type !== 'done' || !ev.video) { nlog('video import failed: ' + (ev.message || '?')); toast('That video could not be brought in.', 4000); window.__videoIn = { error: ev.message || 'failed' }; return; }
   try {
+    // kept as a file by the app (any size): only a note of where it is comes into the page
+    if (ev.media) {
+      const type = /\.(mp4|m4v)$/i.test(ev.video) ? 'video/mp4' : 'video/quicktime';
+      let audio = null;
+      const long = (ev.dur || 0) > (PHONE ? 6 * 60 : 10 * 60);
+      if (ev.audio && !long) { try { const ar = await fetch(ev.audio); if (ar.ok) audio = await decodeVideoAudio(await ar.blob()); } catch {} }
+      let thumb = null; if (ev.thumb) { try { const tr2 = await fetch(ev.thumb); if (tr2.ok) thumb = await tr2.blob(); } catch {} }
+      const take = { id: uid(), kind: 'video', mime: type, scoreId: null, page: 0, name: (ev.name || 'Video').replace(/\.[^.]+$/, '') || 'Video', created: Date.now(), mirror: false, thumb, fav: false, source: 'Imported' };
+      await db.put('files', { id: 'video:' + take.id, path: ev.video, type, size: ev.size || 0 });
+      if (audio && audio.data.length > audio.sr * 0.3) {
+        take.sr = audio.sr; take.dur = audio.data.length / audio.sr; take.peaks = computePeaks(audio.data); take.peak = peakOf(audio.data); take.pcm = true;
+        await db.put('files', { id: 'audio:' + take.id, data: audio.data });
+      } else { take.pcm = false; take.dur = ev.dur || 0; }
+      await db.put('takes', take);
+      for (const p of [ev.audio, ev.thumb]) if (p) try { NATIVE.standDone.postMessage({ path: p }); } catch {}
+      $('#toast').hidden = true;
+      takesScope = 'all'; $$('#takesScope button').forEach((b) => b.classList.toggle('on', b.dataset.scope === 'all'));
+      await refreshTakes(); await selectTake(take.id);
+      window.__videoIn = { id: take.id, pcm: take.pcm, dur: take.dur, size: ev.size || 0, media: true };
+      toast('Imported. Tap Studio to put the score on it.', 3000);
+      return;
+    }
     const res = await fetch(ev.video); if (!res.ok) throw new Error('missing video');
     const blob = new Blob([await res.blob()], { type: /\.(mp4|m4v)$/i.test(ev.video) ? 'video/mp4' : 'video/quicktime' });
     let audio = null;
@@ -12486,14 +12508,16 @@ async function selectTake(id) {
   nativeVideo = false;
   if (t.kind === 'video') {
     const vf = await db.get('files', 'video:' + id);
-    if (!vf) { toast('That video could not be loaded.'); return; }
-    videoURL = URL.createObjectURL(vf.data);
+    if (!vf || !(vf.data || vf.path)) { toast('That video could not be loaded.'); return; }
+    // (a video kept as a file by the app plays from there, in parts, whatever its size)
+    const vsrc = () => vf.path || URL.createObjectURL(vf.data);
+    videoURL = vsrc();
     video.src = videoURL; video.load();
     // a video that will not load is tried once more (a fresh link to the file), then said so
     let tried = false;
     video.onerror = () => {
       if (currentTake !== t && currentTake) return;
-      if (!tried) { tried = true; if (videoURL) URL.revokeObjectURL(videoURL); videoURL = URL.createObjectURL(vf.data); video.src = videoURL; video.load(); return; }
+      if (!tried) { tried = true; if (videoURL) URL.revokeObjectURL(videoURL); videoURL = vsrc(); video.src = videoURL; video.load(); return; }
       toast('This video could not be played on this iPad. Try Share to open it in Photos.', 4500);
     };
     // (a video from the front camera is played back as it was seen while recording — as in a mirror,
@@ -12579,12 +12603,18 @@ async function cutTake(mode) {
       let blob = null, keptMirror = false;
       try {
         const vf = await db.get('files', 'video:' + t.id);
-        if (vf && vf.data) { setPct(0.3); blob = await cutVideoNative(vf.data, segs, t.mime); keptMirror = !!blob && !!t.mirror && (globalThis.__playMirror ?? true); }
+        if (vf && (vf.data || vf.path)) { setPct(0.3); blob = await cutVideoNative(vf.path ? { path: vf.path } : vf.data, segs, t.mime); keptMirror = !!blob && !!t.mirror && (globalThis.__playMirror ?? true); }
       } catch (e) { nlog('cut (iOS): ' + (e && e.message)); blob = null; }
       if (!blob) blob = await renderVideoCut({ url: videoURL, mirror: !!t.mirror && (globalThis.__playMirror ?? true), segs, pcm, sr: t.sr, onProgress: setPct });
       setPct(1);
-      take = { ...take, mime: blob.type, mirror: keptMirror, pcm: true, thumb: await videoThumb(blob) };
-      await db.put('files', { id: 'video:' + id, data: blob });
+      if (blob && !(blob instanceof Blob) && blob.path) {
+        // (the part kept is a file of the app's too: never brought into the page)
+        take = { ...take, mime: blob.type, mirror: keptMirror, pcm: true, thumb: t.thumb || null };
+        await db.put('files', { id: 'video:' + id, path: blob.path, type: blob.type });
+      } else {
+        take = { ...take, mime: blob.type, mirror: keptMirror, pcm: true, thumb: await videoThumb(blob) };
+        await db.put('files', { id: 'video:' + id, data: blob });
+      }
     } else setPct(1);
     await db.put('files', { id: 'audio:' + id, data: pcm });
     await db.put('takes', take);
@@ -12849,7 +12879,12 @@ $('#takeFav').addEventListener('click', async () => {
   if (!currentTake) return; const t = await db.get('takes', currentTake.id); t.fav = !t.fav; currentTake.fav = t.fav; await db.put('takes', t);
   $('#takeFav').classList.toggle('on', t.fav); refreshTakes();
 });
-async function deleteTakeData(id) { await db.del('takes', id); await db.del('files', 'audio:' + id); await db.del('files', 'video:' + id); }
+async function deleteTakeData(id) {
+  // (a video kept as a file by the app: the file goes too)
+  const vf = await db.get('files', 'video:' + id).catch(() => null);
+  if (vf && vf.path && videoInNative()) try { NATIVE.standVideoIn.postMessage({ cmd: 'forget', path: vf.path }); } catch {}
+  await db.del('takes', id); await db.del('files', 'audio:' + id); await db.del('files', 'video:' + id);
+}
 $('#delTake').addEventListener('click', () => { $('#delConfirm').hidden = false; });
 $('#delNo').addEventListener('click', () => { $('#delConfirm').hidden = true; });
 $('#delYes').addEventListener('click', async () => {
@@ -12895,7 +12930,8 @@ async function exportTake() {
   try {
     if (currentTake.kind === 'video') {
       const vf = await db.get('files', 'video:' + currentTake.id);
-      await shareBlob(vf.data, safe + (vf.data.type.includes('webm') ? '.webm' : vf.data.type.includes('quicktime') ? '.mov' : '.mp4'));
+      if (vf && vf.path && videoInNative()) NATIVE.standVideoIn.postMessage({ cmd: 'share', path: vf.path, name: safe });
+      else await shareBlob(vf.data, safe + (vf.data.type.includes('webm') ? '.webm' : vf.data.type.includes('quicktime') ? '.mov' : '.mp4'));
     } else {
       toast('Preparing the file…', 10000);
       const blob = await player.exportWav();

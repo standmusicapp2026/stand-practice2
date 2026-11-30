@@ -29,6 +29,7 @@ import CoreImage
 final class StandVideoKit: NSObject, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     static let shared = StandVideoKit()
     var send: ((String, [String: Any]) -> Void)?
+    private var pickWatch: NSKeyValueObservation?
 
     // MARK: in
 
@@ -70,16 +71,28 @@ final class StandVideoKit: NSObject, PHPickerViewControllerDelegate, UIDocumentP
         let type = item.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .movie) == true } ?? UTType.movie.identifier
         inEvent(["type": "busy"])
         let name = item.suggestedName ?? "Video"
-        item.loadFileRepresentation(forTypeIdentifier: type) { [weak self] url, error in
+        let progress = item.loadFileRepresentation(forTypeIdentifier: type) { [weak self] url, error in
             guard let self = self else { return }
+            DispatchQueue.main.async { self.pickWatch = nil }
             guard let url = url else { self.inEvent(["type": "error", "message": error?.localizedDescription ?? "no file"]); return }
-            // (the file given here is gone when this returns: copied first)
+            // (the file given here is gone when this returns: moved first — at once, whatever its size —
+            // or copied when it cannot be moved)
             let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension.lowercased()
             let dest = incomingDir.appendingPathComponent("imp-" + UUID().uuidString + "." + ext)
-            do { try FileManager.default.copyItem(at: url, to: dest) } catch {
-                self.inEvent(["type": "error", "message": error.localizedDescription]); return
+            if (try? FileManager.default.moveItem(at: url, to: dest)) == nil {
+                do { try FileManager.default.copyItem(at: url, to: dest) } catch {
+                    self.inEvent(["type": "error", "message": error.localizedDescription]); return
+                }
             }
             self.bringIn(dest, name: name)
+        }
+        // a video kept in iCloud comes down first: how far it is, for the page to show
+        var lastF = -1.0
+        pickWatch = progress.observe(\.fractionCompleted, options: [.new]) { [weak self] p, _ in
+            let f = p.fractionCompleted
+            if f < 1 && f - lastF < 0.02 { return }
+            lastF = f
+            self?.inEvent(["type": "busy", "f": f])
         }
     }
 
@@ -106,9 +119,24 @@ final class StandVideoKit: NSObject, PHPickerViewControllerDelegate, UIDocumentP
         bringIn(dest, name: src.deletingPathExtension().lastPathComponent)
     }
 
-    private func bringIn(_ file: URL, name: String) {
+    private func bringIn(_ incoming: URL, name: String) {
+        // kept where Recordings keep their videos (moved, never copied again: any size, at once)
+        var file = incoming
+        let kept = mediaDir.appendingPathComponent("v-" + UUID().uuidString + "." + (incoming.pathExtension.isEmpty ? "mov" : incoming.pathExtension.lowercased()))
+        if (try? FileManager.default.moveItem(at: incoming, to: kept)) != nil { file = kept }
         let asset = AVURLAsset(url: file)
-        var msg: [String: Any] = ["type": "done", "video": "/__incoming/" + file.lastPathComponent, "name": name]
+        var msg: [String: Any] = ["type": "done", "video": (file == kept ? "/__media/" : "/__incoming/") + file.lastPathComponent, "name": name]
+        if file == kept { msg["media"] = 1 }
+        if let sz = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber { msg["size"] = sz.int64Value }
+        // a small picture of it, for the list (made here: the page never has to open a big video for it)
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 480, height: 480)
+        let at = CMTime(seconds: min(0.5, max(0, CMTimeGetSeconds(asset.duration) / 2)), preferredTimescale: 600)
+        if let cg = try? gen.copyCGImage(at: at, actualTime: nil), let jpg = UIImage(cgImage: cg).jpegData(compressionQuality: 0.75) {
+            let t = incomingDir.appendingPathComponent("thumb-" + UUID().uuidString + ".jpg")
+            if (try? jpg.write(to: t)) != nil { msg["thumb"] = "/__incoming/" + t.lastPathComponent }
+        }
         let dur = CMTimeGetSeconds(asset.duration)
         if dur.isFinite { msg["dur"] = dur }
         if let track = asset.tracks(withMediaType: .video).first {
@@ -121,7 +149,7 @@ final class StandVideoKit: NSObject, PHPickerViewControllerDelegate, UIDocumentP
             inEvent(msg); return
         }
         // the sound on its own (the page draws its waveform and follows the playing in it)
-        let audioURL = file.deletingPathExtension().appendingPathExtension("m4a")
+        let audioURL = incomingDir.appendingPathComponent(file.deletingPathExtension().lastPathComponent + ".m4a")
         export.outputURL = audioURL
         export.outputFileType = .m4a
         export.exportAsynchronously { [weak self] in
@@ -152,6 +180,7 @@ final class StandVideoKit: NSObject, PHPickerViewControllerDelegate, UIDocumentP
         var failed = false
         var lastPts: CMTime = .negativeInfinity
         var over: Over?
+        var srcKept = false   // (the original is a recording's own video: never deleted with the job)
         init(id: String, w: Int, h: Int, fps: Int, rate: Int, url: URL) {
             self.id = id; self.w = w; self.h = h; self.fps = fps; self.rate = rate; self.url = url
         }
@@ -232,6 +261,20 @@ final class StandVideoKit: NSObject, PHPickerViewControllerDelegate, UIDocumentP
             outEvent(id, ["type": "ack", "i": i])
         case "src", "wav":
             guard let job = jobs[id] else { outEvent(id, ["type": "error", "message": "no job"]); return }
+            // a video kept in Recordings: used where it is (nothing sent over, nothing copied, never deleted here)
+            if op == "src", body["part"] as? String == "path", let m = body["path"] as? String, m.hasPrefix("/__media/") {
+                let f = mediaDir.appendingPathComponent(String(m.dropFirst("/__media/".count))).standardizedFileURL
+                guard f.path.hasPrefix(mediaDir.standardizedFileURL.path), let hnd = FileHandle(forReadingAtPath: f.path) else { outEvent(id, ["type": "error", "message": "The video is not there any more."]); return }
+                job.src = (hnd, f); job.srcKept = true
+                let asset = AVURLAsset(url: f)
+                var info: [String: Any] = ["type": "src", "hasAudio": !asset.tracks(withMediaType: .audio).isEmpty]
+                if let t = asset.tracks(withMediaType: .video).first {
+                    info["fps"] = Double(t.nominalFrameRate)
+                    let sz = t.naturalSize.applying(t.preferredTransform); info["w"] = Int(abs(sz.width)); info["h"] = Int(abs(sz.height))
+                }
+                outEvent(id, info)
+                return
+            }
             switch body["part"] as? String {
             case "begin":
                 let ext = op == "wav" ? "wav" : ((body["name"] as? String).map { URL(fileURLWithPath: $0).pathExtension }.flatMap { $0.isEmpty ? nil : $0 } ?? "mov")
@@ -316,12 +359,14 @@ final class StandVideoKit: NSObject, PHPickerViewControllerDelegate, UIDocumentP
             guard CMTimeCompare(at, .zero) > 0, let ex = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetPassthrough) else {
                 outEvent(id, ["type": "error", "message": "export"]); clean(job); return
             }
-            let out = incomingDir.appendingPathComponent("cut-" + UUID().uuidString + (mp4 ? ".mp4" : ".mov"))
+            // (a recording's own video cut: the part kept is a recording's video too, kept beside it)
+            let kept = job.srcKept
+            let out = (kept ? mediaDir : incomingDir).appendingPathComponent((kept ? "v-" : "cut-") + UUID().uuidString + (mp4 ? ".mp4" : ".mov"))
             ex.outputURL = out
             ex.outputFileType = mp4 ? .mp4 : .mov
             ex.exportAsynchronously { [weak self] in
                 guard let self = self else { return }
-                if ex.status == .completed { self.outEvent(id, ["type": "done", "path": "/__incoming/" + out.lastPathComponent]) }
+                if ex.status == .completed { self.outEvent(id, ["type": "done", "path": (kept ? "/__media/" : "/__incoming/") + out.lastPathComponent]) }
                 else { self.outEvent(id, ["type": "error", "message": ex.error?.localizedDescription ?? "cut"]) }
                 self.clean(job)
             }
@@ -494,7 +539,8 @@ final class StandVideoKit: NSObject, PHPickerViewControllerDelegate, UIDocumentP
         outEvent(id, ["type": "done", "path": "/__incoming/" + dest.lastPathComponent])
     }
     private func clean(_ job: Job) {
-        for u in [job.src?.1, job.wav?.1, job.url] { if let u = u { try? FileManager.default.removeItem(at: u) } }
+        if let h = job.src?.0, job.srcKept { try? h.close() }
+        for u in [job.srcKept ? nil : job.src?.1, job.wav?.1, job.url] { if let u = u { try? FileManager.default.removeItem(at: u) } }
     }
 
     // The film (pictures only) with its sound: the pictures are copied as they are (never made again),
