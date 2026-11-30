@@ -7043,8 +7043,13 @@ function openLayGallery() {
 }
 // (the gallery built ahead, while nothing else happens, so the first tap on Designs opens it at once;
 // its pictures are drawn only when it is on screen)
-{ const idle = (f) => (globalThis.requestIdleCallback ? requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 200));
-  setTimeout(() => idle(() => { if (LG.built) return; buildLayGallery(); idle(() => { if (!$('#lgGrid').childElementCount) { lgCounts(); lgRender(); } }); }), 5000); }
+// (only in an open notebook, where Designs is, and never while a finger or the pen is busy)
+{ let lastIn = 0; addEventListener('pointerdown', () => { lastIn = performance.now(); }, { capture: true, passive: true });
+  const idle = (f) => (globalThis.requestIdleCallback ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 300));
+  const quiet = () => performance.now() - lastIn > 2500 && !!($('#nbLayoutsBtn') && $('#nbLayoutsBtn').offsetParent);
+  const warm = () => { if (LG.built) return; if (!quiet()) { setTimeout(warm, 3000); return; }
+    idle(() => { if (LG.built || !quiet()) { setTimeout(warm, 3000); return; } buildLayGallery(); setTimeout(() => idle(() => { if (!$('#lgGrid').childElementCount && $('#layGal').hidden) { lgCounts(); lgRender(); } }), 500); }); };
+  setTimeout(warm, 5000); }
 globalThis.__layouts = LAYOUTS; globalThis.__inPalette = inPalette; globalThis.__layGallery = openLayGallery;
 // (tests: one page of a layout drawn as the gallery draws it)
 globalThis.__layShot = async (k, i, n = 1000) => { const L = LAYOUTS.find((x) => x.k === k), pages = layPages(L), c = document.createElement('canvas'); [c.width, c.height] = laySize(L, n * (L.land ? 1.414 : 1.414)); await loadMusicFont(); drawPageInto(c, pages[i], L); await new Promise((r) => setTimeout(r, 30)); drawPageInto(c, pages[i], L); return { n: pages.length, url: c.toDataURL('image/png'), items: pages[i] }; };
