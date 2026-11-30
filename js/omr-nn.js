@@ -34,18 +34,19 @@ export function nnLoad() {
 // Each staff alone, laid straight (along its own lines, so a turned or curved page reads as a flat
 // one), 128 pixels high with the staff a fifth of that in the middle, its width a multiple of 16
 // (at most 1280); grey, scaled as in training (mean .7931, deviation .1738).
-const ROWS = 128, ABOVE = 8, BELOW = 8;
+const ROWS = 128;
 export function staffPicture(canvas, st, all = []) {
   const sp = st.sp;
+  const ABOVE = globalThis.__nnAbove ?? 8, BELOW = globalThis.__nnBelow ?? 8, CUT = globalThis.__nnCut ?? 0.5, LEFT = globalThis.__nnLeft ?? 1.5;
   // (the staves above and below are not part of it: the picture stops halfway to them, as the
   // network saw only one staff at a time)
   const over = (o) => o !== st && Math.min(o.x1, st.x1) - Math.max(o.x0, st.x0) > (st.x1 - st.x0) * 0.2;
   const upGap = Math.min(...all.filter((o) => over(o) && o.bottom < st.top).map((o) => st.top - o.bottom), Infinity);
   const dnGap = Math.min(...all.filter((o) => over(o) && o.top > st.bottom).map((o) => o.top - st.bottom), Infinity);
-  const cutUp = Math.max(1.5, Math.min(ABOVE, (upGap * 0.5) / sp)), cutDn = Math.max(1.5, Math.min(BELOW, (dnGap * 0.5) / sp));
+  const cutUp = Math.max(1.5, Math.min(ABOVE, (upGap * CUT) / sp)), cutDn = Math.max(1.5, Math.min(BELOW, (dnGap * CUT) / sp));
   const span = ABOVE + 4 + BELOW;
   const e = st.edge && st.edge.length >= 2 ? st.edge : [[st.x0, st.top, st.bottom], [st.x1, st.top, st.bottom]];
-  const xa = Math.max(0, st.x0 - 1.5 * sp), xb = Math.min(canvas.width, st.x1 + 1 * sp);
+  const xa = Math.max(0, st.x0 - LEFT * sp), xb = Math.min(canvas.width, st.x1 + 1 * sp);
   // (drawn twice as large first, then halved: the way the network's training pictures were made smaller)
   const k = (ROWS * 2) / (span * sp);
   let W = Math.floor(((xb - xa) * k) / 2 / 16) * 16;
@@ -86,7 +87,14 @@ export function staffPicture(canvas, st, all = []) {
   let acc = 0, paper = 255; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= gray.length * 0.5) { paper = v; break; } }
   const lift = paper > 120 && paper < 250 ? 255 / paper : 1;
   const out = new Float32Array(W * ROWS);
-  for (let i = 0; i < gray.length; i++) out[i] = (Math.min(255, gray[i] * lift) / 255 - 0.7931) / 0.1738;
+  const bin = globalThis.__nnBin ?? 0;
+  for (let i = 0; i < gray.length; i++) { let v = Math.min(255, gray[i] * lift); if (bin) v = v < 255 * bin ? 0 : 255; out[i] = (v / 255 - 0.7931) / 0.1738; }
+  // (laid on a white page 1280 wide, as some readers do)
+  if (globalThis.__nnPad) {
+    const W1 = 1280, o2 = new Float32Array(W1 * ROWS).fill((1 - 0.7931) / 0.1738);
+    for (let y = 0; y < ROWS; y++) o2.set(out.subarray(y * W, y * W + W), y * W1);
+    return { data: o2, w: W1, x0: xa, x1: xb };
+  }
   return { data: out, w: W, x0: xa, x1: xb };
 }
 
@@ -123,12 +131,27 @@ const barLen = (time) => (WHOLE * time[0]) / time[1];
 // clef, key, time it starts in when they change on it)
 export function tokensToBars(N, toks, start) {
   const V = N.voc;
-  let clef = start.clef, key = start.key, time = start.time;
-  const bars = []; let cur = [], head = {}, local = {}, chord = false, sawClef = false, sawKey = false, sawTime = false;
-  const close = () => { if (cur.length) { cur.head = head; bars.push(cur); } cur = []; head = {}; local = {}; };
+  // (the network places each note on the staff well; which clef the staff starts in, Stand's reader,
+  // which looks at the whole page, may know better: the line's first clef can be Stand's, the notes
+  // keep their places on the staff and are read in it)
+  let netClef = start.clef, clef = start.clef, key = start.key, time = start.time;
+  const bars = []; let cur = [], head = {}, local = {}, chord = false, sawClef = false, sawKey = false, sawTime = false, notes = 0;
+  // (a whole rest written with notes — small cue notes of another instrument over the bar's rest — is
+  // a bar of rest: the cue notes are not this part's)
+  let cueRest = false;
+  const close = () => { if (cueRest && (globalThis.__nnCueRest ?? 1)) cur = [{ rest: true, t: 1, dots: 0, full: true }]; if (cur.length) { cur.head = head; bars.push(cur); } cur = []; head = {}; local = {}; cueRest = false; };
   for (const [ri, pi, li, prob] of toks) {
     const r = V.r[ri] || '', p = V.p[pi] || '', l = V.l[li] || '';
-    if (r.startsWith('clef-')) { const c = CLEF[r.slice(5)]; if (c) { clef = c === 'treble' && start.clef === 'treble8' ? 'treble8' : c; head.clef = clef; sawClef = true; } continue; }
+    if (r.startsWith('clef-')) {
+      const c0 = CLEF[r.slice(5)];
+      if (c0) {
+        const c = c0 === 'treble' && start.clef === 'treble8' ? 'treble8' : c0;
+        netClef = c;
+        clef = !notes && start.standClef && (globalThis.__nnStandClef ?? 1) ? start.standClef : c;
+        head.clef = clef; sawClef = true;
+      }
+      continue;
+    }
     if (r.startsWith('keySignature-')) { const k = KEYS[r.slice(13)]; if (k !== undefined) { key = k; head.key = k; sawKey = true; } continue; }
     if (r.startsWith('timeSignature-')) {
       const t = r.slice(14); let tt = null;
@@ -143,22 +166,24 @@ export function tokensToBars(N, toks, start) {
     if (!m) continue;
     const t = VAL[m[2]] || 4, dots = Math.min(2, m[3].length);
     // (a rest written with a chord — a voice resting under another — takes no time of its own)
-    if (m[1] === 'rest') { if (!chord || !cur.length) cur.push({ rest: true, t, dots, prob }); chord = false; continue; }
+    if (m[1] === 'rest') { if (chord && cur.length && t <= 1 && cur.some((q) => !q.rest)) cueRest = true; if (!chord || !cur.length) cur.push({ rest: true, t, dots, prob }); chord = false; continue; }
     const pm = /^note-([A-G])(\d)$/.exec(p);
     if (!pm) { chord = false; continue; }
-    const s = +pm[2] * 7 + STEP[pm[1]];
+    notes++;
+    // its place on the staff, as the network read it in its own clef; its step in the clef kept
+    const pos = +pm[2] * 7 + STEP[pm[1]] - BOTTOM[netClef];
+    const s = pos + BOTTOM[clef];
     const lift = l.replace('lift_', '');
     const exp = { '#': 1, '##': 2, b: -1, bb: -2, N: 0 }[lift];
     let alter;
     if (exp !== undefined) { alter = exp; local[s] = exp; } else if (local[s] !== undefined) alter = local[s]; else alter = keyAlter(key, s);
-    const pos = s - BOTTOM[clef];
     const prev = cur[cur.length - 1];
     if (chord && prev && !prev.rest) {
       if (!prev.ps.includes(pos)) { prev.ps.push(pos); prev.ps.sort((a, b) => a - b); }
       if (alter !== keyAlter(key, s)) prev.acc[pos] = alter;
       // (two voices in one chord: the shorter value counts)
       if (t > prev.t) { prev.t = t; prev.dots = dots; }
-    } else cur.push({ t, dots, ps: [pos], acc: alter !== keyAlter(key, s) ? { [pos]: alter } : {}, clef, prob, s0: s });
+    } else cur.push({ t, dots, ps: [pos], acc: alter !== keyAlter(key, s) ? { [pos]: alter } : {}, clef, prob });
     chord = false;
   }
   close();
@@ -216,19 +241,22 @@ function placeAlong(bars, st) {
 // ties, a grace note before it) go to the same note in the network's reading
 const MARKS = ['art', 'dyn', 'fing', 'slurStart', 'slurEnd', 'hp', 'hpEnd', 'ott', 'grace', 'txt', 'txtBelow'];
 function carryMarks(nbars, sbars) {
-  nbars.forEach((nb, i) => {
-    const sb = sbars[i]; if (!sb) return;
-    const sn = sb.filter((q) => !q.rest), nn = nb.filter((q) => !q.rest);
-    let j = 0;
-    for (const n of nn) {
-      // the next of Stand's notes with a pitch in common, not far ahead
-      let k = -1; for (let q = j; q < Math.min(sn.length, j + 3); q++) if (sn[q].ps.some((p) => n.ps.includes(p))) { k = q; break; }
-      if (k < 0) continue;
-      const s = sn[k]; j = k + 1;
-      for (const f of MARKS) if (s[f] !== undefined && s[f] !== null && n[f] === undefined) n[f] = s[f];
-      if (s.ties && s.ties.length) { const tt = s.ties.filter((p) => n.ps.includes(p)); if (tt.length) n.ties = tt; }
-    }
-  });
+  // the two readings' notes of the line lined up (the longest run of notes alike, in order),
+  // whatever bars they were put in
+  const nn = nbars.flat().filter((q) => !q.rest), sn = sbars.flat().filter((q) => !q.rest && q.ps);
+  const same = (a, b) => a.ps.some((p) => b.ps.includes(p));
+  const n = nn.length, m = sn.length;
+  if (!n || !m || n * m > 250000) return;
+  const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = same(nn[i], sn[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (same(nn[i], sn[j]) && L[i][j] === L[i + 1][j + 1] + 1) {
+      const a = nn[i], b = sn[j];
+      for (const f of MARKS) if (b[f] !== undefined && b[f] !== null && a[f] === undefined) a[f] = b[f];
+      if (b.ties && b.ties.length) { const tt = b.ties.filter((p) => a.ps.includes(p)); if (tt.length) a.ties = tt; }
+      i++; j++;
+    } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+  }
 }
 
 // How well a line was read: the share of its bars (not counting a first or last one, which may be
@@ -251,6 +279,8 @@ export async function recogniseCapture(canvas, opts = {}) {
   } catch (err) { console.warn('staff reader', err); return res; }
 }
 
+// (the same, from a reading of Stand's already made)
+export async function recogniseWith(canvas, res, opts = {}) { try { return (await withNet(canvas, res, opts)) || res; } catch (err) { console.warn('staff reader', err); return res; } }
 async function withNet(canvas, res, opts) {
   const N = await nnLoad(); if (!N) return null;
   const A = res.analysis, pick = opts.staff || 0;
@@ -280,7 +310,7 @@ async function withNet(canvas, res, opts) {
     try { pic = staffPicture(canvas, st, A.staves); toks = await readStaff(N, pic); } catch (err) { console.warn('staff', si, err); }
     if ((globalThis.__nnDbg || 0) >= 2) (globalThis.__nnLast = globalThis.__nnLast || []).push({ si, pic, toks: toks.map(([r, p, l, q]) => [N.voc.r[r], N.voc.p[p], N.voc.l[l], +q.toFixed(2)]) });
     const s0 = sBars[si][0];
-    const start = { clef: (s0 && s0.clef) || prev.clef, key: s0 ? s0.key : prev.key, time: s0 ? s0.time : prev.time };
+    const start = { clef: (s0 && s0.clef) || prev.clef, key: s0 ? s0.key : prev.key, time: s0 ? s0.time : prev.time, standClef: s0 && s0.clef };
     const nn = tokensToBars(N, toks, start);
     if (si === 0 && nn.sawTime && !res.timeRead) pageTime = nn.time;
     lines.push({ si, st, toks, nn, ms: performance.now() - t1 });
@@ -293,6 +323,18 @@ async function withNet(canvas, res, opts) {
   const dbg = [];
   let time = pageTime, key = res.key;
   const tripletsSeen = res.bars.some((b) => b.some((q) => q.tupG)) || A.staves.some((q) => (q.heads || []).some((h) => h.tupG || h.tup3));
+  // (or, without a printed 3, when several bars of the page come out right only as triplets: a page of
+  // triplets written without their numbers; a bar or two that hold a note too many are not that)
+  let tripBars = 0;
+  { let t = pageTime;
+    for (const L of lines) for (const b of L.nn.bars) {
+      if (b.head && b.head.time) t = b.head.time;
+      const total = barLen(t), sm = (x) => x.reduce((a, it) => a + (it.full ? total : ticks(it)), 0);
+      if (sm(b) <= total + 1) continue;
+      const m = mendBar(b, t, { triplets: true });
+      if (m.some((q) => q.tup) && Math.abs(sm(m) - total) < 2) tripBars++;
+    } }
+  const tripletsPage = tripletsSeen || tripBars >= (globalThis.__nnTripMin ?? 3);
   for (const L of lines) {
     const S = sBars[L.si];
     const sFit = S.length ? fitShare(S.map((q) => q.b), (i) => S[i].time) : 0;
@@ -301,7 +343,7 @@ async function withNet(canvas, res, opts) {
     // (triplets: where Stand's reader saw a printed 3 on the page, or made the same bar of triplets;
     // a bar that only holds a note too many is not made of triplets)
     const sTup = (k) => S.length === L.nn.bars.length && S[k] && S[k].b.some((q) => q.tup);
-    const nb = L.nn.bars.map((b, k) => { if (b.head && b.head.time) t = b.head.time; const m = mendBar(b, t, { triplets: tripletsSeen || sTup(k) ? true : (globalThis.__nnTripOnBeat ?? 0) ? 'beat' : false }); m.head = b.head; m.time = t; return m; });
+    const nb = L.nn.bars.map((b, k) => { if (b.head && b.head.time) t = b.head.time; const m = mendBar(b, t, { triplets: tripletsPage || sTup(k) ? true : (globalThis.__nnTripOnBeat ?? 0) ? 'beat' : false }); m.head = b.head; m.time = t; return m; });
     const nFit = nb.length ? fitShare(nb, (i) => nb[i].time) : 0;
     const nNotes = nb.reduce((a, b) => a + b.filter((q) => !q.rest).length, 0), sNotes = S.reduce((a, q) => a + q.b.filter((x) => !x.rest).length, 0);
     const meanP = L.toks.length ? L.toks.reduce((a, q) => a + q[3], 0) / L.toks.length : 0;
@@ -312,17 +354,19 @@ async function withNet(canvas, res, opts) {
       // (Stand's own reading kept when it adds up clearly better, or the network found far fewer notes)
       if (sFit > nFit + (globalThis.__nnMargin ?? 0.25)) useNet = false;
       if (nNotes < sNotes * 0.5) useNet = false;
+      // (and the network's where Stand's found far fewer notes — held notes it did not see — and the network was sure of itself)
+      if (!useNet && nNotes > 0 && sNotes < nNotes * 0.5 && meanP > 0.85 && nFit >= 0.5) useNet = true;
     }
     dbg.push({ si: L.si, nFit: +nFit.toFixed(2), sFit: +sFit.toFixed(2), nNotes, sNotes, nBars: nb.length, sBars: S.length, meanP: +meanP.toFixed(3), ms: Math.round(L.ms), use: useNet ? 'net' : 'stand' });
     if (useNet) {
       placeAlong(nb, L.st);
-      if (S.length === nb.length) carryMarks(nb, S.map((q) => q.b));
+      carryMarks(nb, S.map((q) => q.b));
       nb.forEach((b, k) => {
         const h = { ...(b.head || {}) };
         if (k === 0) { h.clef = h.clef || L.nn.bars[0].find((q) => q.clef)?.clef || (S[0] && S[0].clef); if (h.key === undefined) h.key = S[0] ? S[0].key : key; }
         if (h.key !== undefined) key = h.key;
         time = b.time; delete b.time; delete b.head;
-        for (const it of b) delete it.prob, delete it.s0;
+        for (const it of b) delete it.prob;
         outBars.push(b); outSys.push(L.si); outV2.push(null); outPart.push(null);
         const sm = b.reduce((a, it) => a + (it.full ? barLen(time) : ticks(it)), 0);
         outDoubt.push(!(b.length === 1 && b[0].full) && Math.abs(sm - barLen(time)) >= 2);

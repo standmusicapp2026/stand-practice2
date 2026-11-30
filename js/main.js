@@ -16262,6 +16262,15 @@ async function problemReport() {
 }
 window.__standReport = problemReport;
 window.__shareBlob = (b, n, to) => shareBlob(b, n, to);   // (tests)
+// Acknowledgements › Licence texts: the licences that must come with Stand, read from the app itself
+$('#creditTexts')?.addEventListener('toggle', async (e) => {
+  const pre = $('#creditPre'); if (!e.target.open || pre.textContent) return;
+  const parts = [];
+  for (const [title, f] of [['Polyphonic-TrOMR — NOTICE', 'vendor/tromr/NOTICE'], ['Polyphonic-TrOMR — Apache License 2.0', 'vendor/tromr/LICENSE'], ['ONNX Runtime Web — MIT License', 'vendor/ort/LICENSE']]) {
+    try { const r = await fetch(f); if (r.ok) parts.push(title + '\n\n' + (await r.text()).trim()); } catch {}
+  }
+  pre.textContent = parts.join('\n\n────────\n\n');
+});
 $('#sendReport').addEventListener('click', async () => {
   const b = $('#sendReport'); b.disabled = true;
   try {
