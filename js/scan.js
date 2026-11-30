@@ -10,6 +10,20 @@ function small(src, side) {
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
   return c;
 }
+// the mean along each row (or each column) over 2r+1 pixels
+function runMean(a, w, h, r, across) {
+  const o = new Float32Array(a.length), n0 = across ? w : h, m0 = across ? h : w;
+  for (let m = 0; m < m0; m++) {
+    let s = 0, n = 0;
+    const at = across ? (k) => m * w + k : (k) => k * w + m;
+    for (let k = -r; k < n0 + r; k++) {
+      if (k + r < n0) { s += a[at(k + r)]; n++; }
+      if (k - r - 1 >= 0) { s -= a[at(k - r - 1)]; n--; }
+      if (k >= 0 && k < n0) o[at(k)] = s / n;
+    }
+  }
+  return o;
+}
 function boxBlur(a, w, h, r) {
   const t = new Float32Array(a.length), o = new Float32Array(a.length);
   for (let y = 0; y < h; y++) { let s = 0, n = 0; for (let x = -r; x < w + r; x++) { if (x + r < w) { s += a[y * w + x + r]; n++; } if (x - r - 1 >= 0) { s -= a[y * w + x - r - 1]; n--; } if (x >= 0 && x < w) t[y * w + x] = s / n; } }
@@ -46,7 +60,41 @@ export { findPage, trueAspect };
 // does (scan-find.js), and the older way, by the paper's brightness, when that finds nothing.
 export function detectPage(src) {
   let q = null; try { q = findPage(src); } catch (e) { console.warn('findPage', e); }
-  return q || detectPageOld(src);
+  q = q || detectPageOld(src);
+  // (a page that fills the photo has no edge to find: what was found inside it — the block of music,
+  // a line of text — is paper on both sides, and the whole photo is the page)
+  try { if (q && !edgesSeen(src, q)) return null; } catch {}
+  return q;
+}
+// Does the found outline lie on the page's real edges: paper just inside it, something clearly
+// different (the table, the background) just outside, on most of its sides?
+function edgesSeen(src, q) {
+  const c = small(src, 420), w = c.width, h = c.height, d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  const px = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= w || y >= h) return null; const i = (y * w + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
+  const med = (a) => { a.sort((x, y) => x - y); return a[Math.floor(a.length * 0.8)]; };   // (the paper: the light side of what is there, ink and lines left out)
+  const P = q.map(([x, y]) => [x * w, y * h]), cx = P.reduce((a, p) => a + p[0], 0) / 4, cy = P.reduce((a, p) => a + p[1], 0) / 4;
+  const off = Math.max(4, Math.round(Math.max(w, h) / 60));
+  let seen = 0, open = 0;
+  for (let k = 0; k < 4; k++) {
+    const [ax, ay] = P[k], [bx, by] = P[(k + 1) % 4];
+    const len = Math.hypot(bx - ax, by - ay) || 1; let nx = -(by - ay) / len, ny = (bx - ax) / len;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    if ((mx + nx - cx) ** 2 + (my + ny - cy) ** 2 < (mx - cx) ** 2 + (my - cy) ** 2) { nx = -nx; ny = -ny; }   // (pointing out of the page)
+    const inn = [[], [], []], out = [[], [], []]; let past = 0, tot = 0;
+    for (let t = 0.08; t <= 0.92; t += 0.02) {
+      const x = ax + (bx - ax) * t, y = ay + (by - ay) * t; tot++;
+      for (const s2 of [1, 1.7, 2.5]) {
+        const a2 = px(x - nx * off * s2, y - ny * off * s2), b2 = px(x + nx * off * s2, y + ny * off * s2);
+        if (a2) for (let j = 0; j < 3; j++) inn[j].push(a2[j]);
+        if (b2) for (let j = 0; j < 3; j++) out[j].push(b2[j]); else past++;
+      }
+    }
+    if (out[0].length < tot * 0.5) { open++; continue; }   // (a side along the photo's own edge: nothing to see past it)
+    // (the paper's own colour on each side, never a staff line or a note it happens to fall on)
+    const diff = [0, 1, 2].reduce((sum, j) => sum + Math.abs(med(inn[j]) - med(out[j])), 0);
+    if (diff > 36) seen++;
+  }
+  return seen >= 2 || (seen >= 1 && open >= 2);
 }
 export function detectPageOld(src) {
   const c = small(src, 480), w = c.width, h = c.height;
@@ -326,11 +374,21 @@ export function cleanPage(c, { contrast = 55, grey = true, sharpen = 1.4, white 
   }
   const Dk = gaussOf(runMin(n0, sw, sh, r * 3), sw, sh, r * 2);
   const black0 = (j) => { const y = Math.floor(j / w), x = j - y * w; const fy = Math.min(sh - 1, Math.max(0, (y + 0.5) / f - 0.5)), fx = Math.min(sw - 1, Math.max(0, (x + 0.5) / f - 0.5)); const y0 = Math.floor(fy), x0 = Math.floor(fx), y1 = Math.min(sh - 1, y0 + 1), x1 = Math.min(sw - 1, x0 + 1), ty = fy - y0, tx = fx - x0; return (Dk[y0 * sw + x0] * (1 - tx) + Dk[y0 * sw + x1] * tx) * (1 - ty) + (Dk[y1 * sw + x0] * (1 - tx) + Dk[y1 * sw + x1] * tx) * ty; };
+  // Thin lines kept whole: a staff line, a stem or a beam's edge, photographed from a little far or
+  // a little soft, is only a faint grey and the step to white paper wiped it into dots. Ink that runs
+  // on along a line (across or up) is darkened with its line; grain and specks, which do not, are not.
+  const Dn = new Float32Array(N); for (let j = 0; j < N; j++) { const q = 1 - L[j] / Math.max(30, P[j]); Dn[j] = q < 0 ? 0 : q; }
+  const R = Math.max(4, Math.round(Math.max(w, h) / 260));
+  const Hm = runMean(Dn, w, h, R, true), Vm = runMean(Dn, w, h, R, false);
   for (let j = 0, i = 0; j < N; j++, i += 4) {
     // (in a deep shadow the photo's grain is as strong as the ink's edge: sharpened less there)
     const sk = P[j] >= 170 ? 1 : P[j] <= 60 ? 0.35 : 0.35 + 0.65 * (P[j] - 60) / 110;
     const v = L[j] + sharpen * sk * (L[j] - Bl[j]);
     let n = v / Math.max(30, P[j]); n = n < 0 ? 0 : n > 1 ? 1 : n;
+    { const co = Hm[j] > Vm[j] ? Hm[j] : Vm[j], dn = Dn[j];
+      // (only a faint line, and only its middle: the dark print of a good photo, and the soft edges of
+      // thick strokes, are left as they are, so nothing grows bolder)
+      if (co > 0.05 && co < 0.3 && dn >= co * 0.85 && dn < 0.45) { const want = 1 - Math.min(0.8, dn + 1.1 * co); if (want < n) n = want; } }
     // (ink seen no darker than b here: b becomes black, the paper stays white)
     const b = Math.min(0.42, black0(j));
     if (b > black) { n = (n - b) / (1 - b) * (1 - black) + black; if (n < 0) n = 0; }

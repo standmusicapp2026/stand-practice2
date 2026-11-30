@@ -2171,12 +2171,18 @@ function renderTabBody() {
     // the beat the number counts: a quarter, a dotted quarter (6/8), a half (2/2)…
     const ct = M.timeAt(C.score, m), compound = ct[1] === 8 && ct[0] % 3 === 0 && ct[0] > 3;
     const beatNow = C.score.measures[m].tempo || tempo.beat ? (tempo.beat || 4) + (tempo.dotted ? '.' : '') : compound ? '4.' : ct[1] === 2 ? '2' : '4';
-    const unit = el('select', 'cp-select cp-beat'); unit.setAttribute('aria-label', 'Beat');
-    for (const [v, l] of [['4', '♩ ='], ['4.', '♩. ='], ['2', '\u{1D15E} ='], ['2.', '\u{1D15E}. ='], ['8', '♪ ='], ['8.', '♪. =']]) { const o = el('option', '', l); o.value = v; if (v === beatNow) o.selected = true; unit.append(o); }
+    // (drawn in the music font: the system's own fonts on the iPad have no half note)
+    const unit = el('div', 'cp-beat'); unit.setAttribute('role', 'radiogroup'); unit.setAttribute('aria-label', 'Beat'); unit.value = beatNow;
+    for (const [v, g, nm] of [['4', GL.quarterUp, 'Quarter note'], ['4.', GL.quarterUp, 'Dotted quarter note'], ['2', GL.halfUp, 'Half note'], ['2.', GL.halfUp, 'Dotted half note'], ['8', GL.eighthUp, 'Eighth note'], ['8.', GL.eighthUp, 'Dotted eighth note']]) {
+      const b = el('button', 'cp-beat-b' + (v === beatNow ? ' on' : '')); b.type = 'button'; b.setAttribute('aria-label', nm); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(v === beatNow));
+      const gl = el('span', 'cp-beat-g', g); b.append(gl); if (v.endsWith('.')) b.append(el('span', 'cp-beat-d', '.'));
+      b.addEventListener('click', () => { unit.value = v; for (const x of unit.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); } });
+      unit.append(b);
+    }
     const beatOf = () => ({ beat: parseInt(unit.value, 10), dotted: unit.value.endsWith('.') });
     const setT = el('button', 'btn small primary', 'Set');
     setT.addEventListener('click', () => edit(() => { C.score.measures[m].tempo = { bpm: clamp(+bpm.value || 96, 20, 300), ...beatOf(), text: word.value.trim() }; }, { keepSel: true }));
-    row.append(unit, bpm, word, setT); body.append(row);
+    body.append(unit); row.append(bpm, word, setT); body.append(row);
     const tg = cards('two');
     for (const [w, b] of [['Largo', 50], ['Adagio', 66], ['Andante', 80], ['Moderato', 100], ['Allegretto', 112], ['Allegro', 132], ['Vivace', 156], ['Presto', 180]]) {
       tg.append(card(w, !!C.score.measures[m].tempo && C.score.measures[m].tempo.text === w, () => edit(() => { const u = beatOf(); C.score.measures[m].tempo = { bpm: u.dotted ? Math.round(b / 1.5) : u.beat === 2 ? Math.round(b / 2) : u.beat === 8 ? b * 2 : b, ...u, text: w }; }, { keepSel: true }), (gg, W, H) => {

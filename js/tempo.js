@@ -6,8 +6,8 @@
 
 // typical tempos (beats a minute) for the words: the middle of the range each one is usually played in
 const WORDS = [
-  ['prestissimo', 208], ['presto', 184], ['vivacissimo', 172], ['allegrissimo', 168], ['vivace', 160], ['vivo', 160],
-  ['allegro', 132], ['allegretto', 112], ['moderato', 112], ['andantino', 92], ['andante', 88],
+  ['prestissimo', 208], ['presto', 184], ['vivacissimo', 172], ['allegrissimo', 168], ['vivace', 166], ['vivo', 160],
+  ['allegro', 132], ['allegretto', 116], ['moderato', 112], ['andantino', 96], ['andante', 88],
   ['adagietto', 74], ['adagio', 70], ['larghetto', 63], ['lento', 52], ['largo', 50], ['grave', 40], ['larghissimo', 30],
   // German, French, English
   ['sehr schnell', 184], ['schnell', 160], ['lebhaft', 138], ['bewegt', 112], ['mäßig', 96], ['massig', 96], ['gehend', 88],

@@ -46,8 +46,10 @@ const PITCH = { click: [1750, 1250, 1250], wood: [1180, 860, 860], soft: [988, 7
 const GAINS = [1, 0.74, 0.44]; // accent, beat, subdivision
 
 // ---------- tempo names, as printed in scores ----------
-const MARKS = [[40, 'Grave'], [60, 'Largo'], [66, 'Larghetto'], [76, 'Adagio'], [92, 'Andante'], [108, 'Andantino'],
-  [120, 'Moderato'], [140, 'Allegretto'], [168, 'Allegro'], [200, 'Vivace'], [240, 'Presto'], [999, 'Prestissimo']];
+// (the usual ranges: Grave up to 45, Largo 45–60, Larghetto 60–66, Adagio 66–76, Andante 76–108,
+// Moderato 108–116, Allegretto 116–120, Allegro 120–156, Vivace 156–176, Presto 176–200, then Prestissimo)
+const MARKS = [[24, 'Larghissimo'], [45, 'Grave'], [60, 'Largo'], [66, 'Larghetto'], [76, 'Adagio'], [108, 'Andante'],
+  [116, 'Moderato'], [120, 'Allegretto'], [156, 'Allegro'], [176, 'Vivace'], [200, 'Presto'], [999, 'Prestissimo']];
 export function tempoMarking(bpm) { for (const [lim, name] of MARKS) if (bpm < lim) return name; return 'Prestissimo'; }
 
 // Meter values: "3/4", "6/8", "7/8:223" (the groups of a bar), or the older plain numbers ("4" was 4/4, "6" 6/8).

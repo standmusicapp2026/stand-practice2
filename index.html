@@ -169,7 +169,7 @@
       </div>
       <div class="head-actions">
         <button class="icon-btn" data-panel="app" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
-        <button class="btn" id="newNotebookBtn"><svg><use href="#i-paper"/></svg><span>New notebook</span></button>
+        <button class="btn" id="newNotebookBtn"><svg><use href="#i-paper"/></svg><span>Create</span></button>
         <button class="btn" id="scanBtn"><svg><use href="#i-scan"/></svg><span>Scan</span></button>
         <label class="btn primary" for="importInput"><svg><use href="#i-plus"/></svg><span>Import score</span></label>
       </div>
@@ -1418,7 +1418,7 @@
     <!-- YouTube: the performances found, to choose one; it plays over the score -->
     <section class="yt-picks" id="lsPicks" hidden aria-live="polite"></section>
     <section class="sub-card">
-      <div class="sub-head"><div><h3>My recordings</h3><p class="hint">Keep the versions you like. Paste a YouTube, YouTube Music, Spotify or Apple Music link: it plays here, in a little player you can move over the score, make bigger, or put away at the side.</p></div></div>
+      <div class="sub-head"><div><h3>My recordings</h3><p class="hint">Keep the versions you like. Paste a YouTube, Spotify or Apple Music link: it plays here, in a little player you can move over the score, make bigger, or put away at the side.</p></div></div>
       <ul class="mini-list" id="lsSaved"></ul>
       <div class="save-link"><input class="plain-input" id="lsUrl" placeholder="https://…" inputmode="url" autocomplete="off"><input class="plain-input" id="lsName" placeholder="Name (e.g. Du Pré, 1965)" autocomplete="off"><button class="btn small primary" id="lsSave">Save</button></div>
     </section>
@@ -1694,7 +1694,7 @@
 </aside>
 
 <aside class="panel wide" id="panel-cpcapture" hidden aria-label="Capture">
-  <div class="panel-head"><h2>Capture</h2><button class="icon-btn small" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div class="panel-head"><h2>Capture <span class="beta-tag">Beta</span></h2><button class="icon-btn small" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
   <div class="panel-body">
     <p class="hint">Choose a score or a photo, tap the lines you want, and Stand writes them out. Then choose where they go.</p>
     <div class="row-even">
@@ -1881,9 +1881,13 @@
 <section class="newscore notebook" id="newNotebook" hidden aria-label="New notebook">
   <header class="ns-top">
     <button class="btn ghost" id="nbCancel">Cancel</button>
-    <h2>New notebook</h2>
+    <div class="seg nb-kind" id="nbKind" role="tablist" aria-label="What to make"><button data-v="nb" class="on" role="tab" aria-selected="true">Notebook</button><button data-v="design" role="tab" aria-selected="false">Design</button></div>
     <button class="btn primary" id="nbCreate">Create</button>
   </header>
+  <div class="nb-design-pick" id="nbDesignPick" hidden>
+    <p>A programme, a poster, a CV, a worksheet, a theory paper, slides…<br>Choose a design: its pages come ready to change.</p>
+    <button class="btn primary" id="nbDesignGo">Choose a design</button>
+  </div>
   <div class="nb-body">
     <div class="nb-preview"><canvas id="nbCover"></canvas><canvas id="nbPage"></canvas></div>
     <div class="nb-side">

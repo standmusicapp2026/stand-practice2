@@ -689,8 +689,9 @@ export async function readScoreInfo(doc, fileName, composers, opts = {}) {
         // "Music by …", "Words and Music by …", "Composed by …" (not "Arranged by …")
         if (!out.composer) for (const l of lines) {
           if (l.y > l.H * 0.42) continue;
-          const m = l.text.match(/\b(?:words and music|music and words|music|composed|komponiert|musique|musica|música)\s+(?:by|von|de|di|par)\s+(.+)$/i);
-          if (m) { const nm = tidy(m[1].replace(/\(.*?\)|\d{4}\s*[-–]\s*\d{0,4}/g, '').split(/\s*(?:,|;|\barr\.|\barranged\b)\s*/i)[0]); if (looksLikeName(nm)) { out.composer = titleCase(nm); break; } }
+          // (also with a colon: "Musik & Text: Johnny Marks 1947", "Music: …", "Komponist: …")
+          const m = l.text.match(/(?:^|\b)(?:words\s*(?:and|&|\+)\s*music|music\s*(?:and|&|\+)\s*words|musik\s*(?:und|&|\+)\s*text|text\s*(?:und|&|\+)\s*musik|paroles\s*(?:et|&)\s*musique|musique\s*(?:et|&)\s*paroles|music|musik|composed|komponiert|komponist|composer|compositor|compositeur|musique|musica|música)\s*(?:(?:by|von|de|di|par)\s+|[:：]\s*)(.+)$/i);
+          if (m) { const nm = tidy(m[1].replace(/\(.*?\)|\d{4}\s*[-–]\s*\d{0,4}|,?\s*\b1[5-9]\d\d\b|,?\s*\b20[0-2]\d\b/g, '').split(/\s*(?:,|;|\barr\.|\barranged\b)\s*/i)[0]); if (looksLikeName(nm)) { out.composer = titleCase(nm); break; } }
         }
         // a name on the right above the music ("Carl Davidoff (1838-1889)"), but only if it looks like a name
         if (!out.composer) for (const l of lines) {
