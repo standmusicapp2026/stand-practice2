@@ -26,6 +26,7 @@ import { gradePaperSets } from './edgradepapers.js';
 import { theoryWorksheets } from './edworksheets.js';
 import { bookSets } from './edbooks.js';
 import { paperSets } from './edpapers.js';
+import { workSets, groupOf, GROUP_ORDER } from './edsets.js';
 import { tplText, tplLang, tplChoice, setTplChoice, loadTpl, tplReady } from './tpltext.js';
 import { exMusic, openExamDialog } from './exam.js';
 import { refineCutout } from './cutrefine.js';
@@ -7006,6 +7007,9 @@ LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
   const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); for (let i = LAYOUTS.length - 1; i >= 0; i--) if (LAYOUTS[i].cat === 'theory') LAYOUTS.splice(i, 1);
   LAYOUTS.splice(at, 0, ...sorted); }
 const THEORY_GROUPS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Worksheets', 'More sheets'];
+// (the pages for concerts, career, practice and teaching: after the others of their section, and every
+// page of those sections in a group by what it is for, edsets.js)
+{ for (const L of workSets({ tbP, tbD, box, rule, vrule })) { let at = -1; LAYOUTS.forEach((x, i) => { if (x.cat === L.cat) at = i; }); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at + 1, 0, L); } }
 // (the older practice and teaching sheets in the editorial look)
 for (const L of LAYOUTS) if (WASH_KEYS.includes(L.k)) { const make0 = L.make; L.make = () => wash(make0(), (o) => (L.land ? measureTextBox(o, 1414, 1000) : measureTextBox(o))); }
 { const at = LAYOUTS.findIndex((L) => L.k === 'g-rhythm'); LAYOUTS.splice(at + 1, 0, ...rhythmLayouts({ tbP, box, rule, musAt })); }
@@ -7015,6 +7019,8 @@ const LAYOUT_CATS = [['concert', 'Concerts'], ['career', 'Career'], ['practice',
 // the concerts; the lesson flyer and the teaching week with teaching. The ids stay as they were.)
 const CAT_MOVE = { lessons: 'teach', students: 'teach', 'e-camp': 'teach', cover: 'social' };
 for (const L of LAYOUTS) L.cat = CAT_MOVE[L.k] || (L.cat === 'ensemble' ? 'concert' : L.cat) || 'practice';
+for (const L of LAYOUTS) if (GROUP_ORDER[L.cat]) L.grp = groupOf(L);
+const groupsOf = (cat) => (cat === 'theory' ? THEORY_GROUPS : GROUP_ORDER[cat] || null);
 // (the words each design puts on its page in the template language: tpltext.js — measured again when
 // they change, so a longer word in German still fits its place)
 const inTplLang = (items, L) => { const D = layDims(L); let ch = false;
@@ -7272,13 +7278,16 @@ function lgList() {
   if (q) list = LAYOUTS.filter((L) => (tr(L.label) + ' ' + L.label + ' ' + (L.cat || '')).toLowerCase().includes(q));
   // (for sharing: one shape at a time, when asked: square, portrait post, story, or the A4 pages)
   if (LG.cat === 'social' && !q && LG.fmt) list = list.filter((L) => (L.shape || 'a4') === LG.fmt);
-  // (the theory pages: one group at a time, when asked: a grade, the worksheets)
-  if (LG.cat === 'theory' && !q && LG.grp) list = list.filter((L) => L.grp === LG.grp);
+  // (the theory pages, and those of concerts, career, practice and teaching: one group at a time, when
+  // asked (a grade, the worksheets; programmes, set lists…), else all of them group by group)
+  const G = groupsOf(LG.cat);
+  if (G && !q && LG.grp) list = list.filter((L) => L.grp === LG.grp);
+  else if (G && !q && LG.cat !== 'theory') list = list.slice().sort((a, b) => G.indexOf(a.grp) - G.indexOf(b.grp));
   return { list, fav };
 }
 function lgRender() {
   const grid = $('#lgGrid'); grid.textContent = '';
-  const fmt = $('#lgFmt'), chips = LG.cat === 'social' || LG.cat === 'theory'; fmt.hidden = !chips || !!LG.q.trim();
+  const fmt = $('#lgFmt'), chips = LG.cat === 'social' || !!groupsOf(LG.cat); fmt.hidden = !chips || !!LG.q.trim();
   if (!fmt.hidden && fmt.dataset.cat !== LG.cat) {
     fmt.textContent = ''; fmt.dataset.cat = LG.cat;
     if (LG.cat === 'social') for (const [k, label] of [['', tr('All shapes')], ['sq', tr(PAGE_SHAPES.sq.label) + ' 1:1'], ['post', tr(PAGE_SHAPES.post.label) + ' 4:5'], ['story', tr(PAGE_SHAPES.story.label) + ' 9:16'], ['a4', tr('A4 pages')]]) {
@@ -7286,7 +7295,7 @@ function lgRender() {
       b.addEventListener('click', () => { LG.fmt = k; $$('#lgFmt button').forEach((x) => x.classList.toggle('on', x === b)); lgRender(); });
       fmt.append(b);
     }
-    else for (const k of ['', ...THEORY_GROUPS.filter((g) => LAYOUTS.some((L) => L.grp === g))]) {
+    else for (const k of ['', ...groupsOf(LG.cat).filter((g) => LAYOUTS.some((L) => L.cat === LG.cat && L.grp === g))]) {
       const b = el('button', k === LG.grp ? 'on' : '', k ? tr(k) : tr('Everything')); b.dataset.k = k;
       b.addEventListener('click', () => { LG.grp = k; $$('#lgFmt button').forEach((x) => x.classList.toggle('on', x === b)); lgRender(); $('#lgMain').scrollTop = 0; });
       fmt.append(b);
@@ -7299,7 +7308,7 @@ function lgRender() {
   LG.io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { const c = e.target, L = LAY_BY_K.get(c.dataset.k); if (L && c.dataset.drawn !== drawKey()) queueDraw(c, L); } }, { root: $('#lgMain'), rootMargin: '300px' });
   LG.sig = lgSig(); const gen = (LG.gen = (LG.gen || 0) + 1);
   // (the theory pages under a heading for each group)
-  const heads = LG.cat === 'theory' && !LG.q.trim() && !LG.grp; let grp0 = null;
+  const heads = !!groupsOf(LG.cat) && !LG.q.trim() && !LG.grp; let grp0 = null;
   // (the first cards at once, the rest a moment later, a batch at a time)
   let i = 0;
   const batch = (n) => { if (gen !== LG.gen) return; const end = Math.min(list.length, i + n); for (; i < end; i++) addCard(list[i]); if (i < list.length) setTimeout(() => batch(40), 0); };
@@ -7381,7 +7390,7 @@ function buildLayGallery() {
   const cats = $('#lgCats');
   for (const [id, label, icon] of [['all', 'All layouts', '◻︎'], ...LAYOUT_CATS.map(([a, b]) => [a, b]), ['fav', 'Favourites'], ['recent', 'Recent']]) {
     const b = el('button', id === LG.cat ? 'on' : ''); b.dataset.cat = id; b.append(el('span', '', label), el('i'));
-    b.addEventListener('click', () => { LG.cat = id; LG.q = ''; $('#lgSearch').value = ''; $$('#lgCats button').forEach((x) => x.classList.toggle('on', x === b)); lgRender(); $('#lgMain').scrollTop = 0; });
+    b.addEventListener('click', () => { if (LG.cat !== id) LG.grp = ''; LG.cat = id; LG.q = ''; $('#lgSearch').value = ''; $$('#lgCats button').forEach((x) => x.classList.toggle('on', x === b)); lgRender(); $('#lgMain').scrollTop = 0; });
     cats.append(b); void icon;
   }
   for (const P of LAY_PALS) {

@@ -39,7 +39,7 @@ export function workSets(H) {
 
   // ======================= concerts =======================
   const setlist = () => { const t = T(), P = IV;
-    const songs = [['Libertango', 'A minor', '♩ = 120'], ['Après un rêve', 'C minor', '♩ = 60'], ['The Swan', 'G major', '♩ = 66'], ['Hungarian Dance No. 5', 'G minor', '♩ = 132'], ['Song without Words', 'D major', '♩ = 72'], ['Encore: Por una cabeza', 'A minor', '♩ = 100']];
+    const songs = [['Libertango', 'A minor', '120 bpm'], ['Après un rêve', 'C minor', '60 bpm'], ['The Swan', 'G major', '66 bpm'], ['Hungarian Dance No. 5', 'G minor', '132 bpm'], ['Song without Words', 'D major', '72 bpm'], ['Encore: Por una cabeza', 'A minor', '100 bpm']];
     const out = [bg(P.paper, 'grain'), cap(t, 0.08, 0.06, 0.5, 'Set list', { c: P.acc }), cap(t, 0.5, 0.06, 0.42, 'Saturday · The Old Church', { al: 'right', c: P.soft }),
       ser(t, 0.08, 0.085, 0.84, 'Tonight', { fs: 0.11, c: P.ink, mh: 0.1 }), rule(0.08, 0.2, 0.84, P.ink, 0.0016)];
     songs.forEach(([n, k, m], i) => { const y = 0.225 + i * 0.105;
@@ -150,7 +150,7 @@ export function workSets(H) {
     blocks.forEach(([b, m, w], i) => { const y = 0.285 + i * 0.09;
       out.push(box(0.08, y, 0.84, 0.075, i % 2 ? '' : P.acc2), ser(t, 0.1, y + 0.016, 0.2, b, { fs: 0.022, c: P.ink, mh: 0.04 }), ser(t, 0.3, y + 0.012, 0.12, m, { fs: 0.034, c: P.acc, mh: 0.05 }),
         tx(t, 0.44, y + 0.02, 0.38, w, { fs: 0.0125, c: P.ink, lh: 1.35 }), check(0.885, y + 0.025, 0.024, P)); });
-    out.push(cap(t, 0.08, 0.75, 0.4, 'Tempo today', { c: P.acc, fs: 0.0085 }), tx(t, 0.08, 0.772, 0.4, '♩ = ____  →  ♩ = ____', { fs: 0.02, c: P.ink }),
+    out.push(cap(t, 0.08, 0.75, 0.4, 'Tempo today', { c: P.acc, fs: 0.0085 }), rule(0.08, 0.805, 0.1, P.ink, 0.0009), tx(t, 0.185, 0.785, 0.06, 'bpm', { fs: 0.013, c: P.soft }), tx(t, 0.245, 0.783, 0.04, '→', { fs: 0.018, c: P.acc, al: 'center' }), rule(0.29, 0.805, 0.1, P.ink, 0.0009), tx(t, 0.395, 0.785, 0.06, 'bpm', { fs: 0.013, c: P.soft }),
       cap(t, 0.52, 0.75, 0.4, 'One thing that got better', { c: P.acc, fs: 0.0085 }), ...lines(0.52, 0.8, 0.4, 2, 0.034, P.line),
       cap(t, 0.08, 0.86, 0.84, 'For tomorrow', { c: P.acc, fs: 0.0085 }), ...lines(0.08, 0.905, 0.84, 1, 0.034, P.line));
     return out; };
@@ -166,7 +166,7 @@ export function workSets(H) {
     return out; };
   const goal = () => { const t = T(), P = OL;
     return [bg(P.paper), cap(t, 0.08, 0.055, 0.6, 'Goal sheet', { c: P.acc }), ser(t, 0.08, 0.08, 0.84, 'One goal', { fs: 0.09, c: P.ink, mh: 0.09 }),
-      box(0.08, 0.19, 0.84, 0.1, P.acc2), cap(t, 0.11, 0.205, 0.78, 'My goal', { c: P.acc, fs: 0.0085 }), tx(t, 0.11, 0.225, 0.78, 'Play the first movement from memory, at ♩ = 92, at the spring concert.', { ff: 'playfair', i: 1, fs: 0.022, c: P.ink, lh: 1.25, fit: 1, mh: 0.06 }),
+      box(0.08, 0.19, 0.84, 0.1, P.acc2), cap(t, 0.11, 0.205, 0.78, 'My goal', { c: P.acc, fs: 0.0085 }), tx(t, 0.11, 0.225, 0.78, 'Play the first movement from memory, at 92 bpm, at the spring concert.', { ff: 'playfair', i: 1, fs: 0.022, c: P.ink, lh: 1.25, fit: 1, mh: 0.06 }),
       ...field(t, 0.08, 0.32, 0.4, 0.04, 'By when', P), ...field(t, 0.52, 0.32, 0.4, 0.04, 'Why it matters to me', P),
       cap(t, 0.08, 0.41, 0.84, 'The steps', { c: P.acc, fs: 0.0085 }),
       ...[0, 1, 2, 3, 4].flatMap((i) => { const y = 0.44 + i * 0.065; return [ser(t, 0.08, y, 0.06, String(i + 1), { fs: 0.03, c: P.acc, mh: 0.04 }), rule(0.15, y + 0.04, 0.6, P.line, 0.0008), cap(t, 0.77, y + 0.016, 0.1, 'Date', { c: P.soft, fs: 0.0075, b: 0 }), check(0.885, y + 0.012, 0.024, P)]; }),
@@ -179,7 +179,7 @@ export function workSets(H) {
     for (let r = 0; r < 5; r++) for (let c = 0; c < 7; c++) { const x = 0.08 + c * cw, y = 0.19 + r * 0.095, n = r * 7 + c - 1;
       out.push(box(x + 0.004, y, cw - 0.008, 0.085, c > 4 ? P.acc2 : '', { lc: P.line, lw: 0.0008 }));
       if (n >= 0 && n < 31) out.push(tx(t, x + 0.01, y + 0.006, 0.05, String(n + 1), { fs: 0.011, c: P.soft, b: 1 })); }
-    out.push(cap(t, 0.08, 0.68, 0.4, 'Total this month', { c: P.acc, fs: 0.0085 }), ser(t, 0.08, 0.7, 0.4, '____ h', { fs: 0.04, c: P.ink, mh: 0.05 }),
+    out.push(cap(t, 0.08, 0.68, 0.4, 'Total this month', { c: P.acc, fs: 0.0085 }), rule(0.08, 0.745, 0.16, P.ink, 0.0011), ser(t, 0.25, 0.705, 0.1, 'h', { fs: 0.036, c: P.ink, mh: 0.05 }),
       cap(t, 0.52, 0.68, 0.4, 'Pieces', { c: P.acc, fs: 0.0085 }), ...lines(0.52, 0.725, 0.4, 3, 0.034, P.line),
       cap(t, 0.08, 0.84, 0.84, 'Looking back', { c: P.acc, fs: 0.0085 }), ...lines(0.08, 0.885, 0.84, 2, 0.034, P.line));
     return out; };
@@ -254,7 +254,7 @@ const GROUPS = {
   concert: [['Posters', null], ['Programmes', /prog|notes|performers|running/], ['Set lists', /setlist|gig/], ['Concert diary', /diary/], ['Tickets and cards', /ticket|thanks|invite|seating/], ['Rehearsals', /rehears|quartet$|e-quartet/]],
   career: [['CV and résumé', /cv|initial|resume|letter/], ['Biography', /bio|epk|meet/], ['Repertoire', /repertoire/], ['Auditions', /audition/], ['Portfolios', /portfolio|pfslides|presskit|press|pitch|album/], ['Cards and certificates', /cards|cert/]],
   practice: [['Practice plans', /session|plan|week|ed2-week/], ['Logs', /log|journal|month/], ['Goals', /goal|year|vision|wish|countdown|audition/], ['Technique', /scales|ladder|technique/], ['Pieces', /piece|repertoire|analysis/], ['Lessons', /lesson|masterclass|elegant/], ['Planners', /planner|notebookcover/]],
-  teach: [['Lesson notes', /lessonplan|assign|ed3-lesson|steps/], ['Student progress', /report|progress|stars|star|student|jar|feelings/], ['For parents', /parents|newsletter|welcome|term/], ['Studio', /brochure|lessons|showcase|meet|cert|camp|parts/]],
+  teach: [['Lesson notes', /lessonplan|assign|ed3-lesson|steps/], ['Student progress', /report|progress|stars|star$|^student$|ed3-student|jar|feelings/], ['For parents', /parents|newsletter|welcome|term/], ['Studio', /brochure|lessons|showcase|meet|cert|camp|parts|students/]],
 };
 export const GROUP_ORDER = Object.fromEntries(Object.entries(GROUPS).map(([c, g]) => [c, g.map(([n]) => n)]));
 export function groupOf(L) {
