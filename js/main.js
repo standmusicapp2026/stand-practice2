@@ -11775,6 +11775,11 @@ async function recPreview(on = true) {
   const box = $('#recPreview'), v = $('#recPreviewVideo');
   // the iPhone as the camera: its picture here, the same way (and the same Upright / Wide)
   if (on && openPanel === 'record' && S.cam === 'iphone' && !recState) {
+    // (the iPad's own camera picture, shown over the panel by the app, goes first: it stayed over the
+    // iPhone's and the box looked broken)
+    cancelAnimationFrame(recPreview.pf);
+    if (NV.preview) { NV.preview = false; try { NATIVE.standVideo.postMessage({ cmd: 'unpreview' }); } catch {} }
+    v.classList.remove('native');
     const ok = host.state === 'linked' && !!host.stream;
     box.hidden = !ok;
     if (!ok) { v.srcObject = null; return; }
@@ -11796,7 +11801,7 @@ async function recPreview(on = true) {
     $$('#vidShape button').forEach((x) => x.classList.toggle('on', x.dataset.s === vidShape()));
     box.classList.toggle('wide', vidShape() === 'landscape');
     const place = () => {
-      if (openPanel !== 'record' || box.hidden || recState) return;
+      if (openPanel !== 'record' || box.hidden || recState || S.cam === 'iphone') return;
       const r = v.getBoundingClientRect(); if (r.width < 10) return;
       NV.preview = true;
       NATIVE.standVideo.postMessage({ cmd: 'preview', front: S.cam === 'user', rect: [r.left, r.top, r.width, r.height] });

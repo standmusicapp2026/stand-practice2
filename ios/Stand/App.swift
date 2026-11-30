@@ -1213,6 +1213,7 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
 
     // (a camera being opened: asked again meanwhile, only the place of the picture changes)
     private var opening = false
+    private var wanted = false   // (still asked for: unpreview/close while the camera was opening leaves it closed)
     func preview(front: Bool, rect: CGRect, in host: UIView) {
         if output.isRecording { return }
         panel = rect
@@ -1236,6 +1237,7 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         self.front = front
         self.host = host
         opening = true
+        wanted = true
         AVCaptureDevice.requestAccess(for: .video) { video in
             AVCaptureDevice.requestAccess(for: .audio) { audio in
                 guard video && audio else { DispatchQueue.main.async { self.opening = false }; self.emit(["type": "error", "reason": "permission"]); return }
@@ -1249,7 +1251,7 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         // Front to back with the camera already on: only the camera itself is swapped, while it runs
         // (the sound, the microphone and the rest stay as they are) — quick, with no black pause.
         if session.isRunning, let old = session.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first(where: { $0.device.hasMediaType(.video) }) {
-            if old.device.position == position { DispatchQueue.main.async { self.opening = false; self.showPreviewIfNeeded(); self.orientationChanged(); self.startLevels(); self.emit(["type": "ready"]) }; return }
+            if old.device.position == position { DispatchQueue.main.async { self.opening = false; guard self.wanted else { self.close(); return }; self.showPreviewIfNeeded(); self.orientationChanged(); self.startLevels(); self.emit(["type": "ready"]) }; return }
             if let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position), let videoIn = try? AVCaptureDeviceInput(device: camera) {
                 session.beginConfiguration()
                 session.removeInput(old)
@@ -1259,7 +1261,7 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
                     if c.isVideoStabilizationSupported { c.preferredVideoStabilizationMode = .auto }
                 }
                 session.commitConfiguration()
-                DispatchQueue.main.async { self.opening = false; self.showPreviewIfNeeded(); self.orientationChanged(); self.startLevels(); self.emit(["type": "ready"]) }
+                DispatchQueue.main.async { self.opening = false; guard self.wanted else { self.close(); return }; self.showPreviewIfNeeded(); self.orientationChanged(); self.startLevels(); self.emit(["type": "ready"]) }
                 return
             }
         }
@@ -1294,6 +1296,8 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         if !session.isRunning { session.startRunning() }
         DispatchQueue.main.async {
             self.opening = false
+            // (put away while it was opening — the iPhone chosen as the camera, the panel closed: never shown)
+            guard self.wanted else { self.close(); return }
             self.showPreview()
             self.orientationChanged()
             self.startLevels()
@@ -1322,6 +1326,7 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
     }
 
     func close() {
+        wanted = false
         levelTimer?.invalidate(); levelTimer = nil
         preview?.removeFromSuperview(); preview = nil
         queue.async {
