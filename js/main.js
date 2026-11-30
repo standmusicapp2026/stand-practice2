@@ -13269,7 +13269,7 @@ function ytPicks(state) {
   const more = () => {
     const url = serviceLinks(YF.q)[V.link][2];
     const a = el('a', 'yp-more'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.append(icon('i-svc-' + svc), el('span', '', V.more));
-    if (!yt && canOpenApp()) a.addEventListener('click', (e) => { e.preventDefault(); openApp(sp ? ['spotify:search:' + encodeURIComponent(YF.q), url] : [url]); });
+    if ((!yt || ym) && canOpenApp()) a.addEventListener('click', (e) => { e.preventDefault(); openApp(sp ? ['spotify:search:' + encodeURIComponent(YF.q), url] : ym ? ['youtubemusic://search?q=' + encodeURIComponent(YF.q), url] : [url]); });
     return a;
   };
   if (state === 'loading') {
@@ -13300,7 +13300,10 @@ function ytPicks(state) {
     t.append(el('span', 'yp-title', it.title), el('span', 'yp-by', (yt ? [it.by, it.views] : [it.by, it.album]).filter(Boolean).join(' · ')));
     b.append(t);
     if (!yt && it.len) b.append(el('span', 'yp-dur num', it.len));
-    if (yt) b.addEventListener('click', () => { hidePanel(); openMedia((ym ? 'https://music.youtube.com/watch?v=' : 'https://www.youtube.com/watch?v=') + it.id, it.title, it.by); });
+    // YouTube Music: only the sound, as Spotify — it plays in the YouTube Music app (with the person's own
+    // subscription, on in the background too); YouTube's player here may never be hidden to play sound alone
+    if (ym && canOpenApp()) { b.setAttribute('aria-label', it.title + ' — YouTube Music'); b.addEventListener('click', () => openApp(['youtubemusic://watch?v=' + it.id, 'https://music.youtube.com/watch?v=' + it.id])); }
+    else if (yt) b.addEventListener('click', () => { hidePanel(); openMedia((ym ? 'https://music.youtube.com/watch?v=' : 'https://www.youtube.com/watch?v=') + it.id, it.title, it.by); });
     // Spotify: opens in Spotify at that recording (its title and who plays it)
     else if (sp) { b.setAttribute('aria-label', it.title + ' — Spotify'); b.addEventListener('click', () => openApp(['spotify:search:' + encodeURIComponent(it.title + ' ' + it.by), serviceLinks(it.title + ' ' + it.by)[1][2]])); }
     // Apple Music: plays here (with the bar at the bottom); or, beside it, in the Music app
