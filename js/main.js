@@ -4236,7 +4236,7 @@ function placeSelection() {
   const topLimit = Math.max(...tops) + 10;
   const obj = Sel.el.classList.contains('obj');
   const bw = bar.offsetWidth, bh = bar.offsetHeight, W = innerWidth, H = innerHeight;
-  const gapUp = obj ? 46 : 10, gapDown = obj ? 16 : 10;
+  const gapUp = obj ? 58 : 10, gapDown = obj ? 16 : 10;   // (the turning handle is above a photo, a shape or a text box)
   let y;
   if (r.top - gapUp - bh >= topLimit) y = r.top - gapUp - bh;
   else if (r.bottom + gapDown + bh <= H - 16) y = r.bottom + gapDown;
@@ -4341,6 +4341,9 @@ function makeSelection(entry, idx) {
   if (!locked) {
     for (const c of ['nw', 'ne', 'sw', 'se']) { const h = el('div', 'sel-handle ' + c); h.dataset.c = c; box.append(h); }
     if (tb || (shp && shp.k !== 'line')) for (const c of ['e', 'w']) { const h = el('div', 'sel-side ' + c); h.dataset.c = c; box.append(h); }
+    // (a shape's height on its own; a photo's sides crop it straight away, as in Canva)
+    if (shp && shp.k !== 'line' && shp.k !== 'mus') for (const c of ['n', 's']) { const h = el('div', 'sel-side ' + c); h.dataset.c = c; box.append(h); }
+    if (pic && pic.id && !Sel.paint) for (const c of ['n', 's', 'e', 'w']) { const h = el('div', 'sel-side crop-side ' + c); h.dataset.c = c; box.append(h); }
     if (pic || shp || tb) { const r = el('div', 'sel-rot'); r.dataset.c = 'rot'; box.append(r); const ang = el('div', 'sel-angle num'); ang.hidden = true; box.append(ang); }
   }
   bar.classList.add('float');
@@ -4395,7 +4398,10 @@ function makeSelection(entry, idx) {
       drag.moved = true; drag.P = drag.p0; if (!raf) raf = requestAnimationFrame(frame);
       return;
     }
-    drag = { mode: c ? (c === 'rot' ? 'rot' : c === 'e' || c === 'w' ? 'width' : Sel.crop ? 'crop' : 'scale') : Sel.crop ? 'pan' : 'move', c, r, PS, b0, p0: pagePx(e, r), items: Sel.idx.map((i) => entry.layer.items[i]), ids: new Map([[e.pointerId, [e.clientX, e.clientY]]]) };
+    const side = c === 'e' || c === 'w' || c === 'n' || c === 's';
+    drag = { mode: c ? (c === 'rot' ? 'rot' : side && pic ? 'crop' : c === 'e' || c === 'w' ? 'width' : side ? 'height' : Sel.crop ? 'crop' : 'scale') : Sel.crop ? 'pan' : 'move', c, r, PS, b0, p0: pagePx(e, r), items: Sel.idx.map((i) => entry.layer.items[i]), ids: new Map([[e.pointerId, [e.clientX, e.clientY]]]),
+      // (a corner keeps the proportions; with Shift, or Free resize on, a shape's corner changes width and height apart)
+      free: !!(e.shiftKey || INK.freeSize) && !!shp && shp.k !== 'mus' && Sel.idx.length === 1 };
     if (opp[c]) { drag.C = corner(c); drag.A = corner(opp[c]); }   // (the corners: the side handles need neither)
     drag.f0 = f0;
     // turning: about the middle of the thing, following the finger round
@@ -4410,6 +4416,18 @@ function makeSelection(entry, idx) {
       const b = pxBox({ x0: d.b0.x0 + dx, x1: d.b0.x1 + dx, y0: d.b0.y0 + dy, y1: d.b0.y1 + dy }, PS);
       const sn = snapMove(b, d.others, PS[0], PS[1], SNAP_REACH);
       return d.items.map((s) => transformItem(s, dx + sn.dx / PS[0], dy + sn.dy / PS[1], 1, 0, 0));
+    }
+    if (d.mode === 'scale' && d.free && d.f0) {
+      // free: the dragged corner goes where the finger is, the opposite one stays (in the shape's own turn)
+      const s0 = d.items[0], rot = d.f0.rot || 0, c = Math.cos(rot), sn = Math.sin(rot), loc = (vx, vy) => [vx * c + vy * sn, -vx * sn + vy * c];
+      const [ox, oy] = loc(d.C[0] - d.A[0], d.C[1] - d.A[1]); const [lx, ly] = loc(d.C[0] + P[0] - d.p0[0] - d.A[0], d.C[1] + P[1] - d.p0[1] - d.A[1]);   // (the corner follows the finger by as much as it moved)
+      const wpx = Math.max(8, Math.sign(ox) * lx), hpx = Math.max(8, Math.sign(oy) * ly), mx = (Math.sign(ox) * wpx) / 2, my = (Math.sign(oy) * hpx) / 2;
+      return [{ ...s0, x: +((d.A[0] + mx * c - my * sn) / PS[0]).toFixed(5), y: +((d.A[1] + mx * sn + my * c) / PS[1]).toFixed(5), w: +(wpx / PS[0]).toFixed(5), h: +(hpx / PS[1]).toFixed(5) }];
+    }
+    if (d.mode === 'height') {
+      // a shape's height alone, along its own turn (both sides move, the middle stays, as with its width)
+      const s0 = d.items[0], rot = s0.rot || 0, along = (-(P[0] - d.p0[0]) * Math.sin(rot) + (P[1] - d.p0[1]) * Math.cos(rot)) / PS[1];
+      return [{ ...s0, h: +clamp(s0.h + (d.c === 's' ? along : -along) * 2, 0.008, 2).toFixed(5) }];
     }
     if (d.mode === 'scale') {
       const vx = d.C[0] - d.A[0], vy = d.C[1] - d.A[1];
@@ -4603,16 +4621,21 @@ function toOtherPage(from, to, it) {
 // Trim a photo from one corner: the picture stays where it is on the page, only less of it shows.
 function cropPicture(s, c, dxp, dyp, PS) {
   const W = PS[0], H = PS[1], rot = s.rot || 0, co = Math.cos(-rot), si = Math.sin(-rot);
-  const lx = dxp * co - dyp * si, ly = dxp * si + dyp * co;   // the drag in the photo's own frame
+  let lx = dxp * co - dyp * si, ly = dxp * si + dyp * co;   // the drag in the photo's own frame
+  // (a mirrored photo: its left edge on screen is its right edge in the picture)
+  if (s.fx) { lx = -lx; c = c.replace(/[we]/, (m) => (m === 'w' ? 'e' : 'w')); }
+  if (s.fy) { ly = -ly; c = c.replace(/[ns]/, (m) => (m === 'n' ? 's' : 'n')); }
   const w = s.w * W, h = s.h * H, cr = s.cr || [0, 0, 1, 1];
   const fw = w / (cr[2] - cr[0]), fh = h / (cr[3] - cr[1]);
   const L0 = -w / 2 - cr[0] * fw, T0 = -h / 2 - cr[1] * fh, R0 = L0 + fw, B0 = T0 + fh;
   let l = -w / 2, t = -h / 2, r = w / 2, b = h / 2;
   const min = 16;
-  if (c.includes('w')) l = clamp(l + lx, L0, r - min); else r = clamp(r + lx, l + min, R0);
-  if (c.includes('n')) t = clamp(t + ly, T0, b - min); else b = clamp(b + ly, t + min, B0);
+  // (a corner moves two edges, a side handle one: never past the photo's own edges, never smaller than a finger)
+  if (c.includes('w')) l = clamp(l + lx, L0, r - min); else if (c.includes('e')) r = clamp(r + lx, l + min, R0);
+  if (c.includes('n')) t = clamp(t + ly, T0, b - min); else if (c.includes('s')) b = clamp(b + ly, t + min, B0);
   const ncr = [(l - L0) / fw, (t - T0) / fh, (r - L0) / fw, (b - T0) / fh].map((v) => +clamp(v, 0, 1).toFixed(5));
-  const mx = (l + r) / 2, my = (t + b) / 2, c2 = Math.cos(rot), s2 = Math.sin(rot);
+  let mx = (l + r) / 2, my = (t + b) / 2; if (s.fx) mx = -mx; if (s.fy) my = -my;
+  const c2 = Math.cos(rot), s2 = Math.sin(rot);
   const cx = s.x * W + mx * c2 - my * s2, cy = s.y * H + mx * s2 + my * c2;
   return { ...s, cr: ncr, x: +(cx / W).toFixed(5), y: +(cy / H).toFixed(5), w: +((r - l) / W).toFixed(5), h: +((b - t) / H).toFixed(5) };
 }
@@ -4655,6 +4678,10 @@ const SEL_ICONS = {
   erase: `<g ${SVG_S}><path d="M8 20h12M5.5 14.5l8.5-8.5 5 5-8.5 8.5H8.5z"/><path d="M9.5 10.5l5 5"/></g>`,
   check: `<g ${SVG_S}><path d="M5 12.5l4.5 4.5L19 7.5"/></g>`,
   points: `<g ${SVG_S}><path d="M4 18 L8 6 Q15 2 20 12"/><rect x="2.5" y="16.5" width="3" height="3" rx=".6" fill="currentColor"/><rect x="6.5" y="4.5" width="3" height="3" rx=".6" fill="currentColor"/><circle cx="20" cy="12" r="1.7" fill="currentColor"/></g>`,
+  rotl: `<g ${SVG_S}><path d="M4 9a8 8 0 1 1 1.5 7"/><path d="M4 4v5h5"/></g>`,
+  rotr: `<g ${SVG_S}><path d="M20 9a8 8 0 1 0-1.5 7"/><path d="M20 4v5h-5"/></g>`,
+  straight: `<g ${SVG_S}><rect x="5" y="7" width="14" height="10" rx="1.5"/><path d="M3 20h18" stroke-dasharray="2 2"/></g>`,
+  eyedrop: `<g ${SVG_S}><path d="M14.5 4.5l5 5-2 2-5-5z"/><path d="M13.5 8.5L5 17v2h2l8.5-8.5"/></g>`,
   flipv: `<g ${SVG_S}><path d="M3 12h18" stroke-dasharray="2 2"/><path d="M7 9L17 4v5z"/><path d="M7 15l10 5v-5z" fill="currentColor"/></g>`,
 };
 // The bar acts as the finger lifts; the click the browser sends just after would land on whatever
@@ -4869,7 +4896,18 @@ function openPosPop() {
     btn('Top', 'atop', () => alignSelection('top')), btn('Middle', 'amiddle', () => alignSelection('middle')), btn('Bottom', 'abottom', () => alignSelection('bottom')));
   if (units.length > 2) sec('Even spacing', btn('Across', 'spacex', () => distributeSelection('x')), btn('Down', 'spacey', () => distributeSelection('y')));
   if (one && (one.t === 'img' || (one.t === 'shape' && one.k !== 'mus'))) sec('Flip', btn('Horizontal', 'fliph', () => editSelection((s) => ({ ...s, fx: s.fx ? 0 : 1 }), true)), btn('Vertical', 'flipv', () => editSelection((s) => ({ ...s, fy: s.fy ? 0 : 1 }), true)));
-  sec('Lock', btn('Lock', 'lock', () => { lockSelection(true); $('#posPop').hidden = true; }), btn('Copy', 'copy', () => copySelection()));
+  // turning in quarter turns, or back to straight
+  if (one && (one.t === 'img' || one.t === 'tb' || (one.t === 'shape' && one.k !== 'mus'))) {
+    const turn = (f) => editSelection((s) => ({ ...s, rot: +f(s.rot || 0).toFixed(4) }), true);
+    sec('Turn', btn('Turn left', 'rotl', () => turn((r) => r - Math.PI / 2)), btn('Turn right', 'rotr', () => turn((r) => r + Math.PI / 2)), btn('Straighten', 'straight', () => turn(() => 0)));
+  }
+  sec('Lock', btn('Lock', 'lock', () => { lockSelection(true); $('#posPop').hidden = true; }), btn('Copy', 'copy', () => copySelection()), ...(many ? [Sel.idx.every((i) => Sel.entry.layer.items[i].grp && Sel.entry.layer.items[i].grp === Sel.entry.layer.items[Sel.idx[0]].grp) ? btn('Ungroup', 'ungroup', () => groupSelection(false)) : btn('Group', 'group', () => groupSelection(true))] : []));
+  // a shape's corners: keeping its proportions, or free (as Shift does with a keyboard)
+  if (one && one.t === 'shape' && one.k !== 'mus' && one.k !== 'line') {
+    const row = el('label', 'check pos-free'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !INK.freeSize;
+    cb.addEventListener('change', () => { INK.freeSize = !cb.checked; });
+    row.append(cb, document.createTextNode(' ' + tr('Corners keep the proportions'))); p.append(row);
+  }
   // on a wide screen the panel stands beside the selection, never over it
   const r = Sel.el && Sel.el.getBoundingClientRect();
   if (r && innerWidth >= 900) { const left = (r.left + r.right) / 2 > innerWidth / 2; Object.assign(p.style, { left: left ? '16px' : 'auto', right: left ? 'auto' : '16px', transform: 'none' }); }
@@ -4929,6 +4967,35 @@ function lockSelection(on) {
 }
 // the look of a chosen shape
 function selShape() { return Sel.entry && Sel.idx.length === 1 && Sel.entry.layer.items[Sel.idx[0]].t === 'shape' ? Sel.entry.layer.items[Sel.idx[0]] : null; }
+// ---------- the eyedropper: any colour on the page, by tapping it ----------
+// (what is drawn on the page under the finger: the paper, the photos and the markings, in their order)
+function colourAt(x, y) {
+  const entry = entryAt(x, y); if (!entry) return null;
+  const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 1, 1);
+  for (const cv of entry.inner.querySelectorAll('canvas')) {
+    const r = cv.getBoundingClientRect(); if (!cv.width || x < r.left || x >= r.right || y < r.top || y >= r.bottom || getComputedStyle(cv).visibility === 'hidden' || cv.closest('[hidden]')) continue;
+    try { g.drawImage(cv, Math.floor(((x - r.left) / r.width) * cv.width), Math.floor(((y - r.top) / r.height) * cv.height), 1, 1, 0, 0, 1, 1); } catch {}
+  }
+  try { const d = g.getImageData(0, 0, 1, 1).data; return '#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join(''); } catch { return null; }
+}
+function pickFromPage(done) {
+  const ov = el('div', 'eye-ov'); document.body.append(ov);
+  inkHint(tr('Tap the colour you want, anywhere on the page.'), 4000);
+  const lens = el('div', 'eye-lens'); ov.append(lens);
+  const show = (e) => { const c = colourAt(e.clientX, e.clientY); lens.style.left = e.clientX + 'px'; lens.style.top = e.clientY + 'px'; if (c) lens.style.background = c; lens.hidden = !c; };
+  ov.addEventListener('pointermove', show);
+  ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); show(e); });
+  ov.addEventListener('pointerup', (e) => { e.preventDefault(); e.stopPropagation(); const c = colourAt(e.clientX, e.clientY); ov.remove(); if (c) done(c); });
+  ov.addEventListener('keydown', () => ov.remove());
+}
+function eyeBtn(done) {
+  const b = el('button', 'tp-col eye'); b.type = 'button'; b.setAttribute('aria-label', 'Pick a colour from the page');
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SEL_ICONS.eyedrop}</svg>`;
+  b.addEventListener('click', (e) => { e.stopPropagation(); pickFromPage(done); });
+  return b;
+}
+window.__colourAt = colourAt;   // (tests)
 // ---------- shadows: one set of controls for text, shapes and photos ----------
 // A shadow as in a design app: none, or soft, drop, hard, glow or lift, then its colour, distance,
 // direction, blur and strength. cur: the thing's own shadow (ds), or an older one ('soft', 'hard');
@@ -4941,7 +5008,7 @@ function dsControls(box, cur, set) {
   const seg = el('div', 'seg full ds-kinds');
   for (const [k, label] of DS_KINDS) {
     const b = el('button', (k === kind || (!k && !ds)) ? 'on' : '', label); b.dataset.v = k; b.type = 'button';
-    b.addEventListener('click', () => { const n = k ? { ...DS_PRESETS[k], ...(ds && k !== 'glow' && ds.c && kind !== 'glow' ? { c: ds.c } : {}) } : null; set(n); dsControls(box, n, set); });
+    b.addEventListener('click', () => { const n = k ? { ...DS_PRESETS[k] } : null; set(n, k); dsControls(box, n, set); });
     seg.append(b);
   }
   box.append(seg);
@@ -4953,6 +5020,7 @@ function dsControls(box, cur, set) {
   }
   const pick = el('input'); pick.type = 'color'; pick.className = 'tp-pick'; pick.value = /^#[0-9a-f]{6}$/i.test(ds.c || '') ? ds.c : '#000000'; pick.setAttribute('aria-label', 'Any shadow colour');
   pick.addEventListener('change', () => { const n = { ...ds, c: pick.value }; set(n); dsControls(box, n, set); }); cols.append(pick);
+  cols.append(eyeBtn((c) => { const n = { ...ds, c }; set(n); }));
   box.append(cols);
   const live = { ...ds };
   const sl = (label, key, min, max, k) => {
@@ -4974,6 +5042,7 @@ function openShapePop() {
       b.addEventListener('click', () => { shapeEdit((s) => ({ ...s, [key]: c, ...(key === 'f' ? { metal: undefined } : {}), ...(key === 'lc' && c && !s.lw ? { lw: 0.004 } : {}) })); openShapePop(); });
       g.append(b);
     }
+    if (key !== 'g2') g.append(eyeBtn((c) => { const S0 = Sel.entry && Sel.idx.slice(); if (!S0) return; shapeEdit((x) => ({ ...x, [key]: c, ...(key === 'f' ? { metal: undefined } : {}), ...(key === 'lc' && !x.lw ? { lw: 0.004 } : {}) })); openShapePop(); }));
   };
   const doc = pageColours(Sel.entry);
   row('#spFill', 'f', [...doc, ...PALETTE.slice(0, 20).filter((c) => !doc.includes(c.toLowerCase()))], true); row('#spGrad2', 'g2', ['#ffffff', '#ffd6e0', '#fff1c1', '#d6e8ff', '#e9ddff', '#ff9f1c', '#2ec4ff', '#c86bfa', '#16181d'], false); row('#spLine', 'lc', [...doc, ...PALETTE.slice(0, 20).filter((c) => !doc.includes(c.toLowerCase()))], true);
@@ -4984,7 +5053,7 @@ function openShapePop() {
     b.addEventListener('click', () => { shapeEdit((s) => ({ ...s, metal: k || undefined })); openShapePop(); });
     mt.append(b);
   }
-  $('#spGrad').checked = !!s0.g; dsControls($('#spShadow'), s0.ds || (s0.sh ? (s0.shd === 'hard' ? 'hard' : 'soft') : ''), (ds) => shapeEdit((s) => { const { shd, sh, ds: _d, ...r } = s; return { ...r, ...(ds ? { ds } : {}) }; })); $('#spRoundRow').hidden = !(s0.k === 'rect' || s0.k === 'round'); $('#spRound').value = Math.round((s0.rr ?? (s0.k === 'round' ? 0.44 : 0)) * 100); $('#spArrow').checked = !!s0.ah; $('#spArrowRow').hidden = s0.k !== 'line';
+  $('#spGrad').checked = !!s0.g; dsControls($('#spShadow'), s0.ds || (s0.sh ? (s0.shd === 'hard' ? 'hard' : 'soft') : ''), (ds, k) => shapeEdit((s) => { const { shd, sh, ds: _d, ...r } = s; return { ...r, ...(k === 'soft' ? { sh: 1 } : k === 'hard' ? { sh: 1, shd: 'hard' } : ds ? { ds } : {}) }; })); $('#spRoundRow').hidden = !(s0.k === 'rect' || s0.k === 'round'); $('#spRound').value = Math.round((s0.rr ?? (s0.k === 'round' ? 0.44 : 0)) * 100); $('#spArrow').checked = !!s0.ah; $('#spArrowRow').hidden = s0.k !== 'line';
   $('#spLw').value = Math.round((s0.lw || 0) * 1000); $('#spAlpha').value = Math.round((s0.a ?? 1) * 100);
 }
 const SPX = { before: null, t: 0 };
@@ -7647,6 +7716,7 @@ function fillTextPop() {
       for (const c of list) { const b = el('button', 'tp-col' + ((it[key] || '') === c ? ' on' : '')); b.style.setProperty('--c', c || 'transparent'); if (!c) b.classList.add('none'); b.addEventListener('click', () => { tbChange({ [key]: c, ...(key === 'bg' && !c ? { pad: 0 } : {}) }); fillTextPop(); }); row.append(b); }
       const pick = el('input'); pick.type = 'color'; pick.className = 'tp-pick'; pick.value = /^#[0-9a-f]{6}$/i.test(it[key] || '') ? it[key] : '#16181d';
       pick.addEventListener('change', () => { tbChange({ [key]: pick.value }); fillTextPop(); }); row.append(pick);
+      row.append(eyeBtn((c) => { tbChange({ [key]: c }); openTextPop('colour'); }));
       body.append(row);
     };
     mk('Text', 'c', PALETTE);
@@ -7847,7 +7917,7 @@ $('#picWord').addEventListener('input', (e) => picEdit((s) => ({ ...s, word: e.t
 // already on the page come first) and its width, round corners and opacity
 function syncPicFx(s) {
   const cur = s.ds || s.shd || (s.fr === 'shadow' ? 'soft' : '');
-  if (!PICX.dsLive) dsControls($('#picShadow'), cur, (ds) => { PICX.dsLive = true; picEdit((x) => { const { shd, ds: _d, ...r } = x; return { ...r, fr: r.fr === 'shadow' ? '' : r.fr, ...(ds ? { ds } : {}) }; }); PICX.dsLive = false; $$('#picFrames button').forEach((y) => y.classList.toggle('on', y.dataset.v === (selPic().fr || ''))); });
+  if (!PICX.dsLive) dsControls($('#picShadow'), cur, (ds, k) => { PICX.dsLive = true; picEdit((x) => { const { shd, ds: _d, ...r } = x; return { ...r, fr: r.fr === 'shadow' ? '' : r.fr, ...(k === 'soft' || k === 'hard' ? { shd: k } : ds ? { ds } : {}) }; }); PICX.dsLive = false; $$('#picFrames button').forEach((y) => y.classList.toggle('on', y.dataset.v === (selPic().fr || ''))); });
   const g = $('#picOl'); g.textContent = '';
   const doc = pageColours(Sel.entry), cols = ['', ...doc, ...['#ffffff', '#16181d', '#e8907a', '#f3c54b', '#7cc47f', '#6a8fb5', '#b493e0', '#ff2d87'].filter((c) => !doc.includes(c))];
   for (const c of cols.slice(0, 16)) {
