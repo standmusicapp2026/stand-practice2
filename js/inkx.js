@@ -525,7 +525,8 @@ const lum = (hex) => { const v = parseInt(hex.slice(1), 16); return (0.299 * (v 
 export const FRAMES = [['', 'None'], ['shadow', 'Shadow'], ['white', 'White border'], ['polaroid', 'Instant photo'], ['tape', 'Tape']];
 // A shadow under a photo or a shape (s.shd, optional): 'soft' (the old "Shadow" frame, the same to the
 // pixel) or 'hard' (a solid offset shadow with no blur, as in Canva's "Offset"). m: the thing's size.
-function setShadow(ctx, kind, m) {
+function setShadow(ctx, kind, m, s) {
+  if (kind === 'ds' && s && s.ds) { applyDs(ctx, s.ds, m); return; }
   if (kind === 'hard') { ctx.shadowColor = 'rgba(22,24,29,.88)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = m * 0.028; ctx.shadowOffsetY = m * 0.034; }
   else { ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = m * 0.05; ctx.shadowOffsetY = m * 0.02; }
 }
@@ -535,7 +536,7 @@ export function drawPicture(ctx, s, W, H) {
   ctx.translate(cx, cy); if (s.rot) ctx.rotate(s.rot);
   ctx.globalAlpha = s.a ?? 1;
   const fr = s.fr || '', m = Math.min(w, h);
-  const shd = s.shd || (fr === 'shadow' ? 'soft' : '');
+  const shd = s.ds ? 'ds' : s.shd || (fr === 'shadow' ? 'soft' : '');
   // frame behind the picture
   if (fr === 'white' || fr === 'polaroid') {
     const pad = m * 0.045, bottom = fr === 'polaroid' ? m * 0.2 : pad;
@@ -545,7 +546,7 @@ export function drawPicture(ctx, s, W, H) {
   const rr = (s.rr || 0) * m / 2;
   ctx.save();
   if (s.fx || s.fy) ctx.scale(s.fx ? -1 : 1, s.fy ? -1 : 1);
-  if (shd) setShadow(ctx, shd, m);
+  if (shd) setShadow(ctx, shd, m, s);
   // pop out: the photo comes out of its frame where it was painted (a head over the top of a circle)
   if (s.pop && s.id && s.mask !== 'word' && s.mask !== 'bloom') {
     drawPopOut(ctx, s, p, w, h, rr, shd, W);
@@ -555,7 +556,7 @@ export function drawPicture(ctx, s, W, H) {
   // the photo shows through the letters of a word (and stripes under it)
   if (s.mask === 'word' || s.mask === 'bloom') {
     if (s.fx || s.fy) ctx.scale(s.fx ? -1 : 1, s.fy ? -1 : 1);   // the letters never mirror
-    if (shd) setShadow(ctx, shd, m);
+    if (shd) setShadow(ctx, shd, m, s);
     const T = ctx.getTransform(), k = Math.min(3, Math.hypot(T.a, T.b) || 1);
     // (the letters may show the photo, a colour, or nothing: the subject alone)
     if (!(s.pop && s.pop.bg === 'none')) ctx.drawImage(wordCanvas(s, p.ready ? p : null, w, h, k), -w / 2, -h / 2, w, h);
@@ -630,12 +631,22 @@ function drawPopOut(ctx, s, p, w, h, rr, shd, W) {
 // what was painted, cut out of the photo (with a soft edge), at the size it is drawn; kept while the
 // same (each change makes a new pop object)
 const pops = new WeakMap();
+// (half in, half out: below the line hy, a part of the box's height, the subject is not in front — it
+// shows only through the letters; the line is softened a little)
+function belowLine(c, s) {
+  const hy = s.pop && s.pop.hy; if (hy == null || hy >= 1) return c;
+  const g = c.getContext('2d'), y0 = hy * c.height, f = Math.max(2, c.height * 0.025);
+  g.save(); g.globalCompositeOperation = 'destination-out';
+  const gr = g.createLinearGradient(0, y0 - f, 0, y0 + f); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = gr; g.fillRect(0, y0 - f, c.width, c.height); g.restore();
+  return c;
+}
 function popCanvas(s, p, w, h, k) {
   const sc = Math.min(k, 1600 / Math.max(w, h, 1)), Wc = Math.max(8, Math.round(w * sc)), Hc = Math.max(8, Math.round(h * sc));
   const f = s.f || LOOK_DEFAULT, cr = s.cr || [0, 0, 1, 1];
   // (the subject's cut-out first, when there is one: the painted strokes then add to it or rub out)
   const cm = s.cut ? picture(s.cut) : null, cmOk = !!(cm && cm.ready && cm.img.naturalWidth);
-  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw, f.bl || 0, s.cut || '', cmOk ? 1 : 0, s.cutc ? 1 : 0].join('|');
+  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw, f.bl || 0, s.cut || '', cmOk ? 1 : 0, s.cutc ? 1 : 0, (s.pop && s.pop.hy) ?? ''].join('|');
   const st0 = (s.pop && s.pop.st) || [], holder = s.pop || s;
   const had = pops.get(holder); if (had && had.key === key) return had.c;
   const cw = Math.max(1e-6, cr[2] - cr[0]), ch = Math.max(1e-6, cr[3] - cr[1]);
@@ -669,6 +680,7 @@ function popCanvas(s, p, w, h, k) {
       g3.globalCompositeOperation = 'source-over'; g3.drawImage(a2, 0, 0);
       keep.width = add.width = a2.width = 0;
     }
+    belowLine(c, s);
     if (had && had.c) { had.c.width = 0; had.c.height = 0; }
     pops.set(holder, { key, c });
     return c;
@@ -692,6 +704,7 @@ function popCanvas(s, p, w, h, k) {
   g2.drawImage(m, 0, 0); g2.filter = 'none';
   g2.globalCompositeOperation = 'source-in'; g2.imageSmoothingQuality = 'high'; g2.drawImage(lookCanvas(s, p), 0, 0, Wc, Hc);
   m.width = m.height = 0;
+  belowLine(c, s);
   if (had && had.c) { had.c.width = 0; had.c.height = 0; }
   pops.set(holder, { key, c });
   return c;
@@ -942,8 +955,19 @@ const pad = (s, W) => (s.bg ? s.fs * W * (s.pad ? 0.8 : 0.45) : 0);
 export const lineH = (s) => s.lh || 1.28;
 // height of a text box as a fraction of the page height
 export function tbHeight(s0, W, H) { return rawHeight(fitted(s0, W, H), W, H); }
+// Words round a circle (a curve past 100, up to 133: the whole way round): how far down the arc goes
+function arcDepth(s, W, lines) {
+  if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+  const px = s.fs * W, ls = (s.ls || 0) * px; mctx.font = tbFont(s, px);
+  const total = Math.max(1, ...lines.map((l) => spaced(mctx, l, ls))), span = (Math.min(133.4, Math.abs(s.curve)) / 100) * Math.PI * 1.5, R = total / span;
+  return R * (1 - Math.cos(Math.min(span / 2, Math.PI)));
+}
+// Words along a path drawn on the page (s.tp: its points, as parts of the box's width from its top left)
+const tpDepth = (s) => Math.max(0, ...s.tp.map((q) => q[1]));
 function rawHeight(s, W, H) {
+  if (s.tp && s.tp.length > 1) return (tpDepth(s) * s.w * W + s.fs * W * 0.5) / H;
   const n = Math.max(1, tbLines(s, W).length), px = s.fs * W;
+  if (s.curve > 100) return (arcDepth(s, W, tbLines(s, W)) + px * 1.75 + (n - 1) * px * lineH(s) + pad(s, W) * 1.4) / H;
   const curveExtra = s.curve ? px * Math.min(3, Math.abs(s.curve) / 30) : 0;
   return (n * px * lineH(s) + pad(s, W) * 1.4 + curveExtra) / H;
 }
@@ -987,6 +1011,27 @@ function arcLine(ctx, t, cx, baseY, ls, curve, px, stroke) {
     a += (widths[i] + ls) / R;
   });
 }
+// a line along a drawn path (pts in pixels of the box): each letter where it falls along the path,
+// turned to the path's direction there (past either end the path runs on straight)
+function pathLine(ctx, t, pts, ls, align, stroke) {
+  const segs = []; let L = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (d > 0) { segs.push([pts[i - 1], pts[i], L, d]); L += d; } }
+  if (!segs.length) return;
+  const chars = [...t], widths = chars.map((c) => ctx.measureText(c).width), tw = widths.reduce((a, b) => a + b, 0) + ls * Math.max(0, chars.length - 1);
+  let at = align === 'center' ? (L - tw) / 2 : align === 'right' ? L - tw : 0;
+  const pointAt = (d) => {
+    let sg = segs[0]; for (const q of segs) { sg = q; if (d <= q[2] + q[3]) break; }
+    const [a, b, s0, len] = sg, k = (d - s0) / len;
+    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, Math.atan2(b[1] - a[1], b[0] - a[0])];
+  };
+  ctx.textAlign = 'center';
+  chars.forEach((ch, i) => {
+    const [x, y, ang] = pointAt(at + widths[i] / 2);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    if (stroke) ctx.strokeText(ch, 0, 0); else ctx.fillText(ch, 0, 0);
+    ctx.restore(); at += widths[i] + ls;
+  });
+}
 export function drawTextBox(ctx, s0, W, H) {
   needFont(s0);
   const s = fitted(s0, W, H), px = s.fs * W, lines = tbLines(s, W), lh = px * lineH(s), P = pad(s, W), ls = (s.ls || 0) * px;
@@ -1003,13 +1048,15 @@ export function drawTextBox(ctx, s0, W, H) {
   ctx.font = tbFont(s, px); ctx.textBaseline = 'alphabetic';
   const align = s.al === 'center' ? 'center' : s.al === 'right' ? 'right' : 'left';
   const ax = s.al === 'center' ? w / 2 : s.al === 'right' ? w - P : P;
-  const top = P * 0.7 + (s.curve > 0 ? px * Math.min(3, Math.abs(s.curve) / 30) : 0);
+  const top = s.curve > 100 ? P * 0.7 - px * 0.12 : P * 0.7 + (s.curve > 0 ? px * Math.min(3, Math.abs(s.curve) / 30) : 0);
   let IND = 0, END = true, IT = false;
-  const each = (fn) => lines.forEach((l, i) => { IND = lines.ind[i] || 0; END = !lines.last || lines.last[i] !== false; IT = (lines.it && lines.it[i]) || 0; fn(l, top + i * lh + px); });
+  const TP = s.tp && s.tp.length > 1 ? s.tp.map((q) => [q[0] * w, q[1] * w]) : null;
+  const each = TP ? (fn) => fn(tbText(s).replace(/\s*\n\s*/g, ' '), 0) : (fn) => lines.forEach((l, i) => { IND = lines.ind[i] || 0; END = !lines.last || lines.last[i] !== false; IT = (lines.it && lines.it[i]) || 0; fn(l, top + i * lh + px); });
   // (justified: the room left on a line shared among its spaces, but not on a paragraph's last line)
   const just = s.al === 'justify' && !s.curve, room = w - P * 2;
   const put = (l, yy, dx = 0, dy = 0, stroke = false) => {
-    if (s.curve) arcLine(ctx, l, w / 2 + dx, yy + dy, ls, s.curve, px, stroke);
+    if (TP) pathLine(ctx, l, TP.map((q) => [q[0] + dx, q[1] + dy]), ls, align, stroke);
+    else if (s.curve) arcLine(ctx, l, w / 2 + dx, yy + dy, ls, s.curve, px, stroke);
     else if (s.md) mdLine(ctx, s, px, l, ax + IND + dx, yy + dy, ls, align, stroke, IT, just && !END ? room - IND : null);
     else if (just && !END && / /.test(l.trim())) justLine(ctx, l, ax + IND + dx, yy + dy, ls, room - IND, stroke);
     else line(ctx, l, ax + IND + dx, yy + dy, ls, align, stroke);
@@ -1025,6 +1072,8 @@ export function drawTextBox(ctx, s0, W, H) {
   if (fx === 'gold') ctx.fillStyle = metalGradient(ctx, s.metal || 'gold', 0, 0, w * 0.6, h);
   if (fx === 'shadow') { ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = px * 0.18; ctx.shadowOffsetX = px * 0.06; ctx.shadowOffsetY = px * 0.08; }
   if (fx === 'lift') { ctx.shadowColor = 'rgba(0,0,0,.22)'; ctx.shadowBlur = px * 0.45; ctx.shadowOffsetY = px * 0.12; }
+  // (a shadow of its own: colour, softness, distance, direction and strength)
+  if (s.ds) applyDs(ctx, s.ds, px);
   if (fx === 'neon') {
     ctx.save(); ctx.shadowColor = color; ctx.shadowBlur = px * 0.6; ctx.globalAlpha = (s.a ?? 1) * 0.9;
     each((l, yy) => put(l, yy)); each((l, yy) => put(l, yy)); ctx.restore();
@@ -1048,12 +1097,13 @@ export function drawTextBox(ctx, s0, W, H) {
     ctx.restore();
   }
   if (fx === 'outline' || fx === 'hollow') {
-    ctx.lineWidth = Math.max(1, px * (fx === 'hollow' ? 0.04 : 0.09));
-    if (fx === 'outline') { ctx.save(); ctx.strokeStyle = s.fc && s.fc !== '#16181d' ? s.fc : '#ffffff'; ctx.lineWidth = px * 0.14; each((l, yy) => put(l, yy, 0, 0, true)); ctx.restore(); }
+    // (s.tw: the outline's thickness, as a part of the type's size)
+    ctx.lineWidth = Math.max(1, px * (s.tw ? s.tw / 2 : fx === 'hollow' ? 0.04 : 0.09));
+    if (fx === 'outline') { ctx.save(); ctx.strokeStyle = s.fc && s.fc !== '#16181d' ? s.fc : '#ffffff'; ctx.lineWidth = px * (s.tw || 0.14); each((l, yy) => put(l, yy, 0, 0, true)); ctx.restore(); if (s.ds) ctx.shadowColor = 'transparent'; }
     else { each((l, yy) => put(l, yy, 0, 0, true)); return; }
   }
   each((l, yy) => put(l, yy));
-  if (s.u) each((l, yy) => { const m = spaced(ctx, l, ls), ux = align === 'center' ? ax - m / 2 : align === 'right' ? ax - m : ax + IND; ctx.fillRect(ux, yy + px * 0.12, m, Math.max(1, px * 0.06)); });
+  if (s.u && !TP) each((l, yy) => { const m = spaced(ctx, l, ls), ux = align === 'center' ? ax - m / 2 : align === 'right' ? ax - m : ax + IND; ctx.fillRect(ux, yy + px * 0.12, m, Math.max(1, px * 0.06)); });
 }
 
 // ---------- washi tape ----------
@@ -1113,8 +1163,49 @@ export const SHAPES = [
   ['heart', 'Heart'], ['hexagon', 'Hexagon'], ['diamond', 'Diamond'], ['arrow', 'Arrow'], ['line', 'Line'],
   ['bubble', 'Speech'], ['cloud', 'Thought'], ['arch', 'Arch'], ['blob', 'Blob'], ['banner', 'Ribbon'],
   ['glass', 'Glass'], ['bars', 'Stripes'], ['burst', 'Burst'], ['torn', 'Torn paper'],
+  ['star4', '4-point star'], ['star6', '6-point star'], ['star8', '8-point star'], ['sparkle', 'Sparkle'], ['seal', 'Seal'],
+  ['pentagon', 'Pentagon'], ['octagon', 'Octagon'], ['parallelogram', 'Parallelogram'], ['trapezoid', 'Trapezoid'], ['cross', 'Cross'],
+  ['ring', 'Ring'], ['semicircle', 'Half circle'], ['moon', 'Moon'], ['drop', 'Teardrop'], ['bolt', 'Lightning'], ['shield', 'Shield'], ['frame', 'Frame'],
+  ['arrow2', 'Double arrow'], ['arrowup', 'Arrow up'], ['chevron', 'Chevron'], ['curvearrow', 'Curved arrow'],
+  ['oval', 'Oval speech'], ['callout', 'Callout'], ['shout', 'Shout'],
+  ['ribbon', 'Folded ribbon'], ['scroll', 'Paper scroll'], ['tag', 'Tag'], ['flag', 'Flag'],
 ];
-export function shapePath(ctx, k, w, h) {
+// the shapes in groups, as a design app shows them
+export const SHAPE_GROUPS = [
+  ['Basic', ['rect', 'round', 'circle', 'semicircle', 'triangle', 'diamond', 'pentagon', 'hexagon', 'octagon', 'parallelogram', 'trapezoid', 'cross', 'ring', 'frame', 'arch', 'blob', 'line', 'arrowline']],
+  ['Stars and badges', ['star', 'star4', 'star6', 'star8', 'sparkle', 'burst', 'seal', 'heart', 'moon', 'drop', 'bolt', 'shield']],
+  ['Arrows', ['arrow', 'arrow2', 'arrowup', 'chevron', 'curvearrow']],
+  ['Speech and thought', ['bubble', 'oval', 'callout', 'cloud', 'shout']],
+  ['Banners and labels', ['banner', 'ribbon', 'scroll', 'tag', 'flag', 'torn', 'bars', 'glass']],
+];
+// the shape's own height for its width (a ribbon is long and low, a drop tall), for a new one
+export const SHAPE_ASPECT = { banner: 0.3, ribbon: 0.34, scroll: 0.36, bubble: 0.75, oval: 0.8, callout: 0.75, cloud: 0.75, arrow: 0.5, arrow2: 0.42, chevron: 0.7, flag: 0.75, tag: 0.5, bolt: 1.4, drop: 1.3, bars: 1, torn: 0.35, semicircle: 0.5, parallelogram: 0.6, trapezoid: 0.65, curvearrow: 0.8, shield: 1.15 };
+// A shape drawn with the pen tool: its points (each [x, y] for a corner, or [x, y, ix, iy, ox, oy] with
+// the handles of a curve), as parts of its box from −0.5 to 0.5; P.cl: joined up at the end
+export function pathShape(ctx, P, w, h) {
+  const N = (P && P.pts) || []; if (N.length < 2) return;
+  ctx.moveTo(N[0][0] * w, N[0][1] * h);
+  const seg = (a, b) => {
+    const c1 = a.length > 4 ? [a[4], a[5]] : null, c2 = b.length > 4 ? [b[2], b[3]] : null;
+    if (!c1 && !c2) ctx.lineTo(b[0] * w, b[1] * h);
+    else { const p1 = c1 || [a[0], a[1]], p2 = c2 || [b[0], b[1]]; ctx.bezierCurveTo(p1[0] * w, p1[1] * h, p2[0] * w, p2[1] * h, b[0] * w, b[1] * h); }
+  };
+  for (let i = 1; i < N.length; i++) seg(N[i - 1], N[i]);
+  if (P.cl) { seg(N[N.length - 1], N[0]); ctx.closePath(); }
+}
+// A shadow of any colour, softness, distance, direction and strength (ds: c colour, a opacity 0–1,
+// b blur and d distance as parts of unit, an direction in degrees, 90 straight down), on whatever is
+// drawn next. Canvas shadows ignore the drawing's scale: it is put in by hand.
+export const DS_PRESETS = { soft: { c: '#000000', a: 0.3, b: 0.35, d: 0.08, an: 90 }, drop: { c: '#000000', a: 0.45, b: 0.12, d: 0.1, an: 45 }, hard: { c: '#16181d', a: 0.9, b: 0, d: 0.08, an: 45 }, glow: { c: '#ffffff', a: 0.9, b: 0.5, d: 0, an: 90 }, lift: { c: '#000000', a: 0.25, b: 0.6, d: 0.16, an: 90 } };
+export function applyDs(ctx, ds, unit) {
+  if (!ds) return false;
+  const c = /^#[0-9a-f]{6}$/i.test(ds.c || '') ? ds.c : '#000000', r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+  const T = ctx.getTransform(), sc = Math.hypot(T.a, T.b) || 1, d = (ds.d ?? 0.1) * unit * sc, an = ((ds.an ?? 90) * Math.PI) / 180;
+  ctx.shadowColor = `rgba(${r},${g},${b},${Math.max(0, Math.min(1, ds.a ?? 0.35))})`;
+  ctx.shadowBlur = Math.max(0, (ds.b ?? 0.3) * unit * sc); ctx.shadowOffsetX = Math.cos(an) * d; ctx.shadowOffsetY = Math.sin(an) * d;
+  return true;
+}
+export function shapePath(ctx, k, w, h, P = null) {
   const x = -w / 2, y = -h / 2;
   ctx.beginPath();
   switch (k) {
@@ -1149,13 +1240,49 @@ export function shapePath(ctx, k, w, h) {
     case 'torn': { let sd = 7; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, n = Math.max(8, Math.round(w / Math.max(4, Math.min(w, h) * 0.06))), d = Math.min(h * 0.12, Math.min(w, h) * 0.07);
       ctx.moveTo(x, y + r() * d); for (let i = 1; i <= n; i++) ctx.lineTo(x + (i * w) / n, y + r() * d);
       ctx.lineTo(w / 2, h / 2 - r() * d); for (let i = n - 1; i >= 0; i--) ctx.lineTo(x + (i * w) / n, h / 2 - r() * d); ctx.closePath(); break; }
+    // ---- more of a design app's shapes: stars, polygons, arrows, speech, banners, badges ----
+    case 'star4': case 'star6': case 'star8': { const n = { star4: 4, star6: 6, star8: 8 }[k], ri = { star4: 0.38, star6: 0.55, star8: 0.62 }[k]; for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + (i * Math.PI) / n, r = i % 2 ? ri : 1; ctx[i ? 'lineTo' : 'moveTo']((Math.cos(a) * r * w) / 2, (Math.sin(a) * r * h) / 2); } ctx.closePath(); break; }
+    case 'sparkle': ctx.moveTo(0, y); ctx.quadraticCurveTo(w * 0.06, -h * 0.06, w / 2, 0); ctx.quadraticCurveTo(w * 0.06, h * 0.06, 0, h / 2); ctx.quadraticCurveTo(-w * 0.06, h * 0.06, x, 0); ctx.quadraticCurveTo(-w * 0.06, -h * 0.06, 0, y); ctx.closePath(); break;
+    case 'pentagon': case 'octagon': { const n = k === 'pentagon' ? 5 : 8, a0 = k === 'pentagon' ? -Math.PI / 2 : Math.PI / 8; for (let i = 0; i < n; i++) { const a = a0 + (i * 2 * Math.PI) / n; ctx[i ? 'lineTo' : 'moveTo']((Math.cos(a) * w) / 2, (Math.sin(a) * h) / 2); } ctx.closePath(); break; }
+    case 'parallelogram': ctx.moveTo(x + w * 0.22, y); ctx.lineTo(w / 2, y); ctx.lineTo(w / 2 - w * 0.22, h / 2); ctx.lineTo(x, h / 2); ctx.closePath(); break;
+    case 'trapezoid': ctx.moveTo(x + w * 0.2, y); ctx.lineTo(w / 2 - w * 0.2, y); ctx.lineTo(w / 2, h / 2); ctx.lineTo(x, h / 2); ctx.closePath(); break;
+    case 'cross': { const t = 0.17; ctx.moveTo(-w * t, y); ctx.lineTo(w * t, y); ctx.lineTo(w * t, -h * t); ctx.lineTo(w / 2, -h * t); ctx.lineTo(w / 2, h * t); ctx.lineTo(w * t, h * t); ctx.lineTo(w * t, h / 2); ctx.lineTo(-w * t, h / 2); ctx.lineTo(-w * t, h * t); ctx.lineTo(x, h * t); ctx.lineTo(x, -h * t); ctx.lineTo(-w * t, -h * t); ctx.closePath(); break; }
+    case 'ring': ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.moveTo(w * 0.3, 0); ctx.ellipse(0, 0, w * 0.3, h * 0.3, 0, 0, Math.PI * 2, true); break;
+    case 'moon': ctx.moveTo(w * 0.1, y); ctx.bezierCurveTo(x - w * 0.12, y, x - w * 0.12, h / 2, w * 0.1, h / 2); ctx.bezierCurveTo(-w * 0.32, h * 0.32, -w * 0.32, -h * 0.32, w * 0.1, y); ctx.closePath(); break;
+    case 'drop': ctx.moveTo(0, y); ctx.bezierCurveTo(w * 0.18, -h * 0.2, w / 2, h * 0.02, w / 2, h * 0.2); ctx.bezierCurveTo(w / 2, h * 0.4, w * 0.27, h / 2, 0, h / 2); ctx.bezierCurveTo(-w * 0.27, h / 2, x, h * 0.4, x, h * 0.2); ctx.bezierCurveTo(x, h * 0.02, -w * 0.18, -h * 0.2, 0, y); ctx.closePath(); break;
+    case 'bolt': ctx.moveTo(w * 0.12, y); ctx.lineTo(x + w * 0.08, h * 0.06); ctx.lineTo(-w * 0.02, h * 0.06); ctx.lineTo(-w * 0.14, h / 2); ctx.lineTo(w / 2 - w * 0.06, -h * 0.1); ctx.lineTo(w * 0.04, -h * 0.1); ctx.lineTo(w * 0.24, y); ctx.closePath(); break;
+    case 'shield': ctx.moveTo(0, y); ctx.lineTo(w / 2, y + h * 0.12); ctx.bezierCurveTo(w / 2, h * 0.15, w * 0.3, h * 0.38, 0, h / 2); ctx.bezierCurveTo(-w * 0.3, h * 0.38, x, h * 0.15, x, y + h * 0.12); ctx.closePath(); break;
+    case 'arrow2': ctx.moveTo(x, 0); ctx.lineTo(x + w * 0.26, y); ctx.lineTo(x + w * 0.26, -h * 0.17); ctx.lineTo(w / 2 - w * 0.26, -h * 0.17); ctx.lineTo(w / 2 - w * 0.26, y); ctx.lineTo(w / 2, 0); ctx.lineTo(w / 2 - w * 0.26, h / 2); ctx.lineTo(w / 2 - w * 0.26, h * 0.17); ctx.lineTo(x + w * 0.26, h * 0.17); ctx.lineTo(x + w * 0.26, h / 2); ctx.closePath(); break;
+    case 'chevron': ctx.moveTo(x, y); ctx.lineTo(w * 0.2, y); ctx.lineTo(w / 2, 0); ctx.lineTo(w * 0.2, h / 2); ctx.lineTo(x, h / 2); ctx.lineTo(x + w * 0.3, 0); ctx.closePath(); break;
+    case 'arrowup': ctx.moveTo(0, y); ctx.lineTo(w / 2, -h * 0.05); ctx.lineTo(w * 0.17, -h * 0.05); ctx.lineTo(w * 0.17, h / 2); ctx.lineTo(-w * 0.17, h / 2); ctx.lineTo(-w * 0.17, -h * 0.05); ctx.lineTo(x, -h * 0.05); ctx.closePath(); break;
+    case 'curvearrow': { // a thick arrow bending up and over to the right
+      ctx.moveTo(x, h / 2); ctx.bezierCurveTo(x, -h * 0.05, -w * 0.12, -h * 0.22, w * 0.18, -h * 0.22); ctx.lineTo(w * 0.18, y); ctx.lineTo(w / 2, -h * 0.12); ctx.lineTo(w * 0.18, h * 0.24); ctx.lineTo(w * 0.18, -h * 0.02);
+      ctx.bezierCurveTo(-w * 0.04, -h * 0.02, x + w * 0.2, h * 0.1, x + w * 0.2, h / 2); ctx.closePath(); break; }
+    case 'oval': ctx.ellipse(0, -h * 0.08, w / 2, h * 0.38, 0, Math.PI * 0.62, Math.PI * 0.62 + Math.PI * 1.9); ctx.lineTo(-w * 0.32, h / 2); ctx.closePath(); break;
+    case 'callout': ctx.moveTo(x + w * 0.06, y); ctx.lineTo(w / 2 - w * 0.06, y); ctx.quadraticCurveTo(w / 2, y, w / 2, y + h * 0.08); ctx.lineTo(w / 2, h * 0.22); ctx.quadraticCurveTo(w / 2, h * 0.3, w / 2 - w * 0.06, h * 0.3); ctx.lineTo(w * 0.05, h * 0.3); ctx.lineTo(w * 0.3, h / 2); ctx.lineTo(-w * 0.12, h * 0.3); ctx.lineTo(x + w * 0.06, h * 0.3); ctx.quadraticCurveTo(x, h * 0.3, x, h * 0.22); ctx.lineTo(x, y + h * 0.08); ctx.quadraticCurveTo(x, y, x + w * 0.06, y); ctx.closePath(); break;
+    case 'shout': { const n = 14; let sd = 5; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647; for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + (i * Math.PI) / n, rr = i % 2 ? 0.7 + r() * 0.06 : 0.94 + r() * 0.06; ctx[i ? 'lineTo' : 'moveTo']((Math.cos(a) * rr * w) / 2, (Math.sin(a) * rr * h) / 2); } ctx.closePath(); break; }
+    case 'ribbon': { // a band with its two tails folded behind it, notched at the ends
+      const P2 = (pts) => { pts.forEach(([u, v], i) => ctx[i ? 'lineTo' : 'moveTo'](u * w, v * h)); ctx.closePath(); };
+      P2([[-0.38, -0.5], [0.38, -0.5], [0.38, 0.2], [-0.38, 0.2]]);
+      P2([[-0.5, -0.2], [-0.3, -0.2], [-0.3, 0.5], [-0.5, 0.5], [-0.42, 0.15]]);
+      P2([[0.5, -0.2], [0.42, 0.15], [0.5, 0.5], [0.3, 0.5], [0.3, -0.2]]); break; }
+    case 'scroll': { // an unrolled scroll: the sheet and a roll at each end
+      ctx.rect(-w * 0.4, -h * 0.36, w * 0.8, h * 0.72);
+      ctx.moveTo(-w * 0.32, 0); ctx.ellipse(-w * 0.41, 0, w * 0.09, h / 2, 0, 0, Math.PI * 2);
+      ctx.moveTo(w * 0.5, 0); ctx.ellipse(w * 0.41, 0, w * 0.09, h / 2, 0, 0, Math.PI * 2); break; }
+    case 'tag': ctx.moveTo(x, y + h * 0.1); ctx.quadraticCurveTo(x, y, x + w * 0.06, y); ctx.lineTo(w * 0.22, y); ctx.lineTo(w / 2, 0); ctx.lineTo(w * 0.22, h / 2); ctx.lineTo(x + w * 0.06, h / 2); ctx.quadraticCurveTo(x, h / 2, x, h / 2 - h * 0.1); ctx.closePath(); { const r = Math.min(w, h) * 0.07; ctx.moveTo(w * 0.2 + r, 0); ctx.ellipse(w * 0.2, 0, r, r, 0, 0, Math.PI * 2, true); } break;
+    case 'flag': ctx.moveTo(x, y); ctx.bezierCurveTo(x + w * 0.3, y - h * 0.12, w * 0.2, y + h * 0.16, w / 2, y); ctx.lineTo(w / 2, h * 0.3); ctx.bezierCurveTo(w * 0.2, h * 0.46, x + w * 0.3, h * 0.18, x, h * 0.3); ctx.closePath(); break;
+    case 'seal': { const n = 24; for (let i = 0; i <= n * 6; i++) { const a = (i / (n * 6)) * Math.PI * 2 - Math.PI / 2, rr = 0.47 + 0.03 * Math.cos(a * n); ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr * w, Math.sin(a) * rr * h); } ctx.closePath(); break; }
+    case 'frame': ctx.rect(x, y, w, h); { const t = Math.min(w, h) * 0.12; ctx.moveTo(x + t, y + t); ctx.lineTo(x + t, h / 2 - t); ctx.lineTo(w / 2 - t, h / 2 - t); ctx.lineTo(w / 2 - t, y + t); ctx.closePath(); } break;
+    case 'semicircle': ctx.moveTo(x, h / 2); ctx.ellipse(0, h / 2, w / 2, h, 0, Math.PI, 0); ctx.closePath(); break;
+    case 'path': pathShape(ctx, P, w, h); break;
     default: ctx.rect(x, y, w, h);
   }
 }
 function fillStyleOf(ctx, s, w, h) {
   if (s.metal) return metalGradient(ctx, s.metal, -w / 2, -h / 2, w / 2, h / 2);
   // (a gradient across, or with gv straight down: a shade over a photo)
-  if (s.g && s.g2) { const g = s.gv ? ctx.createLinearGradient(0, -h / 2, 0, h / 2) : ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2); g.addColorStop(0, s.f || '#ffffff'); g.addColorStop(1, s.g2); return g; }
+  if (s.g && s.g2 && isFinite(w) && isFinite(h)) { const g = s.gv ? ctx.createLinearGradient(0, -h / 2, 0, h / 2) : s.gh ? ctx.createLinearGradient(-w / 2, 0, w / 2, 0) : ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2); g.addColorStop(0, s.f || '#ffffff'); g.addColorStop(1, s.g2); return g; }
   return s.f;
 }
 let musWait = null;
@@ -1170,13 +1297,16 @@ export function drawShape(ctx, s, W, H) {
     if (s.m) drawMusic(ctx, s.m, w, h, s.f || '#16181d');
     return;
   }
-  if (s.k && s.k.startsWith('e:')) { drawElement(ctx, s.k.slice(2), w, h, fillStyleOf(ctx, s, w, h) || s.lc || '#16181d', s.lw ? s.lw * W : 0, s.lc && s.lw ? s.lc : '', s.sh); return; }
+  if (s.k && s.k.startsWith('e:')) { if (s.ds) applyDs(ctx, s.ds, Math.min(Math.abs(w), Math.abs(h))); drawElement(ctx, s.k.slice(2), w, h, fillStyleOf(ctx, s, w, h) || s.lc || '#16181d', s.lw ? s.lw * W : 0, s.lc && s.lw ? s.lc : '', s.ds ? 0 : s.sh); return; }
   // (a square or rounded box can have its corners rounded by s.rr, 0 to 1, as in a design app)
-  if (s.rr && (s.k === 'rect' || s.k === 'round')) { ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, (s.rr * Math.min(w, h)) / 2); } else shapePath(ctx, s.k, w, h);
-  if (s.sh && s.shd === 'hard') setShadow(ctx, 'hard', Math.min(w, h));
+  if (s.rr && (s.k === 'rect' || s.k === 'round')) { ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, (s.rr * Math.min(w, h)) / 2); } else shapePath(ctx, s.k, w, h, s);
+  if (s.ds) applyDs(ctx, s.ds, Math.min(w, h) || Math.max(w, h));
+  else if (s.sh && s.shd === 'hard') setShadow(ctx, 'hard', Math.min(w, h));
   else if (s.sh) { ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = Math.min(w, h) * 0.08; ctx.shadowOffsetY = Math.min(w, h) * 0.03; }
-  if (s.f && s.k !== 'line') { ctx.fillStyle = fillStyleOf(ctx, s, w, h); ctx.fill(); }
-  ctx.shadowColor = 'transparent';
+  // (an open path is never filled; an outline alone casts the shadow when nothing is filled)
+  const filled = !!s.f && s.k !== 'line' && !(s.k === 'path' && !s.cl);
+  if (filled) { ctx.fillStyle = fillStyleOf(ctx, s, w, h); ctx.fill(); }
+  if (filled || !s.ds) ctx.shadowColor = 'transparent';
   if (s.lc && (s.lw || s.k === 'line')) { ctx.strokeStyle = s.lc; ctx.lineWidth = Math.max(1, (s.lw || 0.004) * W); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); }
   if (s.k === 'line' && s.ah) { // arrow head on a line
     const L = w / 2, hw = Math.max(4, (s.lw || 0.004) * W * 3.2);

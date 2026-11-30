@@ -22,14 +22,26 @@ export function above(nt, num, q) {
   const a = s - (midiOf(L, 0, o) - midiOf(nt.L, nt.a, nt.o));
   return Math.abs(a) <= 2 ? { L, a, o } : null;
 }
-const TRIADS = { maj: [['M', 3], ['P', 5]], min: [['m', 3], ['P', 5]], dim: [['m', 3], ['d', 5]], aug: [['M', 3], ['A', 5]] };
-export const QUAL = { maj: 'major', min: 'minor', dim: 'diminished', aug: 'augmented' };
-// a triad's notes from the bottom up, in its position (0 root, 1 first inversion, 2 second)
+const TRIADS = { maj: [['M', 3], ['P', 5]], min: [['m', 3], ['P', 5]], dim: [['m', 3], ['d', 5]], aug: [['M', 3], ['A', 5]],
+  // (the sevenths: dominant, major, minor, half-diminished and diminished)
+  dom7: [['M', 3], ['P', 5], ['m', 7]], maj7: [['M', 3], ['P', 5], ['M', 7]], min7: [['m', 3], ['P', 5], ['m', 7]], hdim7: [['m', 3], ['d', 5], ['m', 7]], dim7: [['m', 3], ['d', 5], ['d', 7]] };
+export const QUAL = { maj: 'major', min: 'minor', dim: 'diminished', aug: 'augmented', dom7: 'dominant 7th', maj7: 'major 7th', min7: 'minor 7th', hdim7: 'half-diminished 7th', dim7: 'diminished 7th' };
+export const isSeventh = (q) => /7$/.test(q || '');
+// a chord's notes from the bottom up, in its position (0 root, 1 first inversion, 2 second, 3 third for a 7th)
 export function triadNotes(root, qual, inv = 0) {
-  const [[q3, n3], [q5, n5]] = TRIADS[qual] || TRIADS.maj, t = above(root, n3, q3), f = above(root, n5, q5);
-  if (!t || !f) return null;
-  const up = (n) => ({ ...n, o: n.o + 1 });
-  return inv === 1 ? [t, f, up(root)] : inv === 2 ? [f, up(root), up(t)] : [root, t, f];
+  const parts = TRIADS[qual] || TRIADS.maj, ns = [root];
+  for (const [q, n] of parts) { const x = above(root, n, q); if (!x) return null; ns.push(x); }
+  const k = Math.min(inv, ns.length - 1), up = (n) => ({ ...n, o: n.o + 1 });
+  return [...ns.slice(k), ...ns.slice(0, k).map(up)];
+}
+// a chord symbol, as in a lead sheet or a jazz chart: C, Cm, C°, C+, C7, Cmaj7, Cm7, Cø7, C°7, and the bass
+// after a slash when it is not the root (C/E)
+const SYM_Q = { maj: '', min: 'm', dim: '°', aug: '+', dom7: '7', maj7: 'maj7', min7: 'm7', hdim7: 'ø7', dim7: '°7' };
+const SYM_A = { '-2': '𝄫', '-1': '♭', 0: '', 1: '♯', 2: '𝄪' };
+export function chordSymbol(ex) {
+  const ns = triadNotes(ex.root, ex.qual, 0); if (!ns) return '';
+  const nm = (n) => LET[n.L] + SYM_A[n.a], b = ex.inv ? ns[Math.min(ex.inv, ns.length - 1)] : null;
+  return nm(ex.root) + SYM_Q[ex.qual] + (b ? '/' + nm(b) : '');
 }
 // where a note of each clef sits best: the octave that puts it near the middle of the staff
 const MID = { treble: 34, bass: 22, alto: 28, tenor: 26 };
@@ -148,7 +160,8 @@ export function exMusic(ex) { return { wrap: false, ...exMusic0(ex) }; }
 function exMusic0(ex) {
   const clef = ex.clef || 'treble', key = ex.key ?? null, ws = ex.ws;
   switch (ex.kind) {
-    case 'chord': { const ns = triadNotes(ex.root, ex.qual, ex.inv || 0) || [ex.root]; return { clef, key, ws: ws || 9, notes: [{ p: ns.map(ps), d: 'w' }] }; }
+    // (sym: its chord symbol above the staff, as on a lead sheet; nosym: the symbol asked for, so not shown)
+    case 'chord': { const ns = triadNotes(ex.root, ex.qual, ex.inv || 0) || [ex.root]; return { clef, key, ws: ws || 9, title: ex.sym ? chordSymbol(ex) : '', notes: ex.hide ? [{ r: 'w', hide: 1 }] : [{ p: ns.map(ps), d: 'w' }] }; }
     case 'interval': {
       const t0 = above(ex.low, ex.num, ex.q) || ex.low, top = ex.c ? { ...t0, o: t0.o + ex.c } : t0;
       return ex.mel ? { clef, key, ws: ws || 13, notes: [{ p: ps(ex.low), d: 'w' }, { p: ps(top), d: 'w' }] } : { clef, key, ws: ws || 9, notes: [{ p: [ps(ex.low), ps(top)], d: 'w' }] };
@@ -167,7 +180,7 @@ function exMusic0(ex) {
 export function exName(ex) {
   const nm = (n) => noteName(n.L, n.a);
   switch (ex.kind) {
-    case 'chord': return nm(ex.root) + ' ' + tr(QUAL[ex.qual]) + ' · ' + tr(['root position', 'first inversion', 'second inversion'][ex.inv || 0]);
+    case 'chord': return (ex.sym || isSeventh(ex.qual) ? chordSymbol(ex) + ' · ' : '') + nm(ex.root) + ' ' + tr(QUAL[ex.qual]) + ' · ' + tr(['root position', 'first inversion', 'second inversion', 'third inversion'][ex.inv || 0]);
     case 'interval': return tr(IQ_NAME[ex.q]) + ' ' + (ex.c ? (ex.num + 7 * ex.c) + 'th' : tr(IV_NAME[ex.num])) + ' · ' + nm(ex.low) + '–' + nm(above(ex.low, ex.num, ex.q) || ex.low);
     case 'note': return nm(ex.n) + ex.n.o;
     case 'key': return keyName(ex.fifths);
@@ -203,7 +216,8 @@ export function openExamDialog(start) {
     const body = el('div', 'sd-body');
     box.append(paper, what, body);
     const draw = () => {
-      const m = exMusic(ex), L = engrave(m), dpr = Math.min(3, window.devicePixelRatio || 1);
+      // (the chord itself, even where the page shows only its symbol; the symbol is in the words under it)
+      const m = exMusic(ex.kind === 'chord' ? { ...ex, hide: 0, sym: 0 } : ex), L = engrave(m), dpr = Math.min(3, window.devicePixelRatio || 1);
       const W = Math.min(paper.clientWidth - 24 || 300, ex.kind === 'rhythm' || ex.kind === 'melody' ? 520 : 210), H = Math.round(W * (L.hs / L.ws));
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
       const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.translate(W / 2, H / 2); drawMusic(g, m, W, H, '#1d1d1f');
@@ -242,12 +256,18 @@ export function openExamDialog(start) {
     let refresh = () => {};
     if (ex.kind === 'chord') {
       body.append(field('Root', noteRow(() => ex.root, (n) => { ex.root = n; })));
-      const q = el('div'); refresh = () => {
-        q.textContent = '';
-        q.append(seg(Object.keys(QUAL).map((k) => [k, tr(QUAL[k][0].toUpperCase() + QUAL[k].slice(1)), !triadNotes(ex.root, k, 0)]), ex.qual, (v) => { ex.qual = v; draw(); }));
+      // (triads, and the sevenths too where the paper has them: a chord symbol or a seventh chord)
+      const kinds = Object.keys(QUAL).filter((k) => ex.sym || isSeventh(ex.qual) || !isSeventh(k));
+      const q = el('div', 'ex-kinds'), pos = el('div'); refresh = () => {
+        q.textContent = ''; pos.textContent = '';
+        // (the triads in one row, the sevenths in another)
+        const row = (ks) => seg(ks.map((k) => [k, tr(QUAL[k][0].toUpperCase() + QUAL[k].slice(1)), !triadNotes(ex.root, k, 0)]), ks.includes(ex.qual) ? ex.qual : null, (v) => { ex.qual = v; if (!isSeventh(v) && ex.inv > 2) ex.inv = 2; refresh(); draw(); });
+        q.append(row(kinds.filter((k) => !isSeventh(k))));
+        if (kinds.some(isSeventh)) q.append(row(kinds.filter(isSeventh)));
+        pos.append(seg([[0, tr('Root position')], [1, tr('1st inversion')], [2, tr('2nd inversion')], ...(isSeventh(ex.qual) ? [[3, tr('3rd inversion')]] : [])], ex.inv || 0, (v) => { ex.inv = +v; draw(); }));
       };
       refresh();
-      body.append(field('Kind', q), field('Position', seg([[0, tr('Root position')], [1, tr('1st inversion')], [2, tr('2nd inversion')]], ex.inv || 0, (v) => { ex.inv = +v; draw(); })), field('Clef', clefSeg()));
+      body.append(field('Kind', q), field('Position', pos), field('Clef', clefSeg()));
     } else if (ex.kind === 'interval') {
       body.append(field('Lower note', noteRow(() => ex.low, (n) => { ex.low = n; })));
       body.append(field('Number', seg([2, 3, 4, 5, 6, 7, 8].map((n) => [n, tr(IV_NAME[n])]), ex.num, (v) => { ex.num = +v; if (!above(ex.low, ex.num, ex.q)) ex.q = isPerfect(ex.num) ? 'P' : 'M'; refresh(); draw(); })));

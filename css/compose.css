@@ -34,7 +34,9 @@
 .cp-pal.folded .cp-fold { transform: rotate(-90deg); }
 .cp-pal.folded .cp-pal-body { display: none; }
 /* one size for every kind of mark, so the icons along the bottom never move */
-.cp-pal-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; height: min(52vh, 430px); overflow-y: auto; overscroll-behavior: contain; }
+.cp-pal-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; height: min(52vh, 430px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; }
+/* (a row of buttons wider than the box goes on to the next line: the box never slides sideways) */
+.cp-pal-body .cp-row { flex-wrap: wrap; }
 .cp-pal-body > * { flex: none; }
 .cp-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
 .cp-grid.five { grid-template-columns: repeat(5, 1fr); }

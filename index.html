@@ -464,13 +464,16 @@
     <div class="ins-pane" data-pane="bg" hidden>
       <div class="ins-bgs" id="insBgs"></div>
       <div class="ctl-head"><span>Pattern</span></div><div class="seg full" id="insPats"></div>
-      <button class="btn small" id="insBgNone">No background</button></div>
+      <button class="btn small" id="insBgNone">No background</button>
+      <div class="nb-only-row" id="insSizeRow"><div class="ctl-head"><span>Size of this page</span></div><div id="insSize"></div>
+      <p class="hint">Everything on the page is fitted to its new size. The other pages keep theirs.</p></div></div>
     <input type="file" id="insFile" accept="image/*" multiple hidden>
     <input type="file" id="insCam" accept="image/*" capture="environment" hidden>
     <input type="file" id="insPlace" accept="image/*" hidden>
   </div>
   <div class="ink-pop add-page-pop" id="addPagePop" hidden>
     <div class="ctl-head"><span>Add a page</span></div>
+    <div class="ctl-head sub"><span>Page size</span></div><div id="apSize"></div>
     <button class="btn small primary" id="apSame">Same paper as the last page</button>
     <div class="ctl-head"><span>For sharing</span></div>
     <div class="ap-shapes" id="apShapes"></div>
@@ -484,7 +487,7 @@
     <div class="ctl-head"><span>Outline</span></div><div class="tp-cols" id="spLine"></div>
     <div class="ctl"><div class="ctl-head"><span>Outline width</span></div><input type="range" id="spLw" min="0" max="30" value="0"></div>
     <div class="ctl-head"><span>Shadow</span></div>
-    <div class="seg full" id="spShadow"><button data-v="">None</button><button data-v="soft">Soft</button><button data-v="hard">Hard</button></div>
+    <div class="ds-box" id="spShadow"></div>
     <div class="ctl" id="spRoundRow"><div class="ctl-head"><span>Round corners</span></div><input type="range" id="spRound" min="0" max="100" value="0"></div>
     <label class="check" id="spArrowRow"><input type="checkbox" id="spArrow"> Arrow head</label>
     <div class="ctl"><div class="ctl-head"><span>Opacity</span></div><input type="range" id="spAlpha" min="10" max="100" value="100"></div>
@@ -513,7 +516,7 @@
     </div>
     <div id="picFx" hidden>
       <div class="ctl-head"><span>Shadow</span></div>
-      <div class="seg full" id="picShadow"><button data-v="">None</button><button data-v="soft">Soft</button><button data-v="hard">Hard</button></div>
+      <div class="ds-box" id="picShadow"></div>
       <div class="ctl-head"><span>Outline</span></div><div class="tp-cols" id="picOl"></div>
       <div class="ctl" id="picOlwRow"><div class="ctl-head"><span>Outline width</span></div><input type="range" id="picOlw" min="2" max="40" value="8"></div>
       <div class="ctl"><div class="ctl-head"><span>Round corners</span></div><input type="range" id="picRound" min="0" max="100" value="0"></div>
@@ -521,13 +524,21 @@
     </div>
     <div id="picCutP" hidden>
       <p class="hint" id="picPopHint">Part of the photo comes out of its frame. Paint in front or behind to choose which parts.</p>
+      <div class="cut-ways" id="picCutWays">
+        <button class="cut-way" id="picCut" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.6 4.1 4.4.4-3.4 2.8 1.1 4.3L12 12.8l-3.7 2.3 1.1-4.3L6 8l4.4-.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4 20h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><b>Find the subject</b><small>The person, the instrument: found for you</small></button>
+        <button class="cut-way" id="picLasso" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c5 0 8.5 2.6 8.5 6s-3.5 6-8.5 6c-1.4 0-2.7-.2-3.8-.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="2.6 2.4"/><path d="M8.2 15.4C5.2 14.3 3.5 12.3 3.5 10 3.5 6.6 7 4 12 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M8 15.5c-1.5 1-1.8 3-.4 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><b>Draw round it</b><small>A loose line round what to keep</small></button>
+      </div>
       <div class="ctl-head"><span id="picPopHead">Comes out of the frame</span></div>
       <div class="seg full" id="picPopOn"><button data-v="">Off</button><button data-v="on">On</button></div>
       <div id="picPopRow" hidden>
+        <div id="picHalfRow" hidden>
+          <div class="ctl-head"><span>In front of the letters</span></div>
+          <div class="seg full" id="picHalf"><button data-v="">All of it</button><button data-v="0.45">Head and shoulders</button><button data-v="0.6">Top half</button></div>
+          <div class="ctl" id="picHalfY"><div class="ctl-head"><span>Where it comes out</span></div><input type="range" id="picHy" min="5" max="100" value="100"></div>
+        </div>
         <div class="ctl-head"><span>Brush</span></div>
         <div class="seg full" id="picBrush"><button data-v="front">Paint in front</button><button data-v="behind">Paint behind</button></div>
-        <button class="btn pic-cut" id="picCut" hidden>Find the subject again</button>
-        <div class="ctl" id="picPopTRow"><div class="ctl-head"><span>Room above the frame</span></div><input type="range" id="picPopT" min="5" max="50" value="22"></div>
+        <div class="ctl" id="picPopTRow"><div class="ctl-head"><span>Room above the frame</span></div><input type="range" id="picPopT" min="0" max="50" value="22"></div>
         <div class="ctl-head"><span id="picPopBgHead">Inside the frame</span></div><div class="tp-cols" id="picPopBg"></div>
       </div>
     </div>
@@ -1582,7 +1593,7 @@
   <div class="panel-body">
     <button class="rec-choice wide-choice" id="cpArrangeBtn"><svg><use href="#i-instruments"/></svg><b>Arrange for another ensemble</b><span>String quartet, three cellos, cello and piano, wind quintet… A new score; this one stays as it is.</span></button>
     <ul class="cp-parts" id="cpParts"></ul>
-    <div class="ctl-head"><span>Add</span></div>
+    <div class="ctl-head"><span id="cpAddHead">Add</span><button class="link-btn" id="cpChangeCancel" hidden>Cancel</button></div>
     <div class="seg full cp-fams" id="cpFams"></div>
     <div class="cp-instgrid" id="cpInstGrid"></div>
   </div>
@@ -1882,6 +1893,7 @@
         <div class="ctl" id="nbTsBox"><div class="ctl-head"><span>Title size</span><span class="num" id="nbTsVal">100%</span></div><input type="range" id="nbTs" min="60" max="180" step="5" value="100"></div>
         <div class="seg full" id="nbDir" hidden><button data-v="down" class="on">Title down the tear</button><button data-v="across">Across</button></div>
       </div>
+      <div class="nb-sec"><div class="ctl-head"><span>Page size</span></div><div id="nbSize"></div></div>
       <div class="nb-sec"><div class="ctl-head"><span>Paper</span></div>
         <div class="nb-papers" id="nbPapers"></div>
       </div>

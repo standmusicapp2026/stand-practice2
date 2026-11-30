@@ -46,6 +46,79 @@ const SYN = {
 };
 const norm = (w) => SYN[w] || w;
 
+// Searched in any language: the words people type in Portuguese, Spanish, Italian, French or German
+// (and the nicknames pieces have there) said the way IMSLP names pieces. Phrases first, then words;
+// accents never matter (everything is compared without them).
+const PHRASES = [
+  ['claro de lua', 'clair de lune'], ['claro de luna', 'clair de lune'], ['chiaro di luna', 'clair de lune'], ['ao luar', 'moonlight'], ['al claro de luna', 'moonlight'], ['mondschein', 'moonlight'],
+  ['quatro estacoes', 'quattro stagioni'], ['cuatro estaciones', 'quattro stagioni'], ['quatre saisons', 'quattro stagioni'], ['vier jahreszeiten', 'quattro stagioni'], ['four seasons', 'quattro stagioni'],
+  ['pequena serenata noturna', 'eine kleine nachtmusik'], ['pequena serenata nocturna', 'eine kleine nachtmusik'], ['petite musique de nuit', 'eine kleine nachtmusik'], ['piccola serenata notturna', 'eine kleine nachtmusik'],
+  ['o cisne', 'cygne'], ['el cisne', 'cygne'], ['il cigno', 'cygne'], ['der schwan', 'cygne'], ['le cygne', 'cygne'], ['the swan', 'cygne'],
+  ['carnaval dos animais', 'carnaval animaux'], ['carnaval de los animales', 'carnaval animaux'], ['karneval der tiere', 'carnaval animaux'], ['carnival of the animals', 'carnaval animaux'],
+  ['danca hungara', 'hungarian dance'], ['danza hungara', 'hungarian dance'], ['ungarischer tanz', 'hungarian dance'], ['rapsodia hungara', 'hungarian rhapsody'], ['ungarische rhapsodie', 'hungarian rhapsody'],
+  ['variacoes rococo', 'variations rococo theme'], ['variaciones rococo', 'variations rococo theme'], ['variazioni rococo', 'variations rococo theme'], ['rokoko variationen', 'variations rococo theme'],
+  ['sonata ao luar', 'moonlight sonata'], ['sonata claro de luna', 'moonlight sonata'], ['sonata patetica', 'pathetique'], ['sonata pathetique', 'pathetique'],
+  ['para elisa', 'fur elise'], ['pour elise', 'fur elise'], ['per elisa', 'fur elise'],
+  ['ave maria', 'ave maria'], ['cancao de embalar', 'lullaby'], ['cancion de cuna', 'lullaby'], ['berceuse', 'berceuse'], ['wiegenlied', 'wiegenlied'],
+  ['danca macabra', 'danse macabre'], ['danza macabra', 'danse macabre'], ['totentanz', 'danse macabre'],
+  ['marcha turca', 'rondo alla turca'], ['marcha nupcial', 'wedding march'], ['marcha fúnebre', 'funeral march'], ['marcha funebre', 'funeral march'],
+  ['o voo do besouro', 'flight bumblebee'], ['el vuelo del moscardon', 'flight bumblebee'], ['flight of the bumblebee', 'flight bumblebee'],
+  ['serenata de schubert', 'standchen'], ['ständchen', 'standchen'], ['meditacao', 'meditation'], ['meditacion', 'meditation'],
+  ['bachianas brasileiras', 'bachianas brasileiras'], ['bachiana brasileira', 'bachianas brasileiras'],
+  ['sonho', 'traumerei'], ['ensueno', 'traumerei'], ['reverie', 'reverie'], ['sogno', 'traumerei'],
+];
+const WORDS = {
+  // instruments
+  violoncelo: 'cello', violonchelo: 'cello', violoncelle: 'cello', violoncello: 'cello', cellos: 'cello', celo: 'cello', violino: 'violin', violin: 'violin', violon: 'violin', geige: 'violin', violine: 'violin',
+  viola: 'viola', bratsche: 'viola', contrabaixo: 'double bass', contrabajo: 'double bass', contrabbasso: 'double bass', kontrabass: 'double bass', contrebasse: 'double bass',
+  flauta: 'flute', flauto: 'flute', flote: 'flute', oboe: 'oboe', hautbois: 'oboe', clarinete: 'clarinet', clarinetto: 'clarinet', klarinette: 'clarinet', clarinette: 'clarinet',
+  fagote: 'bassoon', fagotto: 'bassoon', fagott: 'bassoon', basson: 'bassoon', trompa: 'horn', corno: 'horn', trompete: 'trumpet', trompeta: 'trumpet', tromba: 'trumpet', trompette: 'trumpet',
+  piano: 'piano', klavier: 'piano', pianoforte: 'piano', violao: 'guitar', guitarra: 'guitar', chitarra: 'guitar', gitarre: 'guitar', guitare: 'guitar', harpa: 'harp', arpa: 'harp', harfe: 'harp', harpe: 'harp',
+  orgao: 'organ', organo: 'organ', orgel: 'organ', orgue: 'organ', orquestra: 'orchestra', orquesta: 'orchestra', orchestre: 'orchestra', orchester: 'orchestra', orchestra: 'orchestra',
+  // kinds of piece
+  concerto: 'concerto', concierto: 'concerto', konzert: 'concerto', sonata: 'sonata', sonate: 'sonata', sinfonia: 'symphony', sinfonie: 'symphony', symphonie: 'symphony',
+  suite: 'suite', suites: 'suite', suiten: 'suite', quarteto: 'quartet', cuarteto: 'quartet', quartetto: 'quartet', quartett: 'quartet', quatuor: 'quartet',
+  quinteto: 'quintet', quintetto: 'quintet', quintett: 'quintet', quintette: 'quintet', trio: 'trio', duo: 'duo', dueto: 'duet', duetto: 'duet',
+  estudo: 'etude', estudos: 'etude', estudio: 'etude', estudios: 'etude', studio: 'etude', etude: 'etude', etuden: 'etude',
+  preludio: 'prelude', preludios: 'prelude', praludium: 'prelude', fuga: 'fugue', fugue: 'fugue', fantasia: 'fantasia', fantasie: 'fantasia',
+  variacoes: 'variation', variaciones: 'variation', variazioni: 'variation', variationen: 'variation', variacao: 'variation', variacion: 'variation',
+  noturno: 'nocturne', nocturno: 'nocturne', notturno: 'nocturne', nocturnes: 'nocturne', valsa: 'valse', vals: 'valse', valzer: 'valse', walzer: 'valse',
+  danca: 'dance', dancas: 'dance', danza: 'dance', danzas: 'dance', tanz: 'dance', tanze: 'dance', danse: 'dance', rapsodia: 'rhapsody', rhapsodie: 'rhapsody',
+  serenata: 'serenade', serenade: 'serenade', standchen: 'standchen', abertura: 'overture', obertura: 'overture', ouverture: 'overture', overture: 'overture',
+  minueto: 'minuet', minuetto: 'minuet', menuett: 'minuet', menuet: 'minuet', gavota: 'gavotte', gavotta: 'gavotte', sarabanda: 'sarabande', giga: 'gigue',
+  elegia: 'elegie', elegie: 'elegie', romanca: 'romance', romanza: 'romance', romanze: 'romance', cancao: 'song', canciones: 'song', cancion: 'song', canzone: 'song', chanson: 'song',
+  missa: 'mass', misa: 'mass', messe: 'mass', requiem: 'requiem', cantata: 'cantata', kantate: 'cantata', ofertorio: 'offertory', peca: 'piece', pecas: 'piece', pieza: 'piece', piezas: 'piece', pezzo: 'piece', stuck: 'stucke', stucke: 'stucke',
+  cisne: 'cygne', cigno: 'cygne', schwan: 'cygne', swan: 'cygne',
+  pequena: 'little', pequeno: 'little', pequenas: 'little', petite: 'little', piccola: 'little', livro: 'book', libro: 'book', buch: 'book', caderno: 'book',
+  // keys: names of the notes (do re mi …, and German H) and words for major, minor, flat, sharp
+  maior: 'major', mayor: 'major', maggiore: 'major', majeur: 'major', dur: 'major', menor: 'minor', minore: 'minor', mineur: 'minor', moll: 'minor',
+  bemol: 'flat', bemolle: 'flat', sustenido: 'sharp', sostenido: 'sharp', diesis: 'sharp', diese: 'sharp',
+  primeira: '1', primeiro: '1', primera: '1', primero: '1', segunda: '2', segundo: '2', terceira: '3', terceiro: '3', tercera: '3', tercero: '3', quarta: '4', quarto: '4', cuarta: '4', cuarto: '4', quinta: '5', quinto: '5', sexta: '6', sexto: '6',
+  um: '1', uma: '1', dois: '2', duas: '2', tres: '3', quatro: '4', cuatro: '4', cinco: '5', seis: '6', sete: '7', siete: '7', oito: '8', ocho: '8', nove: '9', nueve: '9',
+};
+const SOLFA = { do: 'c', ut: 'c', re: 'd', mi: 'e', fa: 'f', sol: 'g', la: 'a', si: 'b' };
+// the words people use to ask, in any language, with nothing of the piece in them
+const FILLER = new Set(['o', 'a', 'os', 'as', 'el', 'los', 'las', 'il', 'lo', 'gli', 'der', 'die', 'das', 'em', 'en', 'para', 'por', 'pra', 'com', 'con', 'mit', 'avec', 'per', 'y', 'e', 'ed', 'et', 'ao', 'aos', 'na', 'no', 'nas', 'nos', 'da', 'do', 'das', 'dos', 'de', 'del', 'di', 'von', 'partitura', 'partituras', 'partition', 'noten', 'spartito', 'pdf', 'gratis', 'free']);
+// a query said in IMSLP's words (accents and case already gone: fold)
+export function englishQuery(f) {
+  let s = ' ' + f + ' ';
+  for (const [a, b] of PHRASES) s = s.split(' ' + a + ' ').join(' ' + b + ' ');
+  const toks = s.trim().split(/\s+/).filter(Boolean), out = [];
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i], nx = toks[i + 1];
+    // a key: "si bemol menor", "do maior", "fa sustenido", "h moll", "es dur"
+    if (SOLFA[t] && nx && (WORDS[nx] === 'major' || WORDS[nx] === 'minor' || WORDS[nx] === 'flat' || WORDS[nx] === 'sharp')) { out.push(SOLFA[t]); continue; }
+    if (t === 'h' && nx && (nx === 'moll' || nx === 'dur')) { out.push('b'); continue; }
+    if (/^(es|as|des|ges|ces)$/.test(t) && nx && (nx === 'moll' || nx === 'dur')) { out.push(t === 'es' ? 'e' : t === 'as' ? 'a' : t[0], 'flat'); continue; }
+    if (/^(fis|cis|gis|dis|ais)$/.test(t) && nx && (nx === 'moll' || nx === 'dur')) { out.push(t[0], 'sharp'); continue; }
+    // (a key in English stays: "e minor", "a major", "b flat")
+    if (/^[a-h]$/.test(t) && nx && ['major', 'minor', 'flat', 'sharp'].includes(WORDS[nx] || nx)) { out.push(t === 'h' ? 'b' : t); continue; }
+    if (FILLER.has(t)) continue;
+    out.push(WORDS[t] || t);
+  }
+  return out.join(' ');
+}
+
 // Music words that are never taken for a composer's name when a word is mistyped.
 const MUSIC = new Set([...Object.keys(SYN), ...Object.values(SYN), 'suite', 'sonata', 'concerto', 'prelude', 'fugue', 'fantasia', 'fantasy',
   'dance', 'march', 'mass', 'opera', 'song', 'quartet', 'quintet', 'trio', 'duet', 'nocturne', 'waltz', 'polonaise', 'mazurka', 'rhapsody',
@@ -83,7 +156,9 @@ export async function loadComposers() {
 // Split a query into a composer (if recognised) and the remaining words.
 export async function parseQuery(q) {
   const list = await loadComposers();
-  const f = ' ' + fold(q) + ' ';
+  let f = ' ' + fold(q) + ' ';
+  // (a name written as one word: "saintsaens", "villalobos", "rimskykorsakov")
+  for (const c of list) for (const k of c.k) if (k.includes(' ')) { const j = k.replace(/ /g, ''); if (f.includes(' ' + j + ' ')) f = f.replace(' ' + j + ' ', ' ' + k + ' '); }
   let best = null, bestScore = -1, bestKey = '';
   for (const c of list) {
     for (const k of c.k) {
@@ -99,7 +174,7 @@ export async function parseQuery(q) {
   if (!best) {
     let fz = -Infinity;
     for (const t of f.trim().split(' ')) {
-      if (t.length < 5 || MUSIC.has(t) || STOP.has(t)) continue;
+      if (t.length < 4 || MUSIC.has(t) || STOP.has(t) || FILLER.has(t) || WORDS[t] || SOLFA[t]) continue;
       for (const c of list) for (const k of c.k) {
         if (k.includes(' ') || !near(t, k)) continue;
         const score = c.p * 2 - edits(t, k, 2);
@@ -112,7 +187,7 @@ export async function parseQuery(q) {
     for (const g of best.g) rest = rest.replace(' ' + g + ' ', ' ');
     rest = rest.replace(/ (j s|js|cpe|w a|wa) /g, ' ');
   }
-  const words = rest.trim().split(/\s+/).filter(Boolean).map(norm);
+  const words = englishQuery(rest.trim()).split(/\s+/).filter(Boolean).map(norm);
   return { composer: best, words, keyWords: words.filter((w) => !STOP.has(w)) };
 }
 
@@ -282,6 +357,9 @@ export async function searchWorks(q, onEarly, pin) {
 async function nativeSearch(q) {
   const plain = fold(q).split(' ').filter((w) => w && !INSTR_WORDS.has(w) && !STOP.has(w)).join(' ');
   const qs = [q]; if (plain && plain !== fold(q) && plain.split(' ').length >= 1) qs.push(plain);
+  // (typed in another language: asked in IMSLP's words too)
+  const en = englishQuery(fold(q)).split(' ').filter((w) => w && !INSTR_WORDS.has(w) && !STOP.has(w)).join(' ');
+  if (en && en !== plain && en !== fold(q)) qs.push(en);
   const answers = await Promise.all(qs.map((x) => jsonp({ action: 'query', list: 'search', srsearch: x, srnamespace: '0', srlimit: '40' }).catch(() => null)));
   const out = [];
   for (const d of answers) for (const r of (d && d.query && d.query.search) || []) {

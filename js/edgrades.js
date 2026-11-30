@@ -7,7 +7,7 @@
 // tapped and changed (exam.js); the answers that can be worked out from the music (the name of an
 // interval, the key of a triad, the highest note of a melody…) are worked out from it, so they are
 // spelled as a musician spells them and always agree with the question.
-import { exMusic, above, triadNotes, melNotes, melRhythm, melWrong, barSums } from './exam.js';
+import { exMusic, above, triadNotes, melNotes, melRhythm, melWrong, barSums, chordSymbol } from './exam.js';
 import { scaleNotes, scaleKey, majorFifths, midiOf, parsePitch } from './engrave.js';
 
 // ---------- names, the way they are written in an answer ----------
@@ -24,11 +24,11 @@ export const ord = (k) => (k === 1 ? 'unison' : k === 8 ? 'octave' : k === 15 ? 
 const QN = { P: 'perfect', M: 'major', m: 'minor', A: 'augmented', d: 'diminished' };
 export const ivNum = (e) => ord(e.num + 7 * (e.c || 0));
 export const ivFull = (e) => { const k = e.num + 7 * (e.c || 0); return k === 15 ? 'double octave' : QN[e.q] + ' ' + ord(k) + (e.c ? ' (compound ' + QN[e.q] + ' ' + ord(e.num) + ')' : ''); };
-const QUALN = { maj: 'major', min: 'minor', dim: 'diminished', aug: 'augmented' };
-const POS = ['root position', 'first inversion', 'second inversion'];
+const QUALN = { maj: 'major', min: 'minor', dim: 'diminished', aug: 'augmented', dom7: 'dominant 7th', maj7: 'major 7th', min7: 'minor 7th', hdim7: 'half-diminished 7th', dim7: 'diminished 7th' };
+const POS = ['root position', 'first inversion', 'second inversion', 'third inversion'];
 export const chordName = (e) => nn(e.root) + ' ' + QUALN[e.qual] + ', ' + POS[e.inv || 0];
 const ROM = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
-export const rn = (e, minor = false) => ROM[(e.root.L - tonicL(e.key || 0, minor) + 7) % 7] + 'abc'[e.inv || 0];
+export const rn = (e, minor = false) => ROM[(e.root.L - tonicL(e.key || 0, minor) + 7) % 7] + (/7$/.test(e.qual) ? '7' : '') + 'abcd'[e.inv || 0];
 // what is asked of each part, and its answer
 export function answerOf(e, how) {
   switch (how) {
@@ -41,6 +41,7 @@ export function answerOf(e, how) {
     case 'rn': return rn(e, false);
     case 'rnm': return rn(e, true);
     case 'chord': return chordName(e);
+    case 'sym': return chordSymbol(e);
     case 'time': return e.time;
     default: return '';
   }

@@ -107,6 +107,7 @@ targets:
         NSBonjourServices:
           - _stand-link._tcp
           - _stand-link._udp
+          - _stand-fast._tcp
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false

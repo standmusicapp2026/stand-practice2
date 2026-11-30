@@ -51,6 +51,18 @@ async function putKvMerged(rec) {
   await db.put('kv', rec);
 }
 
+// A recording's video kept as a file by the app (/__media/…): read into the backup like the others,
+// one after the other (a backup brought back elsewhere has the video itself)
+async function withMedia(files) {
+  const out = [];
+  for (const f of files) {
+    if (f && !f.data && typeof f.path === 'string' && f.path.startsWith('/__media/')) {
+      try { const r = await fetch(f.path); if (r.ok) { out.push({ id: f.id, data: new Blob([await r.blob()], { type: f.type || 'video/quicktime' }) }); continue; } } catch {}
+    }
+    out.push(f);
+  }
+  return out;
+}
 const PART = 95 * 1024 * 1024;   // each file stays small enough for the share sheet
 const enc = new TextEncoder();
 
@@ -72,6 +84,7 @@ async function collect(withTakes) {
   let files = (await db.all('files')).filter((f) => !/^(ipadcopy|follow|recspool):/.test(String(f.id)));
   const takes = withTakes ? await db.all('takes') : [];
   if (!withTakes) files = files.filter((f) => !/^(audio|video):/.test(String(f.id)));
+  files = await withMedia(files);
   const lib = pack({ v: 2, made: Date.now(), scores: await db.all('scores'), files, ink: await db.all('ink'), takes, kv: await db.all('kv') });
   return { lib, bins };
 }
@@ -203,6 +216,7 @@ export async function makeFolderBackup(withTakes, stamp, folders = [], opt = {})
   if (opt.takeIds) { const want = new Set(opt.takeIds); takes = takes.filter((t) => want.has(t.id)); }
   if (recOnly) { const ids = new Set(takes.flatMap((t) => ['audio:' + t.id, 'video:' + t.id])); files = files.filter((f) => ids.has(String(f.id))); }
   else if (!withTakes) files = files.filter((f) => !/^(audio|video):/.test(String(f.id)));
+  files = await withMedia(files);
   const folderName = (id) => { const f = folders.find((x) => x.id === id); return f ? safeName(f.name, 60) + '/' : ''; };
   // a readable place for each file people would want to open by hand
   const nice = new Map();

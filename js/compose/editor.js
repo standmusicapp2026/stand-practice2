@@ -2172,7 +2172,7 @@ function renderTabBody() {
     const ct = M.timeAt(C.score, m), compound = ct[1] === 8 && ct[0] % 3 === 0 && ct[0] > 3;
     const beatNow = C.score.measures[m].tempo || tempo.beat ? (tempo.beat || 4) + (tempo.dotted ? '.' : '') : compound ? '4.' : ct[1] === 2 ? '2' : '4';
     const unit = el('select', 'cp-select cp-beat'); unit.setAttribute('aria-label', 'Beat');
-    for (const [v, l] of [['4', '♩ ='], ['4.', '♩. ='], ['2', 'Half ='], ['2.', 'Dotted half ='], ['8', '♪ ='], ['8.', '♪. =']]) { const o = el('option', '', l); o.value = v; if (v === beatNow) o.selected = true; unit.append(o); }
+    for (const [v, l] of [['4', '♩ ='], ['4.', '♩. ='], ['2', '\u{1D15E} ='], ['2.', '\u{1D15E}. ='], ['8', '♪ ='], ['8.', '♪. =']]) { const o = el('option', '', l); o.value = v; if (v === beatNow) o.selected = true; unit.append(o); }
     const beatOf = () => ({ beat: parseInt(unit.value, 10), dotted: unit.value.endsWith('.') });
     const setT = el('button', 'btn small primary', 'Set');
     setT.addEventListener('click', () => edit(() => { C.score.measures[m].tempo = { bpm: clamp(+bpm.value || 96, 20, 300), ...beatOf(), text: word.value.trim() }; }, { keepSel: true }));
@@ -2492,7 +2492,9 @@ async function togglePlay(from) {
   }
   else if (P.loop && !C.selBars) hint('To play a passage again and again, select its bars first.', 2600);
   $('#cpPlay').classList.add('on'); $('#cpPlay').querySelector('span').textContent = 'Loading';
-  await player.play(C.score, { from: start, pos, speed: P.speed, loop, click: P.click, countIn: P.countIn, swing: P.swing });
+  // (one part shown on its own: only that part is heard; the full score plays every part)
+  const vpi = viewPartIndex(), only = vpi !== undefined ? C.score.parts[vpi].id : null;
+  await player.play(C.score, { from: start, pos, speed: P.speed, loop, click: P.click, countIn: P.countIn, swing: P.swing, only });
   syncPlay();
 }
 function syncPlay() {
@@ -3047,9 +3049,24 @@ function renderInstPanel() {
         if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.style.color = 'var(--rec)'; D.toast('Tap again to remove ' + p.name + ' and its music.', 2500); return; }
         edit(() => M.removePart(C.score, p.id)); renderInstPanel();
       });
-      li.append(name, abbr, upB, dnB, del); ul.append(li);
+      // another instrument for this part (a bass trombone becomes a euphonium): chosen below
+      const chB = el('button', 'btn small cp-change' + (C.changeFor === p.id ? ' on' : ''), 'Change');
+      chB.setAttribute('aria-label', 'Change the instrument of ' + p.name);
+      chB.addEventListener('click', () => {
+        C.changeFor = C.changeFor === p.id ? null : p.id;
+        const inst = INST[p.inst]; if (C.changeFor && inst) instFam = inst.fam;
+        renderInstPanel();
+        if (C.changeFor) $('#cpInstGrid').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
+      li.append(name, abbr, chB, upB, dnB, del); ul.append(li);
     });
   }
+  // choosing another instrument for a part, or adding one
+  const changing = !forNew && C.score && C.changeFor ? C.score.parts.find((p) => p.id === C.changeFor) : null;
+  if (!changing) C.changeFor = null;
+  $('#cpAddHead').textContent = changing ? tr('Change {0} to').replace('{0}', changing.name) : tr('Add');
+  $('#cpChangeCancel').hidden = !changing;
+  $('#cpChangeCancel').onclick = () => { C.changeFor = null; renderInstPanel(); };
   const fams = $('#cpFams'); fams.textContent = '';
   for (const [k, label] of FAMILIES) {
     const b = el('button', k === instFam ? 'on' : '', label.replace('Harp and guitars', 'Guitars'));
@@ -3058,8 +3075,16 @@ function renderInstPanel() {
   }
   const grid = $('#cpInstGrid'); grid.textContent = '';
   for (const inst of INSTRUMENTS.filter((i) => i.fam === instFam)) {
-    const b = el('button'); b.append(el('span', '', inst.name), icon('i-plus'));
+    const b = el('button', changing && changing.inst === inst.id ? 'on' : ''); b.append(el('span', '', inst.name), icon(changing ? 'i-check' : 'i-plus'));
     b.addEventListener('click', () => {
+      if (changing) {
+        if (changing.inst === inst.id) { C.changeFor = null; renderInstPanel(); return; }
+        let why = null; const was = changing.name;
+        edit(() => { why = M.changePartInst(C.score, changing.id, inst.id); });
+        if (why === 'staves') { D.toast(tr('{0} has music on a staff the {1} does not have. Move it first.').replace('{0}', was).replace('{1}', tr(inst.name)), 4000); return; }
+        C.changeFor = null; renderInstPanel(); D.toast(tr('{0} is now {1}.').replace('{0}', was).replace('{1}', tr(inst.name)), 2000);
+        return;
+      }
       if (C.addFor === 'new') { NEW.insts.push(inst.id); NEW.ens = null; D.toast(inst.name + ' added.', 1200); D.hidePanel(); $('#newScore').hidden = false; renderNew(); return; }
       edit(() => M.addPart(C.score, inst.id));
       renderInstPanel(); D.toast(inst.name + ' added.', 1200);

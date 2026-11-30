@@ -586,7 +586,7 @@ export class ScorePlayer {
   constructor() { this.playing = false; this.onTick = null; this.onEnd = null; }
   // (practice: speed 0.5–1.5 of the written tempo, the bars from–to again and again, a click on
   // each beat, a bar of clicks before)
-  async play(score, { from = 0, pos = 0, speed = 1, loop = null, click = false, countIn = false, swing = false } = {}) {
+  async play(score, { from = 0, pos = 0, speed = 1, loop = null, click = false, countIn = false, swing = false, only = null } = {}) {
     this.stop();
     const tok = this._tok;
     const tl = practiceTimeline(score, buildTimeline(score, { from }), { speed, loop, click: click || countIn, from, swing });
@@ -597,7 +597,7 @@ export class ScorePlayer {
     let first = 0; while (first < tl.notes.length && tl.notes[first].t < skip) first++;
     this.skip = skip;
     sampler.live();
-    applyScoreSound(sampler, score);
+    applyScoreSound(sampler, score, only);
     this.loading = true;
     await sampler.prepare(tl.notes.slice(first, first + 400).flatMap((n) => [n.vel, ...(envSpan(n) || []).slice(1)].map((vel) => ({ sid: n.sid, midi: n.midi, kind: n.kind, vel }))));
     // (Stop pressed while the sounds were loading: it does not start after all)
@@ -696,17 +696,20 @@ export function practiceTimeline(score, tl, { speed = 1, loop = null, click = fa
   tl.clicks = clicks; tl.lead = lead;
   return tl;
 }
-export function applyScoreSound(smp, score) {
+// (only: one part's id — writing that part on its own, only it is heard; the full score plays them all)
+export function applyScoreSound(smp, score, only = null) {
   const snd = score.sound || {};
   smp.setRoom(snd.room || 'hall');
   smp.setRoomMix(snd.roomMix ?? 1);
   smp.tuning = snd.tuning || 440;
   smp.plain = snd.plainStrings === true;   // (the classic string sounds, chosen in the mixer)
-  const anySolo = score.parts.some((p) => p.mix && p.mix.solo);
+  const one = only && score.parts.some((p) => p.id === only) ? only : null;
+  const anySolo = one ? true : score.parts.some((p) => p.mix && p.mix.solo);
   for (const p of score.parts) {
     const sid = p.sound || (INST[p.inst] || INST.piano).sound;
-    const ch = smp.channel(p.id, sid, p.mix || DEFAULT_MIX());
-    smp.applyMix(ch, p.mix || DEFAULT_MIX(), anySolo);
+    const mix = p.mix || DEFAULT_MIX();
+    const ch = smp.channel(p.id, sid, mix);
+    smp.applyMix(ch, one ? { ...mix, solo: p.id === one, mute: p.id === one ? false : mix.mute } : mix, anySolo);
   }
 }
 

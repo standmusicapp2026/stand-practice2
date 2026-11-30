@@ -329,7 +329,11 @@ export class CameraHost {
   _directHost() {
     const box = this.box = new DirectBox('stand-dcam-host', (m) => this._dmsg(m));
     box.open();
-    this._unw = directWatch((n) => { if (!n && this.direct && this.state === 'linked') { this.direct = false; this._set('lost'); } });
+    // (the iPad says it is there the moment a device connects: the iPhone answers with its hello at
+    // once, instead of on its next round)
+    const here = () => { if (this.box === box && this.state !== 'linked' && this.state !== 'off') box.send('stand-dcam-phone', 'D_HOST', {}); };
+    this._unw = directWatch((n) => { if (!n && this.direct && this.state === 'linked') { this.direct = false; this._set('lost'); } else if (n) here(); });
+    if (directPeers() > 0) here();
     this._unf = directOnFile((meta, path, err) => {
       if (meta.kind !== 'camvideo') return;
       // a transfer that failed is sent again by the iPhone: wait for it a while before giving up
@@ -658,6 +662,9 @@ export class CameraPhone {
         if (!n && this.direct && this.state === 'linked') { this.direct = false; this._lost(); }
         else if (n && this.state !== 'linked' && this.state !== 'off') this._hello();
       });
+      // (an iPad that opens its camera panel says so: hello at once)
+      this.box2 = new DirectBox('stand-dcam-phone', (m) => { if (m.type === 'D_HOST' && this.state !== 'linked' && this.state !== 'off') this._hello(); });
+      this.box2.open();
     }
     clearInterval(this._helloT);
     this._hello();
@@ -824,8 +831,8 @@ export class CameraPhone {
     if (this.cam) this.cam.getTracks().forEach((t) => t.stop());
     if (this.mic) this.mic.getTracks().forEach((t) => t.stop());
     clearInterval(this._timer); clearInterval(this._pumpT); clearInterval(this._helloT);
-    if (this.box) this.box.close(); if (this._unw) this._unw();
-    this.box = null; this._unw = null; this.direct = false;
+    if (this.box) this.box.close(); if (this.box2) this.box2.close(); if (this._unw) this._unw();
+    this.box = null; this.box2 = null; this._unw = null; this.direct = false;
     this.pc = null; this.ch = null; this.cam = null; this.mic = null; this.sig = null; this.canvas = null; this.g = null; this.out = null;
     this._set('off');
     this.left = false;

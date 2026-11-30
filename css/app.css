@@ -1369,7 +1369,6 @@ body.phone .tile { text-align: left; }
 .ins-styles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ins-style { min-height: 50px; padding: 6px 10px; border-radius: 12px; background: #fff; color: #1d1d1f; box-shadow: inset 0 0 0 1px var(--line); text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pic-pop .pic-title { font: 700 15px var(--font); color: var(--text); margin: 2px 2px 10px; }
-.pic-pop .pic-cut { width: 100%; margin: 10px 0 2px; }
 #picCutP > .hint { margin: 0 2px 12px; }
 .pic-pop .pic-row { display: flex; align-items: center; justify-content: space-between; }
 .frame-row { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1788,7 +1787,7 @@ body.performing .mini-tuner .mt-more { display: none; }
 /* Recordings: a chosen recording fills the panel; "All recordings" goes back to the list */
 .player-back { align-self: flex-start; margin: -4px 0 6px -6px; }
 #panel-takes.viewing .take-list, #panel-takes.viewing .take-import, #panel-takes.viewing #takesEmpty { display: none; }
-.vfloat.big { width: min(92vw, 860px) !important; }
+.vfloat.big { width: min(92vw, 860px, calc(86vh * var(--ar, 1.7778))) !important; }
 
 .pc-resend { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + 10px); background: rgba(255,255,255,.92); color: #111; }
 
@@ -2992,3 +2991,62 @@ body.phone.dock-on .home { padding-bottom: calc(env(safe-area-inset-bottom, 0px)
 .rev-side > .rev-strip { flex: none; }
 /* (an iPhone upright: the viewer's two buttons as icons, so the score's title can be read) */
 @media (max-width: 430px) { .phv-bar .phv-ink > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .phv-bar .phv-ink { padding-left: 10px; padding-right: 10px; gap: 0; } }
+
+/* ---------- page sizes (a new notebook, a new page, a design, the page on show) ---------- */
+.size-pick { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 8px; }
+.sz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sz-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 11px 0 9px; border-radius: 10px; background: var(--sunk); color: var(--ink); font-size: 13.5px; font-weight: 500; }
+.sz-chip.on { background: var(--accent); color: var(--accent-ink); }
+.sz-ico { display: inline-block; border: 1.6px solid currentColor; border-radius: 2px; opacity: .8; flex: none; }
+.sz-ico.free { width: 14px; height: 14px; border-style: dashed; }
+.sz-ico.own { width: 11px; height: 15px; border-radius: 2px; background: repeating-linear-gradient(0deg, transparent 0 3px, currentColor 3px 4px); opacity: .55; }
+.sz-orient { width: 100%; }
+.sz-orient button { flex: 1; }
+.sz-custom { display: flex; align-items: center; gap: 6px; }
+.sz-custom input { width: 84px; min-height: 34px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); padding: 0 8px; font: 15px var(--font-num); }
+.sz-custom select { min-height: 34px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); padding: 0 6px; font-size: 14px; }
+.sz-x { color: var(--muted); }
+.sz-dims { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.lg-size { margin: 4px 0 6px; }
+.lg-size .lg-lab { display: block; margin-bottom: 4px; }
+.ctl-head.sub { margin-top: 2px; }
+.lg-size .lg-lab { width: auto !important; white-space: nowrap; }
+
+/* ---------- the pen tool: one's own shape, point by point ---------- */
+.pen-ov { position: absolute; inset: 0; z-index: 6; touch-action: none; cursor: crosshair; }
+.pen-ov svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pen-bar { gap: 4px; padding: 5px; }
+.pen-bar button { color: #fff; font-size: 14px; font-weight: 600; padding: 7px 12px; border-radius: 9px; }
+.pen-bar button.accent { background: var(--accent); color: var(--accent-ink); }
+.pen-bar button:disabled { opacity: .4; }
+.ins-shape-head { grid-column: 1 / -1; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 8px 2px 0; }
+.ins-pen svg { width: 60px; height: 45px; color: var(--accent-text); }
+.ds-box { display: flex; flex-direction: column; gap: 8px; }
+.ds-kinds button { padding: 0 6px; font-size: 13px; }
+.tp-line button { padding: 0 6px; font-size: 13px; }
+.path-ov { cursor: crosshair; }
+.tp-col.eye { display: inline-flex; align-items: center; justify-content: center; background: var(--sunk) !important; color: var(--ink); }
+.tp-col.eye svg { width: 18px; height: 18px; }
+.eye-ov { position: fixed; inset: 0; z-index: 60; cursor: crosshair; touch-action: none; }
+.eye-lens { position: fixed; width: 44px; height: 44px; margin: -70px 0 0 -22px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); pointer-events: none; }
+.pos-free { margin-top: 6px; }
+/* a shape's height, and a photo's sides that crop it */
+.sel-side.n, .sel-side.s { top: auto; left: 50%; width: 38px; height: 14px; margin: 0 0 0 -19px; border-radius: 7px; cursor: ns-resize; }
+.sel-side.n { top: -9px; } .sel-side.s { bottom: -9px; }
+.sel-box.cropping .sel-side.crop-side { display: block; }
+.sel-box.small .sel-side.crop-side { display: none; }
+/* the turning handle a little higher, clear of the top side handle */
+.sel-rot { top: -48px; }
+.sel-rot::after { height: 14px; }
+/* the two ways to cut out, as two clear cards */
+.cut-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 4px; }
+.cut-ways:has(> #picCut[hidden]) { grid-template-columns: 1fr; }
+.cut-way { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px; border-radius: 14px; background: var(--sunk); color: var(--ink); text-align: left; min-height: 88px; }
+.cut-way svg { width: 26px; height: 26px; color: var(--accent-text); margin-bottom: 2px; }
+.cut-way b { font-size: 14.5px; font-weight: 650; }
+.cut-way small { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.cut-way:disabled { opacity: .5; }
+.cut-way[hidden] { display: none; }
+.lasso-ov { cursor: crosshair; }
+#picHalf button { padding: 0 6px; font-size: 13px; }
+.ex-kinds { display: flex; flex-direction: column; gap: 6px; }
