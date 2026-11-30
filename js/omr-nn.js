@@ -64,13 +64,26 @@ export function staffPicture(canvas, st, all = []) {
     return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
   };
   const STRIP = 8;
+  // (the staff's part of the page first copied once, at the picture's scale — drawing every strip
+  // straight from a large page is slow in WebKit)
+  const strips = [];
+  let y0 = Infinity, y1 = -Infinity;
   for (let dx = 0; dx < W2; dx += STRIP) {
     const sx = xa + dx / kx, sw = STRIP / kx;
     const [yT, yB] = at(sx + sw / 2);
     let s = (yB - yT) / 4; if (!(s > sp * 0.6 && s < sp * 1.6)) s = sp;
     const cy = (yT + yB) / 2 + (BELOW - ABOVE) * s / 2, sh = span * s;
-    g.drawImage(canvas, sx, cy - sh / 2, sw, sh, dx, 0, STRIP, H2);
+    strips.push([dx, cy - sh / 2, sh]); y0 = Math.min(y0, cy - sh / 2); y1 = Math.max(y1, cy + sh / 2);
   }
+  const TS = globalThis.__nnTcScale ?? 2;
+  const ky = (TS * H2) / (span * sp), th = Math.max(1, Math.ceil((y1 - y0) * ky));
+  const tc = document.createElement('canvas'); tc.width = W2 * TS; tc.height = th;
+  const tg = tc.getContext('2d'); tg.fillStyle = '#fff'; tg.fillRect(0, 0, W2 * TS, th); tg.imageSmoothingEnabled = true; tg.imageSmoothingQuality = 'high';
+  tg.drawImage(canvas, xa, y0, xb - xa, y1 - y0, 0, 0, W2 * TS, th);
+  if (globalThis.__nnOldPic) for (let i = 0; i < strips.length; i++) { const [dx, top, sh] = strips[i]; g.drawImage(canvas, xa + dx / kx, top, STRIP / kx, sh, dx, 0, STRIP, H2); }
+  else for (const [dx, top, sh] of strips) g.drawImage(tc, dx * TS, (top - y0) * ky, STRIP * TS, sh * ky, dx, 0, STRIP, H2);
+  tc.width = tc.height = 0;
+
   const rowOf = (u) => Math.round((u / span) * H2);
   if (cutUp < ABOVE) g.fillRect(0, 0, W2, rowOf(ABOVE - cutUp));
   if (cutDn < BELOW) { const y = rowOf(ABOVE + 4 + cutDn); g.fillRect(0, y, W2, H2 - y); }
@@ -301,13 +314,14 @@ async function withNet(canvas, res, opts) {
   let pageTime = res.time;
   const lines = [];
   let prev = { clef: res.clef, key: res.key, time: res.time };
+  let picMs = 0;
   for (let si = 0; si < nSys; si++) {
     const st = staffIn(A.systems[si]);
     if (opts.onProgress) opts.onProgress(si, nSys);
     const t1 = performance.now();
     let toks = [];
     let pic = null;
-    try { pic = staffPicture(canvas, st, A.staves); toks = await readStaff(N, pic); } catch (err) { console.warn('staff', si, err); }
+    try { const tp = performance.now(); pic = staffPicture(canvas, st, A.staves); picMs += performance.now() - tp; toks = await readStaff(N, pic); } catch (err) { console.warn('staff', si, err); }
     if ((globalThis.__nnDbg || 0) >= 2) (globalThis.__nnLast = globalThis.__nnLast || []).push({ si, pic, toks: toks.map(([r, p, l, q]) => [N.voc.r[r], N.voc.p[p], N.voc.l[l], +q.toFixed(2)]) });
     const s0 = sBars[si][0];
     const start = { clef: (s0 && s0.clef) || prev.clef, key: s0 ? s0.key : prev.key, time: s0 ? s0.time : prev.time, standClef: s0 && s0.clef };
@@ -400,7 +414,7 @@ async function withNet(canvas, res, opts) {
   const v2 = outV2.some(Boolean) ? outV2 : null;
   const inner = outBars.map((_, i) => i).slice(1, -1);
   const fitRead = inner.length ? inner.filter((i) => !outDoubt[i]).length / inner.length : res.fitRead;
-  if (globalThis.__nnDbg) console.log('NN ' + Math.round(performance.now() - T0) + ' ms ' + JSON.stringify(dbg));
+  if (globalThis.__nnDbg) console.log('NN ' + Math.round(performance.now() - T0) + ' ms pictures ' + Math.round(picMs) + ' ms ' + JSON.stringify(dbg));
   return { ...res, ...(globalThis.__nnBoth ? { _stand: res } : {}), fitRead, bars: outBars, ...(v2 ? { v2 } : { v2: undefined }), partial: outPart.some(Boolean) ? outPart : undefined, doubt: outDoubt, barSys: outSys, changes,
     notes: v2 ? [...notes, ...v2.flat().filter((n) => n && !n.rest)] : notes, clef: clef0, key: key0, time: time0, nn: dbg };
 }
