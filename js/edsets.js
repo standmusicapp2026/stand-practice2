@@ -146,7 +146,7 @@ export function workSets(H) {
     const blocks = [['Warm-up', '10', 'Long bows, open strings, slow scales'], ['Technique', '15', 'Shifting in thirds, bow distribution'], ['Étude', '15', 'Bars 1–16, slowly, then in rhythms'], ['Piece', '20', 'The hard passage first, then the whole movement'], ['Play it through', '5', 'Record it. Listen back once']];
     const out = [bg(P.paper), ...head(t, P, 'Practice plan · one session', 'Today’s practice'),
       ...field(t, 0.08, 0.165, 0.26, 0.04, 'Date', P), ...field(t, 0.37, 0.165, 0.26, 0.04, 'Time', P), ...field(t, 0.66, 0.165, 0.26, 0.04, 'Focus', P),
-      cap(t, 0.08, 0.255, 0.3, 'Block', { c: P.acc, fs: 0.0085 }), cap(t, 0.3, 0.255, 0.12, 'Minutes', { c: P.acc, fs: 0.0085 }), cap(t, 0.44, 0.255, 0.4, 'What exactly', { c: P.acc, fs: 0.0085 }), cap(t, 0.84, 0.255, 0.08, 'Done', { c: P.acc, fs: 0.0085, al: 'right' })];
+      cap(t, 0.08, 0.255, 0.2, 'Block', { c: P.acc, fs: 0.0085 }), cap(t, 0.3, 0.255, 0.12, 'Minutes', { c: P.acc, fs: 0.0085 }), cap(t, 0.44, 0.255, 0.4, 'What exactly', { c: P.acc, fs: 0.0085 }), cap(t, 0.84, 0.255, 0.08, 'Done', { c: P.acc, fs: 0.0085, al: 'right' })];
     blocks.forEach(([b, m, w], i) => { const y = 0.285 + i * 0.09;
       out.push(box(0.08, y, 0.84, 0.075, i % 2 ? '' : P.acc2), ser(t, 0.1, y + 0.016, 0.2, b, { fs: 0.022, c: P.ink, mh: 0.04 }), ser(t, 0.3, y + 0.012, 0.12, m, { fs: 0.034, c: P.acc, mh: 0.05 }),
         tx(t, 0.44, y + 0.02, 0.38, w, { fs: 0.0125, c: P.ink, lh: 1.35 }), check(0.885, y + 0.025, 0.024, P)); });
@@ -173,7 +173,7 @@ export function workSets(H) {
       cap(t, 0.08, 0.78, 0.4, 'How I will know', { c: P.acc, fs: 0.0085 }), ...lines(0.08, 0.825, 0.4, 3, 0.034, P.line),
       cap(t, 0.52, 0.78, 0.4, 'What might get in the way', { c: P.acc, fs: 0.0085 }), ...lines(0.52, 0.825, 0.4, 3, 0.034, P.line)]; };
   const month = () => { const t = T(), P = OL;
-    const out = [bg(P.paper), ...head(t, P, 'Practice log', 'Month', { fs: 0.06 }), cap(t, 0.6, 0.11, 0.32, 'Minutes each day', { c: P.soft, al: 'right', b: 0 })];
+    const out = [bg(P.paper), ...head(t, P, 'Practice log · minutes each day', 'Month', { fs: 0.06 })];
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], cw = 0.84 / 7;
     days.forEach((d, i) => out.push(cap(t, 0.08 + i * cw, 0.165, cw, d, { c: P.acc, fs: 0.0085, al: 'center' })));
     for (let r = 0; r < 5; r++) for (let c = 0; c < 7; c++) { const x = 0.08 + c * cw, y = 0.19 + r * 0.095, n = r * 7 + c - 1;

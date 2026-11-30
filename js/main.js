@@ -28,6 +28,7 @@ import { bookSets } from './edbooks.js';
 import { paperSets } from './edpapers.js';
 import { workSets, groupOf, GROUP_ORDER } from './edsets.js';
 import { morePapers } from './edexams.js';
+import { bookCovers } from './edbooks2.js';
 import { tplText, tplLang, tplChoice, setTplChoice, loadTpl, tplReady } from './tpltext.js';
 import { exMusic, openExamDialog } from './exam.js';
 import { refineCutout } from './cutrefine.js';
@@ -6995,7 +6996,7 @@ LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
   // (the papers made first, at levels 1, 3 and 5, are made again here with their answers, under the same names)
   for (let i = LAYOUTS.length - 1; i >= 0; i--) if (keys.has(LAYOUTS[i].k)) LAYOUTS.splice(i, 1);
   const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...fresh);
-  const bk = LAYOUTS.findIndex((L) => L.cat === 'books'); LAYOUTS.splice(bk < 0 ? LAYOUTS.length : bk, 0, ...bookSets({ tbP, box, rule, vrule, mus, musBottom }));
+  const bk = LAYOUTS.findIndex((L) => L.cat === 'books'); LAYOUTS.splice(bk < 0 ? LAYOUTS.length : bk, 0, ...bookCovers({ tbP, box, rule, mus, musBottom }), ...bookSets({ tbP, box, rule, vrule, mus, musBottom }));
   LAYOUTS.push(...paperSets({ tbP, box, rule, vrule }));
   // (the songbook page whose two staves fell one on another is gone; the songbook among the books has its place)
   const sb = LAYOUTS.findIndex((L) => L.k === 'ed2-songbook'); if (sb >= 0) LAYOUTS.splice(sb, 1); }
