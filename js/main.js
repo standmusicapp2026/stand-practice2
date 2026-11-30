@@ -26,7 +26,7 @@ import { gradePaperSets } from './edgradepapers.js';
 import { theoryWorksheets } from './edworksheets.js';
 import { bookSets } from './edbooks.js';
 import { paperSets } from './edpapers.js';
-import { tplText, tplLang, tplChoice, setTplChoice, loadTpl } from './tpltext.js';
+import { tplText, tplLang, tplChoice, setTplChoice, loadTpl, tplReady } from './tpltext.js';
 import { exMusic, openExamDialog } from './exam.js';
 import { refineCutout } from './cutrefine.js';
 import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
@@ -4883,7 +4883,7 @@ function openShapePop() {
   const row = (id, key, list, withNone) => {
     const g = $(id); g.textContent = '';
     for (const c of [...(withNone ? [''] : []), ...list]) {
-      const b = el('button', 'tp-col' + ((s0[key] || '') === c ? ' on' : '')); b.style.setProperty('--c', c || 'transparent'); if (!c) b.classList.add('none');
+      const b = el('button', 'tp-col' + ((s0[key] || '') === c ? ' on' : '')); b.style.setProperty('--c', c || 'transparent'); if (!c) b.classList.add('none'); b.setAttribute('aria-label', c || 'None');
       b.addEventListener('click', () => { shapeEdit((s) => ({ ...s, [key]: c, ...(key === 'f' ? { metal: undefined } : {}), ...(key === 'lc' && c && !s.lw ? { lw: 0.004 } : {}) })); openShapePop(); });
       g.append(b);
     }
@@ -6813,7 +6813,7 @@ let layCat = 'concert';
   const cats = el('div', 'el-cats lay-cats');
   for (const [id, label] of LAYOUT_CATS) {
     const b = el('button', id === layCat ? 'on' : '', label);
-    b.addEventListener('click', () => { layCat = id; $$('.lay-cats button').forEach((x) => x.classList.toggle('on', x === b)); $$('#insLayouts .ins-layout').forEach((x) => { x.hidden = x.dataset.cat !== layCat; }); });
+    b.addEventListener('click', () => { layCat = id; $$('.lay-cats button').forEach((x) => x.classList.toggle('on', x === b)); $$('#insLayouts .ins-layout').forEach((x) => { x.hidden = x.dataset.cat !== layCat; }); drawLayoutThumbs(); });
     cats.append(b);
   }
   g.before(cats);
@@ -6841,7 +6841,31 @@ let layCat = 'concert';
 // on the page shown — in the colours and type chosen
 // (a set of pages — a programme, a press kit, a chapter — has its further pages in L.more)
 const layPages = (L) => [L.make(), ...(L.more ? L.more() : [])];
-const layCount = (L) => (L.more ? 1 + (L.n || L.more().length) : 1);
+// (what a layout makes, kept: building a design's items is the slow part of drawing its picture, and it
+// is the same for every colour and type; the words change with the template language)
+const MADE = new Map();
+function layMade(L) {
+  const key = L.k + '|' + tplLang() + (tplReady() ? '' : '~'); let m = MADE.get(key);
+  if (!m) { m = { p0: L.make(), more: null }; MADE.set(key, m); }
+  return m;
+}
+function layMadeMore(L) { const m = layMade(L); if (!m.more) m.more = L.more ? L.more() : []; return m.more; }
+const layCount = (L) => (L.more ? 1 + (L.n || layMadeMore(L).length) : 1);
+// Pictures of layouts drawn a few at a time, those on screen first, so a tap on a colour or the
+// gallery opening never waits for all of them (the iPad: ~200 pictures).
+const drawKey = () => layPal + '|' + layFont + '|' + tplLang() + (tplReady() ? '' : '~');
+const DQ = { list: [], on: false };
+function queueDraw(c, L, front = false) { if (!c || !L) return; const i = DQ.list.findIndex((x) => x[0] === c); if (i >= 0) DQ.list.splice(i, 1); if (front) DQ.list.unshift([c, L]); else DQ.list.push([c, L]); if (!DQ.on) { DQ.on = true; loadMusicFont().then(() => setTimeout(() => requestAnimationFrame(pumpDraw), 16)); } }
+function pumpDraw() {
+  const t0 = performance.now(), key = drawKey();
+  while (DQ.list.length && performance.now() - t0 < 10) {
+    const [c, L] = DQ.list.shift();
+    if (!c.isConnected || c.dataset.drawn === key) continue;
+    if (c.closest('[hidden]')) { c.dataset.drawn = ''; continue; }
+    drawPageInto(c, layMade(L).p0, L);
+  }
+  if (DQ.list.length) requestAnimationFrame(pumpDraw); else DQ.on = false;
+}
 async function useLayout(L) {
   await loadTpl();
   const pageItems = (raw) => { const its = inFonts(inPalette(raw), layFont, layDims(L)); return [...its.filter((x) => x.t === 'bg').map((x) => ({ c2: '', pat: '', ...x })), ...its.filter((x) => x.t !== 'bg')]; };
@@ -6863,7 +6887,7 @@ async function useLayout(L) {
 // ---------- the gallery: every layout, big, in sections; its colours and its type for all of them ----------
 const LG = { cat: 'all', q: '', built: false, io: null, fmt: '', grp: '' };
 const lgGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || d); } catch { return JSON.parse(d); } };
-function drawLayoutInto(c, L) { drawPageInto(c, L.make(), L); }
+function drawLayoutInto(c, L) { drawPageInto(c, layMade(L).p0, L); }
 function drawPageInto(c, raw, L = LG.prev) {
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   for (const it0 of inFonts(inPalette(raw), layFont, layDims(L))) {
@@ -6871,7 +6895,7 @@ function drawPageInto(c, raw, L = LG.prev) {
     const it = it0.t === 'img' && !it0.id && it0.mask !== 'bloom' && it0.mask !== 'word' ? { ...it0, pv: 1 } : it0;
     drawItem(g, it, c.width, c.height, false);
   }
-  c.dataset.drawn = layPal + '|' + layFont;
+  c.dataset.drawn = drawKey();
 }
 function lgList() {
   const fav = new Set(lgGet('standLayFav', '[]')), rec = lgGet('standLayRecent', '[]');
@@ -6904,10 +6928,14 @@ function lgRender() {
   $('#lgEmpty').hidden = list.length > 0;
   $('#lgEmpty').textContent = LG.cat === 'fav' ? tr('Tap the star on a layout to keep it here.') : LG.cat === 'recent' ? tr('The layouts you use show here.') : tr('No layout with that name.');
   if (LG.io) LG.io.disconnect();
-  LG.io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { const c = e.target, L = LAYOUTS.find((x) => x.k === c.dataset.k); if (L && c.dataset.drawn !== layPal + '|' + layFont) loadMusicFont().then(() => drawLayoutInto(c, L)); } }, { root: $('#lgMain'), rootMargin: '300px' });
+  LG.io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { const c = e.target, L = LAY_BY_K.get(c.dataset.k); if (L && c.dataset.drawn !== drawKey()) queueDraw(c, L); } }, { root: $('#lgMain'), rootMargin: '300px' });
+  LG.sig = lgSig(); const gen = (LG.gen = (LG.gen || 0) + 1);
   // (the theory pages under a heading for each group)
   const heads = LG.cat === 'theory' && !LG.q.trim() && !LG.grp; let grp0 = null;
-  for (const L of list) {
+  // (the first cards at once, the rest a moment later, a batch at a time)
+  let i = 0;
+  const batch = (n) => { if (gen !== LG.gen) return; const end = Math.min(list.length, i + n); for (; i < end; i++) addCard(list[i]); if (i < list.length) setTimeout(() => batch(40), 0); };
+  function addCard(L) {
     if (heads && L.grp && L.grp !== grp0) {
       grp0 = L.grp; const n = list.filter((x) => x.grp === grp0).length, h = el('div', 'lg-group');
       h.append(el('span', '', tr(grp0)), el('small', '', n + ' ' + tr(n === 1 ? 'layout' : 'layouts'))); grid.append(h);
@@ -6923,8 +6951,10 @@ function lgRender() {
     card.addEventListener('click', () => lgPreview(L));
     grid.append(card); LG.io.observe(c);
   }
-  translatePage();
+  batch(24);
 }
+const LAY_BY_K = new Map();
+const lgSig = () => [LG.cat, LG.q, LG.fmt, LG.grp, lgGet('standLayFav', '[]').length, JSON.stringify(lgGet('standLayRecent', '[]'))].join('|');
 function lgCounts() {
   const fav = lgGet('standLayFav', '[]'), rec = lgGet('standLayRecent', '[]');
   const n = { all: LAYOUTS.length, fav: fav.length, recent: rec.length };
@@ -6938,8 +6968,8 @@ function lgThemeChanged() {
   $$('.lay-pals button').forEach((x, i) => x.classList.toggle('on', LAY_PALS[i] && LAY_PALS[i].k === layPal));
   const pn = $('#layPalName'); if (pn) pn.textContent = (LAY_PALS.find((q) => q.k === layPal) || LAY_PALS[0]).label;
   // (the pictures on show drawn again at once, the others when they come into view)
-  loadMusicFont().then(() => { const r = $('#lgMain').getBoundingClientRect(); $$('#lgGrid canvas').forEach((c) => { const b = c.getBoundingClientRect(); if (b.bottom > r.top - 300 && b.top < r.bottom + 300) drawLayoutInto(c, LAYOUTS.find((x) => x.k === c.dataset.k)); }); });
-  if (!$('#lgPrev').hidden && LG.prev) drawLayoutInto($('#lgPrevC'), LG.prev);
+  { const r = $('#lgMain').getBoundingClientRect(); const vis = []; $$('#lgGrid canvas').forEach((c) => { const b = c.getBoundingClientRect(); if (b.bottom > r.top - 300 && b.top < r.bottom + 300) vis.push(c); }); vis.reverse().forEach((c) => queueDraw(c, LAY_BY_K.get(c.dataset.k), true)); }
+  if (!$('#lgPrev').hidden && LG.prev) loadMusicFont().then(() => drawLayoutInto($('#lgPrevC'), LG.prev));
   drawLayoutThumbs();
 }
 function lgPreview(L) {
@@ -6950,7 +6980,7 @@ function lgPreview(L) {
   // the pages of a set, small, under its name: tap one to see it big
   const ps = $('#lgPrevPages'); ps.textContent = ''; ps.hidden = !L.more;
   if (L.more) {
-    const all = layPages(L);
+    const all = [layMade(L).p0, ...layMadeMore(L)];
     all.forEach((items, i) => {
       const k = el('canvas', i ? '' : 'on'); [k.width, k.height] = laySize(L, 150); k.setAttribute('aria-label', tr('Page') + ' ' + (i + 1));
       loadMusicFont().then(() => drawPageInto(k, items));
@@ -6959,10 +6989,10 @@ function lgPreview(L) {
     });
   }
   $('#lgUse').textContent = NBK() ? (L.more ? tr('Add the pages') + ' (' + layCount(L) + ')' : tr('Add as a new page')) : tr('Put it on this page');
-  translatePage();
 }
 function buildLayGallery() {
   if (LG.built) return; LG.built = true;
+  for (const L of LAYOUTS) LAY_BY_K.set(L.k, L);
   const g = el('div', 'lg'); g.id = 'layGal'; g.hidden = true;
   g.innerHTML = `<div class="lg-head"><button class="icon-btn" id="lgClose" aria-label="Close"><svg><use href="#i-close"/></svg></button><div class="lg-ht"><h2>Layouts</h2><small>Ready-made pages. Choose the colours and the type for all of them, then tap one.</small></div><input id="lgSearch" type="search" placeholder="Search layouts" autocomplete="off"></div>
     <div class="lg-body"><nav class="lg-cats" id="lgCats"></nav><div class="lg-main" id="lgMain">
@@ -7005,8 +7035,16 @@ function buildLayGallery() {
 }
 function openLayGallery() {
   buildLayGallery(); closeInkPops();
-  $('#layGal').hidden = false; lgCounts(); lgRender(); translatePage();
+  $('#layGal').hidden = false; lgCounts();
+  if (LG.sig !== lgSig() || !$('#lgGrid').childElementCount) lgRender();
+  else lgThemeChanged();
+  // (the words of the template language, when they arrive after the gallery opened)
+  if (!tplReady()) loadTpl().then(() => { if (!$('#layGal').hidden) lgThemeChanged(); });
 }
+// (the gallery built ahead, while nothing else happens, so the first tap on Designs opens it at once;
+// its pictures are drawn only when it is on screen)
+{ const idle = (f) => (globalThis.requestIdleCallback ? requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 200));
+  setTimeout(() => idle(() => { if (LG.built) return; buildLayGallery(); idle(() => { if (!$('#lgGrid').childElementCount) { lgCounts(); lgRender(); } }); }), 5000); }
 globalThis.__layouts = LAYOUTS; globalThis.__inPalette = inPalette; globalThis.__layGallery = openLayGallery;
 // (tests: one page of a layout drawn as the gallery draws it)
 globalThis.__layShot = async (k, i, n = 1000) => { const L = LAYOUTS.find((x) => x.k === k), pages = layPages(L), c = document.createElement('canvas'); [c.width, c.height] = laySize(L, n * (L.land ? 1.414 : 1.414)); await loadMusicFont(); drawPageInto(c, pages[i], L); await new Promise((r) => setTimeout(r, 30)); drawPageInto(c, pages[i], L); return { n: pages.length, url: c.toDataURL('image/png'), items: pages[i] }; };
@@ -7023,13 +7061,11 @@ globalThis.__layDrawFilled = async (c, k, url, pal = 'cream', font = 'design', p
   for (const it of items) drawItem(g, it, c.width, c.height, false);
   await new Promise((r) => setTimeout(r, 30)); for (const it of items) drawItem(g, it, c.width, c.height, false);
 };
-async function drawLayoutThumbs() {
-  await loadMusicFont();
-  $$('#insLayouts canvas').forEach((c, i) => { const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); for (const it0 of inFonts(inPalette(LAYOUTS[i].make()), layFont, layDims(LAYOUTS[i]))) {
-    // empty photo places show as a soft picture in the little previews
-    const it = it0.t === 'img' && !it0.id && it0.mask !== 'bloom' && it0.mask !== 'word' ? { ...it0, pv: 1 } : it0;
-    drawItem(g, it, c.width, c.height, false);
-  } });
+function drawLayoutThumbs() { requestAnimationFrame(drawLayoutThumbs0); }
+function drawLayoutThumbs0() {
+  // (only the section on show, and only while the panel is open; the others when they are shown)
+  const box = $('#insLayouts'); if (!box || !box.offsetParent) return;
+  $$('#insLayouts canvas').forEach((c, i) => { if (!c.closest('[hidden]') && c.dataset.drawn !== drawKey()) queueDraw(c, LAYOUTS[i]); });
 }
 // a photo place from a layout: choose the photo for it
 let placeFor = null;
@@ -7051,6 +7087,13 @@ async function placePicture(f) {
   if (s0.subj && canCutout() && !globalThis.__noAutoCut) cutOutSubject();
   return true;
 }
+// (tests: one thing on the page in the middle selected, as a tap on it would: 'place' (an empty photo
+// place), 'photo', 'shape', 'mus' (engraved music), 'tb' (a text box))
+globalThis.__selItem = (t) => { const e = centreEntry(); if (!e) return false; const its = e.layer.items;
+  const f = { place: (x) => x.t === 'img' && !x.id, photo: (x) => x.t === 'img' && !!x.id, shape: (x) => x.t === 'shape' && !['mus', 'line'].includes(x.k), mus: (x) => x.t === 'shape' && x.k === 'mus', tb: (x) => x.t === 'tb' }[t];
+  const i = f ? its.findIndex(f) : -1; if (i < 0) return false; makeSelection(e, [i]); return true; };
+// (tests: the first text box on the page in the middle opened for writing, with its text bar)
+globalThis.__editText = () => { const e = centreEntry(); const i = e ? e.layer.items.findIndex((x) => x.t === 'tb') : -1; if (i < 0) return false; clearSelection(); startTextBox(e, null, i); return true; };
 // (tests: every empty photo place on the page in the middle filled with one photo, as if chosen for each)
 globalThis.__layFill = async (file) => { const entry = centreEntry(); if (!entry) return 0; let n = 0;
   for (let i = 0; i < entry.layer.items.length; i++) { const s = entry.layer.items[i]; if (s.t === 'img' && !s.id) { placeFor = { entry, i }; await placePicture(file); n++; } }
