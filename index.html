@@ -464,13 +464,16 @@
     <div class="ins-pane" data-pane="bg" hidden>
       <div class="ins-bgs" id="insBgs"></div>
       <div class="ctl-head"><span>Pattern</span></div><div class="seg full" id="insPats"></div>
-      <button class="btn small" id="insBgNone">No background</button></div>
+      <button class="btn small" id="insBgNone">No background</button>
+      <div class="nb-only-row" id="insSizeRow"><div class="ctl-head"><span>Size of this page</span></div><div id="insSize"></div>
+      <p class="hint">Everything on the page is fitted to its new size. The other pages keep theirs.</p></div></div>
     <input type="file" id="insFile" accept="image/*" multiple hidden>
     <input type="file" id="insCam" accept="image/*" capture="environment" hidden>
     <input type="file" id="insPlace" accept="image/*" hidden>
   </div>
   <div class="ink-pop add-page-pop" id="addPagePop" hidden>
     <div class="ctl-head"><span>Add a page</span></div>
+    <div class="ctl-head sub"><span>Page size</span></div><div id="apSize"></div>
     <button class="btn small primary" id="apSame">Same paper as the last page</button>
     <div class="ctl-head"><span>For sharing</span></div>
     <div class="ap-shapes" id="apShapes"></div>
@@ -1882,6 +1885,7 @@
         <div class="ctl" id="nbTsBox"><div class="ctl-head"><span>Title size</span><span class="num" id="nbTsVal">100%</span></div><input type="range" id="nbTs" min="60" max="180" step="5" value="100"></div>
         <div class="seg full" id="nbDir" hidden><button data-v="down" class="on">Title down the tear</button><button data-v="across">Across</button></div>
       </div>
+      <div class="nb-sec"><div class="ctl-head"><span>Page size</span></div><div id="nbSize"></div></div>
       <div class="nb-sec"><div class="ctl-head"><span>Paper</span></div>
         <div class="nb-papers" id="nbPapers"></div>
       </div>

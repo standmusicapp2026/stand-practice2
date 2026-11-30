@@ -29,6 +29,8 @@ import { paperSets } from './edpapers.js';
 import { tplText, tplLang, tplChoice, setTplChoice, loadTpl, tplReady } from './tpltext.js';
 import { exMusic, openExamDialog } from './exam.js';
 import { refineCutout } from './cutrefine.js';
+import { lassoMask } from './lasso.js';
+import { sizeInfo, sizeDims, fitItems, turnKey, customKey, PAPER_SIZES } from './pagesize.js';
 import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
 import { PracticeHost, fetchPractice, hasKnownIpad, askIpad } from './sync.js';
 import { initPhoneScores } from './phonescores.js';
@@ -5014,6 +5016,7 @@ window.__ed = {
   select: (idx) => { const e = centreEntry(); INK.tool = 'select'; syncInkBar(); makeSelection(e, idx); },
   page: () => { const e = centreEntry(); const r = e.inner.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height, PS: pageSize(r) }; },
   undo, redo, undoLen: () => V.undo.length,
+  go: (i) => goTo(i, false), file: () => V.file && JSON.parse(JSON.stringify({ pages: V.file.pages, pagesShape: V.file.pagesShape, pagesLand: V.file.pagesLand, pageSize: V.file.pageSize })), sizes: () => V.doc.sizes.slice(0, V.doc.pages), cur: () => V.page,
   fitFs: (it) => { const e = centreEntry(); const PS = pageSize(e.inner.getBoundingClientRect()); return tbFitFs(it, PS[0], PS[1]); },
   // one thing drawn alone on white at W × H; the colours at some points (fractions of the page)
   pixels: (it, W, H, pts) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); drawItem(g, it, W, H, false); return pts.map(([x, y]) => [...g.getImageData(Math.round(x * W), Math.round(y * H), 1, 1).data.slice(0, 3)]); },
@@ -5118,6 +5121,9 @@ $('#inkInsert').addEventListener('click', () => { const p = $('#insertPop'); con
 const INS = { tab: 'photos' };
 function insTab(t) {
   INS.tab = t; if (t === 'layouts') drawLayoutThumbs();
+  // (the size of the page on show, in a notebook)
+  if (t === 'bg') { const row = $('#insSizeRow'), e = centreEntry(), k = e && V.file ? e.orig - (V.file.cover ? 1 : 0) : -1; row.hidden = !NBK() || k < 0;
+    if (!row.hidden) { const cur = pageKeyOf(V.file, k); if (!INS.sizer) INS.sizer = sizePicker($('#insSize'), cur, (key) => { resizePage(key); }); else INS.sizer.set(cur); } }
   $$('#insTabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === t));
   $$('#insertPop .ins-pane').forEach((p) => { p.hidden = p.dataset.pane !== t; });
 }
@@ -6824,10 +6830,10 @@ const SCRIPTY = new Set(['script', 'savoye', 'zapfino', 'party', 'hand', 'note',
 // The shape of a layout's page (in the units its words are measured in): A4 upright or sideways, or a
 // page for sharing (a square, a portrait post, a story)
 const LAY_DIMS = { a4: [1000, 1414], land: [1414, 1000], sq: [1000, 1000], post: [1000, 1250], story: [1000, 1778] };
-const layDims = (L) => LAY_DIMS[(L && L.shape) || (L && L.land ? 'land' : 'a4')];
+const layDims = (L) => LAY_DIMS[(L && L.shape) || (L && L.land ? 'land' : 'a4')] || sizeDims(L.shape);
 // a gallery picture of a layout, its longer side n pixels (an A4 one as before)
 const laySize = (L, n) => { const [w, h] = layDims(L); return w >= h ? [n, Math.round((n * h) / w)] : [Math.round((n * w) / h), n]; };
-const layTag = (L) => (L.shape ? PAGE_SHAPES[L.shape].label + ' · ' + PAGE_SHAPES[L.shape].tag : L.land ? 'sideways' : '');
+const layTag = (L) => (L.shape ? (sizeInfo(L.shape) || {}).label + ' · ' + (sizeInfo(L.shape) || {}).tag : L.land ? 'sideways' : '');
 function inFonts(items, k = layFont, land = false) {
   const F = LAY_FONTS.find((q) => q.k === k); if (!F || !F.head) return items;
   return items.map((it) => {
@@ -6914,16 +6920,28 @@ function pumpDraw() {
   }
   if (DQ.list.length) requestAnimationFrame(pumpDraw); else DQ.on = false;
 }
-async function useLayout(L) {
+// The size a design lands at: its own (key '' and no size for the notebook), the notebook's own size,
+// or one chosen in the gallery (A5, Letter, a slide…, sideways or upright, or typed in)
+const layOwnKey = (L) => L.shape || (L.land ? 'a4~' : 'a4');
+function layTarget(L, want) {
+  const k = want || (V.file && V.file.pageSize) || layOwnKey(L);
+  return sizeInfo(k) ? k : layOwnKey(L);
+}
+// a design's things moved to a page of another size (nothing stretched: see pagesize.js)
+const layFit = (items, L, key) => (key === layOwnKey(L) ? items : fitItems(items, layDims(L), sizeDims(key), (o, W, H) => measureTextBox(o, W, H)));
+// what addPaperPage is told for a size
+const pageOpt = (key) => (key === 'a4~' ? { land: true, shape: 'a4' } : key === 'a4' ? { shape: V.file && V.file.pageSize && V.file.pageSize !== 'a4' ? 'a4' : '' } : { shape: key });
+async function useLayout(L, want = '') {
   await loadTpl();
-  const pageItems = (raw) => { const its = inFonts(inPalette(raw), layFont, layDims(L)); return [...its.filter((x) => x.t === 'bg').map((x) => ({ c2: '', pat: '', ...x })), ...its.filter((x) => x.t !== 'bg')]; };
-  const items = inFonts(inPalette(L.make()), layFont, layDims(L));
+  const key = layTarget(L, want);
+  const pageItems = (raw) => { const its = layFit(inFonts(inPalette(raw), layFont, layDims(L)), L, key); return [...its.filter((x) => x.t === 'bg').map((x) => ({ c2: '', pat: '', ...x })), ...its.filter((x) => x.t !== 'bg')]; };
+  const items = NBK() ? layFit(inFonts(inPalette(L.make()), layFont, layDims(L)), L, key) : inFonts(inPalette(L.make()), layFont, layDims(L));
   const bg = items.filter((x) => x.t === 'bg'), rest = items.filter((x) => x.t !== 'bg');
   closeInkPops(); clearSelection();
   try { const r = JSON.parse(localStorage.getItem('standLayRecent') || '[]').filter((k) => k !== L.k); r.unshift(L.k); localStorage.setItem('standLayRecent', JSON.stringify(r.slice(0, 12))); } catch {}
   if (NBK()) {
     const more = L.more ? L.more().map(pageItems) : [];
-    await addPaperPage('plain', { land: !!L.land, shape: L.shape || '', items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], more, quiet: true });
+    await addPaperPage('plain', { ...pageOpt(key), items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], more, quiet: true });
     if (!V.inking) setInking(true);
     inkHint(tr(L.label) + ': ' + (more.length ? tr('new pages. Tap anything to change it.') : tr('a new page. Tap anything to change it.')), 2800);
     return;
@@ -6931,6 +6949,58 @@ async function useLayout(L) {
   addItems(rest, false);
   if (bg.length) setBackground(bg[0]);
   inkHint('Layout added. Tap anything to change it.', 2600);
+}
+// ---------- page sizes: A4, A5, B5, Letter, Legal, a square, a slide, or any size typed in ----------
+// One chooser, used for a new notebook, a new page, a design and the page on show: the sizes as small
+// pictures of their shape, upright or sideways, and a size of one's own in millimetres or inches.
+// onPick(key): 'a4' upright A4, 'a4~' sideways, 'a5'…, 'c180x240' one's own; asDesigned adds a first
+// choice '' (the design's own size).
+function sizePicker(box, cur, onPick, asDesigned = false) {
+  box.textContent = ''; box.classList.add('size-pick');
+  const st = { key: cur || (asDesigned ? '' : 'a4'), unit: (() => { try { return localStorage.getItem('standSizeUnit') || 'mm'; } catch { return 'mm'; } })() };
+  const chips = el('div', 'sz-chips'), orient = el('div', 'seg sz-orient'), cust = el('div', 'sz-custom');
+  const baseOf = (k) => { if (!k) return ''; const S = sizeInfo(k); return S ? (S.custom ? 'custom' : S.base) : 'a4'; };
+  const list = [...(asDesigned ? [['', 'As designed', null]] : []), ...PAPER_SIZES.map((k) => [k, sizeInfo(k).short, sizeInfo(k)]), ['custom', 'Custom', null]];
+  for (const [k, label, S] of list) {
+    const b = el('button', 'sz-chip'); b.dataset.k = k; b.type = 'button';
+    const ic = el('i', 'sz-ico'); if (S) { const r = S.ratio; ic.style.width = (r >= 1 ? 14 / r : 18) + 'px'; ic.style.height = (r >= 1 ? 14 : 18 * r) + 'px'; } else ic.classList.add(k ? 'free' : 'own');
+    b.append(ic, el('span', '', label)); b.setAttribute('aria-label', tr(label));
+    b.addEventListener('click', () => {
+      if (k === 'custom') { const S0 = sizeInfo(st.key) || sizeInfo('a4'); set(customKey(S0.mm[0], S0.mm[1])); return; }
+      // (the orientation chosen stays: Letter sideways, then A5 is A5 sideways)
+      // (from one paper size to another; a slide comes sideways, as slides are)
+      const PAPERS = ['a4', 'a5', 'b5', 'letter', 'legal'], S0 = sizeInfo(st.key), land = !!(S0 && S0.land); let nk = k;
+      if (k && S0 && PAPERS.includes(S0.base) && PAPERS.includes(k) && land) nk = k + '~';
+      set(nk);
+    });
+    chips.append(b);
+  }
+  const up = el('button', '', 'Upright'), side = el('button', '', 'Sideways'); up.type = side.type = 'button'; orient.append(up, side);
+  const turn = (land) => { const S = sizeInfo(st.key); if (!S || S.land === land) return; if (S.custom) set(customKey(S.mm[1], S.mm[0])); else set(turnKey(st.key) || 'a4'); };
+  up.addEventListener('click', () => turn(false)); side.addEventListener('click', () => turn(true));
+  const wI = el('input'), hI = el('input'), unit = el('select'); wI.type = hI.type = 'number'; wI.min = hI.min = '1'; wI.step = hI.step = '0.1'; wI.inputMode = hI.inputMode = 'decimal';
+  wI.setAttribute('aria-label', 'Width'); hI.setAttribute('aria-label', 'Height'); unit.setAttribute('aria-label', 'Units');
+  for (const u of ['mm', 'in']) { const o = el('option', '', u === 'mm' ? 'mm' : 'inches'); o.value = u; unit.append(o); }
+  unit.value = st.unit;
+  cust.append(wI, el('span', 'sz-x', '×'), hI, unit);
+  const k2u = (mm) => (st.unit === 'in' ? +(mm / 25.4).toFixed(2) : Math.round(mm * 10) / 10);
+  const fromInputs = () => { const f = st.unit === 'in' ? 25.4 : 1, w = +wI.value * f, h = +hI.value * f; if (w >= 20 && h >= 20) set(customKey(w, h), true); };
+  wI.addEventListener('change', fromInputs); hI.addEventListener('change', fromInputs);
+  unit.addEventListener('change', () => { st.unit = unit.value; try { localStorage.setItem('standSizeUnit', st.unit); } catch {} sync(); });
+  const dims = el('small', 'sz-dims');
+  box.append(chips, orient, cust, dims);
+  function sync() {
+    const S = sizeInfo(st.key), b0 = baseOf(st.key);
+    chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.k === b0));
+    orient.hidden = !S || S.base === 'sq' || (S.custom && Math.abs(S.mm[0] - S.mm[1]) < 0.5);
+    up.classList.toggle('on', !!S && !S.land); side.classList.toggle('on', !!S && S.land);
+    cust.hidden = !(S && S.custom);
+    if (S && S.custom && document.activeElement !== wI && document.activeElement !== hI) { wI.value = k2u(S.mm[0]); hI.value = k2u(S.mm[1]); }
+    dims.textContent = S ? (st.unit === 'in' || S.label === 'Letter' || S.label === 'Legal' ? +(S.mm[0] / 25.4).toFixed(2) + ' × ' + +(S.mm[1] / 25.4).toFixed(2) + ' in' : Math.round(S.mm[0]) + ' × ' + Math.round(S.mm[1]) + ' mm') : tr('The size the design was made in');
+  }
+  function set(k, quiet) { st.key = k; sync(); onPick(k === 'a4' && asDesigned ? 'a4' : k); void quiet; }
+  sync();
+  return { get: () => st.key, set: (k) => { st.key = k; sync(); } };
 }
 // ---------- the gallery: every layout, big, in sections; its colours and its type for all of them ----------
 const LG = { cat: 'all', q: '', built: false, io: null, fmt: '', grp: '' };
@@ -6993,7 +7063,7 @@ function lgRender() {
     const star = el('button', 'lg-star' + (fav.has(L.k) ? ' on' : '')); star.setAttribute('aria-label', 'Favourite');
     star.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"/></svg>';
     star.addEventListener('click', (e) => { e.stopPropagation(); const f = new Set(lgGet('standLayFav', '[]')); if (f.has(L.k)) f.delete(L.k); else f.add(L.k); try { localStorage.setItem('standLayFav', JSON.stringify([...f])); } catch {} star.classList.toggle('on', f.has(L.k)); lgCounts(); if (LG.cat === 'fav') lgRender(); });
-    const cap = el('div', 'lg-cap'); cap.append(el('b', '', L.label), el('small', '', tr((LAYOUT_CATS.find(([id]) => id === layCatOf(L)) || ['', ''])[1]) + (L.more ? ' · ' + layCount(L) + ' ' + tr('pages') : '') + (layTag(L) ? ' · ' + tr(layTag(L).split(' · ')[0]) + (L.shape ? ' · ' + PAGE_SHAPES[L.shape].tag : '') : '')));
+    const cap = el('div', 'lg-cap'); cap.append(el('b', '', L.label), el('small', '', tr((LAYOUT_CATS.find(([id]) => id === layCatOf(L)) || ['', ''])[1]) + (L.more ? ' · ' + layCount(L) + ' ' + tr('pages') : '') + (layTag(L) ? ' · ' + tr(layTag(L).split(' · ')[0]) + (L.shape ? ' · ' + (sizeInfo(L.shape) || {}).tag : '') : '')));
     if (L.more) { const n = el('span', 'lg-pages', String(layCount(L))); n.setAttribute('aria-hidden', 'true'); card.append(n); }
     card.append(c, star, cap);
     card.addEventListener('click', () => lgPreview(L));
@@ -7020,8 +7090,17 @@ function lgThemeChanged() {
   if (!$('#lgPrev').hidden && LG.prev) loadMusicFont().then(() => drawLayoutInto($('#lgPrevC'), LG.prev));
   drawLayoutThumbs();
 }
+// the preview at the size chosen (the design fitted to it, as it will land on the page)
+function lgPrevSize() {
+  const L = LG.prev, key = layTarget(L, LG.size), c = $('#lgPrevC');
+  if (key === layOwnKey(L)) { [c.width, c.height] = layDims(L); c.style.aspectRatio = L.shape ? c.width + ' / ' + c.height : ''; c.classList.toggle('land', !!L.land); loadMusicFont().then(() => drawLayoutInto(c, L)); return; }
+  const D = sizeDims(key); [c.width, c.height] = D; c.style.aspectRatio = D[0] + ' / ' + D[1]; c.classList.toggle('land', D[0] > D[1]);
+  loadMusicFont().then(() => { const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); for (const it0 of layFit(inFonts(inPalette(layMade(L).p0), layFont, layDims(L)), L, key)) { const it = it0.t === 'img' && !it0.id && it0.mask !== 'bloom' && it0.mask !== 'word' ? { ...it0, pv: 1 } : it0; drawItem(g, it, c.width, c.height, false); } });
+}
 function lgPreview(L) {
   LG.prev = L;
+  $('#lgSizeBox').hidden = !NBK();
+  if (LG.sizer && NBK()) { LG.size = ''; LG.sizer.set(V.file && V.file.pageSize && V.file.pageSize !== 'a4' ? V.file.pageSize : ''); if (V.file && V.file.pageSize && V.file.pageSize !== 'a4') LG.size = V.file.pageSize; }
   const c = $('#lgPrevC'); [c.width, c.height] = layDims(L); c.classList.toggle('land', !!L.land); c.style.aspectRatio = L.shape ? c.width + ' / ' + c.height : '';
   $('#lgPrevName').textContent = L.label; $('#lgPrev').hidden = false;
   loadMusicFont().then(() => drawLayoutInto(c, L));
@@ -7037,6 +7116,7 @@ function lgPreview(L) {
     });
   }
   $('#lgUse').textContent = NBK() ? (L.more ? tr('Add the pages') + ' (' + layCount(L) + ')' : tr('Add as a new page')) : tr('Put it on this page');
+  if (NBK() && LG.size) lgPrevSize();
 }
 function buildLayGallery() {
   if (LG.built) return; LG.built = true;
@@ -7046,7 +7126,7 @@ function buildLayGallery() {
     <div class="lg-body"><nav class="lg-cats" id="lgCats"></nav><div class="lg-main" id="lgMain">
       <div class="lg-theme"><div class="lg-row"><span class="lg-lab">Colours</span><div class="lg-pals" id="lgPals"></div></div><div class="lg-row"><span class="lg-lab">Type</span><div class="lg-fonts" id="lgFonts"></div></div><div class="lg-row"><span class="lg-lab">Language</span><select id="lgLang" class="lg-lang" aria-label="Template language" title="Template language"></select></div></div>
       <div class="lg-fmt" id="lgFmt" hidden></div><div class="lg-grid" id="lgGrid"></div><p class="hint lg-empty" id="lgEmpty" hidden></p></div></div>
-    <div class="lg-prev" id="lgPrev" hidden><div class="lg-prev-card"><canvas id="lgPrevC"></canvas><div class="lg-prev-side"><b id="lgPrevName"></b><div class="lg-prev-pages" id="lgPrevPages" hidden></div><p class="hint">Everything on it can be changed: tap a word to write your own, a photo place to choose a photo.</p><button class="btn primary" id="lgUse">Add as a new page</button><button class="btn" id="lgPrevClose">Back to the layouts</button></div></div></div>`;
+    <div class="lg-prev" id="lgPrev" hidden><div class="lg-prev-card"><canvas id="lgPrevC"></canvas><div class="lg-prev-side"><b id="lgPrevName"></b><div class="lg-prev-pages" id="lgPrevPages" hidden></div><div class="lg-size" id="lgSizeBox"><span class="lg-lab">Page size</span><div id="lgSize"></div></div><p class="hint">Everything on it can be changed: tap a word to write your own, a photo place to choose a photo.</p><button class="btn primary" id="lgUse">Add as a new page</button><button class="btn" id="lgPrevClose">Back to the layouts</button></div></div></div>`;
   document.body.append(g);
   const cats = $('#lgCats');
   for (const [id, label, icon] of [['all', 'All layouts', '◻︎'], ...LAYOUT_CATS.map(([a, b]) => [a, b]), ['fav', 'Favourites'], ['recent', 'Recent']]) {
@@ -7079,7 +7159,8 @@ function buildLayGallery() {
   $('#lgSearch').addEventListener('input', (e) => { LG.q = e.target.value; lgRender(); });
   $('#lgPrevClose').addEventListener('click', () => { $('#lgPrev').hidden = true; });
   $('#lgPrev').addEventListener('click', (e) => { if (e.target.id === 'lgPrev') $('#lgPrev').hidden = true; });
-  $('#lgUse').addEventListener('click', async () => { const L = LG.prev; $('#lgPrev').hidden = true; g.hidden = true; if (L) await useLayout(L); });
+  $('#lgUse').addEventListener('click', async () => { const L = LG.prev; $('#lgPrev').hidden = true; g.hidden = true; if (L) await useLayout(L, LG.size || ''); });
+  LG.sizer = sizePicker($('#lgSize'), '', (k) => { LG.size = k; if (LG.prev) lgPrevSize(); }, true);
 }
 function openLayGallery() {
   buildLayGallery(); closeInkPops();
@@ -8816,8 +8897,9 @@ async function addPaperPage(tpl, opt = {}) {
     if (typeof tpl === 'string' && tpl !== V.file.template) V.file.pagesTpl = { ...(V.file.pagesTpl || {}), [V.file.pages - 1]: tpl };
     // (a sideways page, for a sideways layout)
     if (opt.land) V.file.pagesLand = { ...(V.file.pagesLand || {}), [V.file.pages - 1]: 1 };
-    // (a page for sharing: a square, a portrait post or a story, made into a picture at Instagram's size)
-    if (opt.shape && PAGE_SHAPES[opt.shape]) V.file.pagesShape = { ...(V.file.pagesShape || {}), [V.file.pages - 1]: opt.shape };
+    // (a page of its own size: A5, Letter, a slide…, or for sharing: a square, a portrait post or a
+    // story, made into a picture at Instagram's size; 'a4' keeps an A4 page in a notebook of another size)
+    if (opt.shape && (opt.shape === 'a4' || sizeInfo(opt.shape))) V.file.pagesShape = { ...(V.file.pagesShape || {}), [V.file.pages - 1]: opt.shape };
     const orig = V.file.pages - 1 + (V.file.cover ? 1 : 0);
     if (V.score.pageMap) V.score.pageMap.push(orig);
     // what goes on it from the start (a layout)
@@ -8841,9 +8923,11 @@ $('#pgTurn').addEventListener('click', async () => {
   const o = V.doc.orig(V.page);
   if (file.kind === 'paper') {
     const k = o - (file.cover ? 1 : 0); if (k < 0) { toast('The cover stays as it is.'); return; }
-    if (shapeOf(file, k)) { toast('A page for sharing keeps its shape.'); return; }
-    const land = { ...(file.pagesLand || {}) }; if (land[k]) delete land[k]; else land[k] = 1;
-    file.pagesLand = land; await db.put('files', file);
+    const sh = shapeOf(file, k), SZ = sizeInfo(sh);
+    if (SZ && SZ.social) { toast('A page for sharing keeps its shape.'); return; }
+    if (SZ) { const t = turnKey(sh); file.pagesShape = { ...(file.pagesShape || {}), [k]: t || 'a4' }; }
+    else { const land = { ...(file.pagesLand || {}) }; if (land[k]) delete land[k]; else land[k] = 1; file.pagesLand = land; }
+    await db.put('files', file);
   } else {
     const rot = { ...(sc.rot || {}) }; rot[o] = (((+rot[o] || 0) + 90) % 360); if (!rot[o]) delete rot[o];
     sc.rot = rot; scoreFile(sc, file);
@@ -8856,6 +8940,29 @@ $('#pgTurn').addEventListener('click', async () => {
   const items = V.pages.find((p) => p.orig === o)?.layer?.items || [];
   toast(`Page ${V.page + 1} turned.` + (items.some((x) => x.t !== 'passage') ? ' Its markings stay where they were: move them if needed.' : ''), 2400);
 });
+// A notebook page given another size (A5, Letter, a slide…): what is on it is fitted to the new shape
+// (nothing stretched), one undo step for the things; the other pages keep theirs.
+const pageKeyOf = (file, k) => shapeOf(file, k) || (file.pagesLand && file.pagesLand[k] ? 'a4~' : 'a4');
+async function resizePage(key, entry = centreEntry()) {
+  const file = V.file; if (!file || file.kind !== 'paper' || !entry || !entry.layer) return false;
+  const o = entry.orig, k = o - (file.cover ? 1 : 0); if (k < 0) { toast('The cover stays as it is.'); return false; }
+  const cur = pageKeyOf(file, k); if (cur === key || !sizeInfo(key)) return false;
+  clearSelection(); finishTextBox();
+  await entry.layer.loaded; await flushInk();
+  const before = entry.layer.items.slice(), after = fitItems(before, sizeDims(cur), sizeDims(key), (it, W, H) => measureTextBox(it, W, H));
+  const land = { ...(file.pagesLand || {}) }; delete land[k]; file.pagesLand = land;
+  if (key === 'a4~') { file.pagesLand = { ...land, [k]: 1 }; file.pagesShape = { ...(file.pagesShape || {}), [k]: 'a4' }; }
+  else file.pagesShape = { ...(file.pagesShape || {}), [k]: key };
+  const ik = V.score.id + ':' + o;
+  await saveItems(ik, after); await db.put('files', file);
+  try { V.base.destroy(); } catch {}
+  V.base = await openDocument(file); PG.thumbs.clear();
+  await reopenDoc(); layout();
+  pushUndo(ik, before, after.slice());
+  const S = sizeInfo(key); inkHint(tr('This page is now') + ' ' + tr(S.label) + (S.land && !S.social ? ' · ' + tr('sideways') : '') + '.', 2200);
+  return true;
+}
+window.__resizePage = (k) => resizePage(k);   // (tests)
 $('#pgAddFile').addEventListener('click', () => { if (PG.staged) savePageChanges(true); $('#pgAddInput').value = ''; $('#pgAddInput').click(); });
 $('#pgAddInput').addEventListener('change', (e) => { const f = usableFiles(e.target.files); if (f.length) addPagesFromFiles(f); else if (e.target.files.length) toast('Only PDFs and pictures can be added as pages.'); });
 async function addPagesFromFiles(files) {
@@ -9279,20 +9386,20 @@ function fillExportPics() {
   const num = (i) => (i < cover ? tr('The cover') : tr('Page') + ' ' + (i + 1 - cover));
   box.append(el('div', 'exp-group', 'As a picture'));
   const list = el('div', 'exp-list');
-  for (const i of shown) { const sh = pageShapeAt(i); list.append(expRow('i-image', shown.length > 1 ? (i === V.page ? 'Left page' : 'Right page') : 'This page', num(i) + ' · JPEG · ' + (sh ? tr('for Instagram') + ' · ' + PAGE_SHAPES[sh].px.join(' × ') : tr('with your markings')), () => doExportPicture(i))); }
+  for (const i of shown) { const sh = pageShapeAt(i); list.append(expRow('i-image', shown.length > 1 ? (i === V.page ? 'Left page' : 'Right page') : 'This page', num(i) + ' · JPEG · ' + (sh && sizeInfo(sh).px ? (sizeInfo(sh).social ? tr('for Instagram') : tr(sizeInfo(sh).label)) + ' · ' + sizeInfo(sh).px.join(' × ') : tr('with your markings')), () => doExportPicture(i))); }
   box.append(list);
 }
 // (tests: the picture of the page on show as it is exported, its width and height)
-globalThis.__expPic = async () => { const i = V.page, sh = pageShapeAt(i), size = sh ? PAGE_SHAPES[sh].px : null; const b = await exportPicture({ score: V.score, doc: V.doc, i, withInk: true, box: size ? null : cropOf(i, true), size }); setPaperColor(PAPER_COLOR[S.paper] || '#fff'); const bm = await createImageBitmap(b); return [bm.width, bm.height, sh, b.type]; };
+globalThis.__expPic = async () => { const i = V.page, sh = pageShapeAt(i), size = sh ? sizeInfo(sh).px : null; const b = await exportPicture({ score: V.score, doc: V.doc, i, withInk: true, box: size ? null : cropOf(i, true), size }); setPaperColor(PAPER_COLOR[S.paper] || '#fff'); const bm = await createImageBitmap(b); return [bm.width, bm.height, sh, b.type]; };
 // the shape of a notebook page on show, when it is a page for sharing ('' otherwise)
 function pageShapeAt(i) { if (!V.file || V.file.kind !== 'paper' || !V.doc) return ''; const k = V.doc.orig(i) - (V.file.cover ? 1 : 0); return k >= 0 ? shapeOf(V.file, k) : ''; }
 async function doExportPicture(i) {
   hidePanel(); toast('Making the picture…', 60000);
   try {
     // (a page for sharing: exactly the size Instagram wants, 1080 wide)
-    const sh = pageShapeAt(i), size = sh ? PAGE_SHAPES[sh].px : null;
+    const sh = pageShapeAt(i), size = sh ? sizeInfo(sh).px : null;
     let blob; try { blob = await exportPicture({ score: V.score, doc: V.doc, i, withInk: !stage.classList.contains('hide-ink'), box: size ? null : cropOf(i, true), size }); } finally { setPaperColor(PAPER_COLOR[S.paper] || '#fff'); }
-    const name = (V.score.title || 'Score').replace(/[\\/:*?"<>|]+/g, '').slice(0, 80) + ' – page ' + (i + 1) + (sh ? ' – ' + size[0] + '×' + size[1] : '') + '.jpg';
+    const name = (V.score.title || 'Score').replace(/[\\/:*?"<>|]+/g, '').slice(0, 80) + ' – page ' + (i + 1) + (size ? ' – ' + size[0] + '×' + size[1] : '') + '.jpg';
     $('#toast').hidden = true;
     await shareBlob(blob, name);
   } catch (e) { console.error(e); toast('The picture could not be made: ' + (e.message || e)); }
@@ -9301,13 +9408,16 @@ async function doExportPicture(i) {
 // Designs: every layout, colour and type, straight from the notebook's bar
 $('#nbLayoutsBtn').addEventListener('click', () => { if (!V.inking) setInking(true); openLayGallery(); });
 $('#nbPhotoBtn').addEventListener('click', () => { if (!V.inking) setInking(true); $('#insFile').click(); });
+const AP = { size: 'a4', sizer: null };
 $('#nbAddBtn').addEventListener('click', () => {
-  // which paper for the new page: the same, or any other
+  // which paper for the new page: the same, or any other; its size (the notebook's own, unless changed)
   const p = $('#addPagePop'); const open = p.hidden; closeInkPops(); p.hidden = !open;
+  if (open) { AP.size = (V.file && V.file.pageSize) || 'a4'; if (AP.sizer) AP.sizer.set(AP.size); }
   if (open && !p.dataset.built) {
-    p.dataset.built = '1'; fillPaperChoices($('#apPapers'), async (k) => { p.hidden = true; await addPaperPage(k); });
+    p.dataset.built = '1'; fillPaperChoices($('#apPapers'), async (k) => { p.hidden = true; await addPaperPage(k, pageOpt(AP.size)); });
+    AP.sizer = sizePicker($('#apSize'), AP.size, (k) => { AP.size = k; });
     // pages for sharing: a blank square, portrait post or story (the layouts for them are in Designs)
-    for (const [k, S0] of Object.entries(PAGE_SHAPES)) {
+    for (const [k, S0] of Object.entries(PAGE_SHAPES).filter(([, S0]) => S0.social)) {
       const b = el('button'); b.dataset.shape = k;
       const ic = el('i', 'ap-shape'); ic.style.aspectRatio = '1 / ' + S0.ratio; b.append(ic, el('b', '', S0.label), el('small', '', S0.tag + ' · ' + S0.px.join(' × ')));
       b.addEventListener('click', async () => { p.hidden = true; await addPaperPage('plain', { shape: k }); });
@@ -9315,7 +9425,7 @@ $('#nbAddBtn').addEventListener('click', () => {
     }
   }
 });
-$('#apSame').addEventListener('click', async () => { $('#addPagePop').hidden = true; const last = V.file && V.file.pagesTpl && V.file.pagesTpl[(V.file.pages || 1) - 1]; await addPaperPage(last || undefined); });
+$('#apSame').addEventListener('click', async () => { $('#addPagePop').hidden = true; const last = V.file && V.file.pagesTpl && V.file.pagesTpl[(V.file.pages || 1) - 1]; await addPaperPage(last || undefined, pageOpt(AP.size)); });
 $('#nbPagesBtn').addEventListener('click', () => showPanel('pages'));
 // a notebook: the page on show (or either of the two), or the whole notebook
 $('#nbExportBtn').addEventListener('click', () => {
@@ -13063,7 +13173,8 @@ function fillPaperChoices(box, onPick) {
 }
 function nbFile(pages = 1) {
   return { kind: 'paper', template: NB.tpl, pages, title: $('#nbTitle').value.trim() || 'Notebook', cover: $('#nbHasCover').checked ? { style: NB.style, photo: NB.style === 'photo' ? NB.photo : undefined, dir: NB.dir, ts: NB.ts || 1, color: NB.color, sub: $('#nbSub').value.trim() } : null,
-    opts: { staffMm: RASTRAL[NB.staff].mm, bars: NB.bars, paper: NB.paper, header: $('#nbHeader').checked, numbers: $('#nbNumbers').checked, composer: $('#nbSub').value.trim() } };
+    opts: { staffMm: RASTRAL[NB.staff].mm, bars: NB.bars, paper: NB.paper, header: $('#nbHeader').checked, numbers: $('#nbNumbers').checked, composer: $('#nbSub').value.trim() },
+    ...(NB.size && NB.size !== 'a4' ? { pageSize: NB.size } : {}) };
 }
 let nbT = 0;
 function nbPreview() {
@@ -13072,7 +13183,7 @@ function nbPreview() {
     await loadMusicFont();
     const f = nbFile(1);
     const cv = $('#nbCover'), pg = $('#nbPage');
-    const W = 900, H = Math.round(900 * 842 / 595);
+    const SZ = sizeInfo(f.pageSize), W = 900, H = Math.round(900 * (SZ ? SZ.ratio : 842 / 595));
     cv.hidden = !f.cover;
     if (f.cover) { const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H; await paintCover(tmp.getContext('2d'), f, W, H); cv.width = W; cv.height = H; cv.getContext('2d').drawImage(tmp, 0, 0); }
     pg.width = W; pg.height = H; drawNotebookPage(pg.getContext('2d'), f, 0, W, H);
@@ -13131,6 +13242,7 @@ async function openNewNotebook() {
     $('#nbStaff').addEventListener('input', (e) => { NB.staff = +e.target.value; nbPreview(); });
     $$('#nbBars button').forEach((b) => b.addEventListener('click', () => { NB.bars = +b.dataset.v; $$('#nbBars button').forEach((x) => x.classList.toggle('on', x === b)); nbPreview(); }));
     $$('#nbColour button').forEach((b) => b.addEventListener('click', () => { NB.paper = b.dataset.v; $$('#nbColour button').forEach((x) => x.classList.toggle('on', x === b)); nbPreview(); }));
+    sizePicker($('#nbSize'), NB.size || 'a4', (k) => { NB.size = k; nbPreview(); });
   }
   // the instrument's own clef first
   if (!NB.touched) NB.tpl = { cello: 'bass', bass: 'bass', viola: 'alto', piano: 'piano', guitar: 'tab', voice: 'treble' }[S.instrument] || (INSTRUMENTS[S.instrument] && INSTRUMENTS[S.instrument].clef) || 'treble';

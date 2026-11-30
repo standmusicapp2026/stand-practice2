@@ -8,6 +8,7 @@ import { pixGet, pixPut, pixHas, pixDel, lightGet, lightPut, lightKeys, lightDel
 const HEAVY = { chain: Promise.resolve(), active: 0, fids: new Set(), lightening: new Set(), bg: null };
 import { db } from './db.js';
 import { drawNotebookPage, drawNotebookNumber, drawCover, PAGE_W as NB_W, PAGE_H as NB_H, PAGE_SHAPES, shapeOf } from './notebook.js';
+import { sizeInfo } from './pagesize.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 // drawn pages kept as pictures: up to this size, and only those slower than this to draw (ms)
@@ -184,7 +185,10 @@ async function openDocumentOne(file, known) {
     const cover = file.cover ? 1 : 0;
     const pages = (file.pages || 1) + cover;
     return {
-      pages, sizes: Array.from({ length: pages }, (_, i) => (i >= cover && shapeOf(file, i - cover) ? [NB_W, Math.round(NB_W * PAGE_SHAPES[shapeOf(file, i - cover)].ratio)] : file.pagesLand && file.pagesLand[i - cover] ? [NB_H, NB_W] : [NB_W, NB_H])), paper: true, cover: !!cover,
+      pages, sizes: Array.from({ length: pages }, (_, i) => { const sh = i >= cover ? shapeOf(file, i - cover) : file.pageSize && file.pageSize !== 'a4' ? file.pageSize : ''; const S = sh && PAGE_SHAPES[sh] ? PAGE_SHAPES[sh] : sh ? sizeInfo(sh) : null;
+        // (a page of its own size: as wide as an A4 page upright, as wide as one turned when sideways)
+        if (S) return S.ratio >= 1 ? [NB_W, Math.round(NB_W * S.ratio)] : [NB_H, Math.round(NB_H * S.ratio)];
+        return file.pagesLand && file.pagesLand[i - cover] ? [NB_H, NB_W] : [NB_W, NB_H]; }), paper: true, cover: !!cover,
       async render(i, canvas, w, h) {
         canvas.width = Math.round(w); canvas.height = Math.round(h);
         const g = canvas.getContext('2d');

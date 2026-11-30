@@ -2992,3 +2992,23 @@ body.phone.dock-on .home { padding-bottom: calc(env(safe-area-inset-bottom, 0px)
 .rev-side > .rev-strip { flex: none; }
 /* (an iPhone upright: the viewer's two buttons as icons, so the score's title can be read) */
 @media (max-width: 430px) { .phv-bar .phv-ink > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .phv-bar .phv-ink { padding-left: 10px; padding-right: 10px; gap: 0; } }
+
+/* ---------- page sizes (a new notebook, a new page, a design, the page on show) ---------- */
+.size-pick { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 8px; }
+.sz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sz-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 11px 0 9px; border-radius: 10px; background: var(--sunk); color: var(--ink); font-size: 13.5px; font-weight: 500; }
+.sz-chip.on { background: var(--accent); color: var(--accent-ink); }
+.sz-ico { display: inline-block; border: 1.6px solid currentColor; border-radius: 2px; opacity: .8; flex: none; }
+.sz-ico.free { width: 14px; height: 14px; border-style: dashed; }
+.sz-ico.own { width: 11px; height: 15px; border-radius: 2px; background: repeating-linear-gradient(0deg, transparent 0 3px, currentColor 3px 4px); opacity: .55; }
+.sz-orient { width: 100%; }
+.sz-orient button { flex: 1; }
+.sz-custom { display: flex; align-items: center; gap: 6px; }
+.sz-custom input { width: 84px; min-height: 34px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); padding: 0 8px; font: 15px var(--font-num); }
+.sz-custom select { min-height: 34px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); padding: 0 6px; font-size: 14px; }
+.sz-x { color: var(--muted); }
+.sz-dims { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.lg-size { margin: 4px 0 6px; }
+.lg-size .lg-lab { display: block; margin-bottom: 4px; }
+.ctl-head.sub { margin-top: 2px; }
+.lg-size .lg-lab { width: auto !important; white-space: nowrap; }

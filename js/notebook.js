@@ -4,14 +4,19 @@
 // Units: points on an A4 page (595 x 842).
 
 export const PAGE_W = 595, PAGE_H = 842;
-// Pages for sharing, in the shapes Instagram shows (height for each unit of width), and the size in
-// pixels a picture of one is made at: a square post, a portrait post (4:5) and a story (9:16).
-export const PAGE_SHAPES = {
-  sq: { label: 'Square post', ratio: 1, px: [1080, 1080], tag: '1:1' },
-  post: { label: 'Portrait post', ratio: 1.25, px: [1080, 1350], tag: '4:5' },
-  story: { label: 'Story', ratio: 16 / 9, px: [1080, 1920], tag: '9:16' },
+// Pages of other sizes (A5, Letter, a slide, the shapes for sharing on Instagram…): pagesize.js.
+// PAGE_SHAPES: the sizes by key (ratio: height for each unit of width; px: the picture's size, for the
+// shapes for sharing and the slides); shapeOf: a page's own size, '' for an upright A4 page.
+import { SIZES, sizeInfo } from './pagesize.js';
+export const PAGE_SHAPES = Object.fromEntries(Object.keys(SIZES).map((k) => [k, sizeInfo(k)]));
+export const shapeOf = (file, pi) => {
+  if (!file) return '';
+  const own = file.pagesShape && file.pagesShape[pi];
+  if (own === 'a4') return '';
+  if (own && sizeInfo(own)) return own;
+  // (a notebook's own size, for the pages that have none of their own; a page turned sideways keeps A4)
+  return file.pageSize && sizeInfo(file.pageSize) && !(file.pagesLand && file.pagesLand[pi]) && file.pageSize !== 'a4' ? file.pageSize : '';
 };
-export const shapeOf = (file, pi) => (file && file.pagesShape && PAGE_SHAPES[file.pagesShape[pi]] ? file.pagesShape[pi] : '');
 const MM = 2.8346;
 
 // ---------- the kinds of paper ----------
@@ -104,7 +109,8 @@ export function drawNotebookNumber(ctx, file, pi, w, h) {
 }
 export function drawNotebookPage(ctx, file, pi, w, h, noNumber = false) {
   // (a page for sharing has no number: it is a picture of its own)
-  if (shapeOf(file, pi)) noNumber = true;
+  const SZ = sizeInfo(shapeOf(file, pi));
+  if (SZ && (SZ.social || SZ.land)) noNumber = true;
   // a page can have its own paper (pages added later)
   if (file.pagesTpl && file.pagesTpl[pi]) file = { ...file, template: file.pagesTpl[pi] };
   const t = PAPER_TYPES[file.template] || PAPER_TYPES.treble;
@@ -114,9 +120,11 @@ export function drawNotebookPage(ctx, file, pi, w, h, noNumber = false) {
     ctx.save(); ctx.fillStyle = paperColor(o); ctx.fillRect(0, 0, w, h); ctx.restore();
     return;
   }
-  const k = w / PAGE_W;
+  let k = w / PAGE_W;
   ctx.save();
   ctx.fillStyle = paperColor(o); ctx.fillRect(0, 0, w, h);
+  // (paper of another size: the A4 sheet's lines made to fit it, as large as the page allows, centred)
+  if (SZ && Math.abs(h / w - PAGE_H / PAGE_W) > 0.01) { k = Math.min(w / PAGE_W, h / PAGE_H); ctx.translate((w - PAGE_W * k) / 2, (h - PAGE_H * k) / 2); }
   ctx.scale(k, k);
   const ink = '#1a1b1f';
   const left = 15 * MM, right = PAGE_W - 15 * MM;
