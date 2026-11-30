@@ -2317,6 +2317,7 @@ body.phone .stat b { font-size: 22px; }
 .lg-pals::-webkit-scrollbar, .lg-fonts::-webkit-scrollbar { display: none; }
 .lg-pals button, .lg-fonts button { flex: none; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px 0 6px; border-radius: 19px; background: var(--surface-solid); border: 1px solid var(--line); font: 600 13px var(--font); color: var(--ink); white-space: nowrap; }
 .lg-fonts button { padding-left: 12px; }
+.lg-lang { flex: 0 1 auto; min-width: 0; max-width: 100%; height: 38px; border-radius: 19px; padding: 0 32px 0 14px; background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) calc(100% - 20px) 16px / 5px 5px no-repeat, linear-gradient(135deg, var(--muted) 50%, transparent 50%) calc(100% - 15px) 16px / 5px 5px no-repeat, var(--surface-solid); border: 1px solid var(--line); font: 600 13px var(--font); color: var(--ink); appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
 .lg-pals button i { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.14); }
 .lg-fonts button b { font-size: 19px; font-weight: 600; line-height: 1; }
 .lg-pals button.on, .lg-fonts button.on { border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent); }

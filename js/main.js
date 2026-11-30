@@ -26,6 +26,7 @@ import { gradePaperSets } from './edgradepapers.js';
 import { theoryWorksheets } from './edworksheets.js';
 import { bookSets } from './edbooks.js';
 import { paperSets } from './edpapers.js';
+import { tplText, tplLang, tplChoice, setTplChoice, loadTpl } from './tpltext.js';
 import { exMusic, openExamDialog } from './exam.js';
 import { refineCutout } from './cutrefine.js';
 import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
@@ -6710,6 +6711,13 @@ const LAYOUT_CATS = [['concert', 'Concerts'], ['career', 'Career'], ['practice',
 // the concerts; the lesson flyer and the teaching week with teaching. The ids stay as they were.)
 const CAT_MOVE = { lessons: 'teach', students: 'teach', 'e-camp': 'teach', cover: 'social' };
 for (const L of LAYOUTS) L.cat = CAT_MOVE[L.k] || (L.cat === 'ensemble' ? 'concert' : L.cat) || 'practice';
+// (the words each design puts on its page in the template language: tpltext.js — measured again when
+// they change, so a longer word in German still fits its place)
+const inTplLang = (items, L) => { const D = layDims(L); let ch = false;
+  const out = items.map((it) => { if (it.t !== 'tb' || !it.txt) return it; const txt = tplText(it.txt); if (txt === it.txt) return it; ch = true; const m = measureTextBox({ ...it, txt }, D[0], D[1]); if (it.rot && it.h) m.y = +(it.y - (m.h - it.h) / 2).toFixed(5); return m; });
+  return ch ? out : items; };
+for (const L of LAYOUTS) { const m0 = L.make, mo = L.more; L.make = () => inTplLang(m0(), L); if (mo) L.more = () => mo().map((p) => inTplLang(p, L)); }
+loadTpl();
 const layCatOf = (L) => L.cat;
 // Every layout in other colours: the same design, its paper, ink and accent moved together to another
 // family (or turned to dark paper). nh/ns: the hue and strength the neutral colours (paper, ink,
@@ -6835,6 +6843,7 @@ let layCat = 'concert';
 const layPages = (L) => [L.make(), ...(L.more ? L.more() : [])];
 const layCount = (L) => (L.more ? 1 + (L.n || L.more().length) : 1);
 async function useLayout(L) {
+  await loadTpl();
   const pageItems = (raw) => { const its = inFonts(inPalette(raw), layFont, layDims(L)); return [...its.filter((x) => x.t === 'bg').map((x) => ({ c2: '', pat: '', ...x })), ...its.filter((x) => x.t !== 'bg')]; };
   const items = inFonts(inPalette(L.make()), layFont, layDims(L));
   const bg = items.filter((x) => x.t === 'bg'), rest = items.filter((x) => x.t !== 'bg');
@@ -6957,7 +6966,7 @@ function buildLayGallery() {
   const g = el('div', 'lg'); g.id = 'layGal'; g.hidden = true;
   g.innerHTML = `<div class="lg-head"><button class="icon-btn" id="lgClose" aria-label="Close"><svg><use href="#i-close"/></svg></button><div class="lg-ht"><h2>Layouts</h2><small>Ready-made pages. Choose the colours and the type for all of them, then tap one.</small></div><input id="lgSearch" type="search" placeholder="Search layouts" autocomplete="off"></div>
     <div class="lg-body"><nav class="lg-cats" id="lgCats"></nav><div class="lg-main" id="lgMain">
-      <div class="lg-theme"><div class="lg-row"><span class="lg-lab">Colours</span><div class="lg-pals" id="lgPals"></div></div><div class="lg-row"><span class="lg-lab">Type</span><div class="lg-fonts" id="lgFonts"></div></div></div>
+      <div class="lg-theme"><div class="lg-row"><span class="lg-lab">Colours</span><div class="lg-pals" id="lgPals"></div></div><div class="lg-row"><span class="lg-lab">Type</span><div class="lg-fonts" id="lgFonts"></div></div><div class="lg-row"><span class="lg-lab">Language</span><select id="lgLang" class="lg-lang" aria-label="Template language" title="Template language"></select></div></div>
       <div class="lg-fmt" id="lgFmt" hidden></div><div class="lg-grid" id="lgGrid"></div><p class="hint lg-empty" id="lgEmpty" hidden></p></div></div>
     <div class="lg-prev" id="lgPrev" hidden><div class="lg-prev-card"><canvas id="lgPrevC"></canvas><div class="lg-prev-side"><b id="lgPrevName"></b><div class="lg-prev-pages" id="lgPrevPages" hidden></div><p class="hint">Everything on it can be changed: tap a word to write your own, a photo place to choose a photo.</p><button class="btn primary" id="lgUse">Add as a new page</button><button class="btn" id="lgPrevClose">Back to the layouts</button></div></div></div>`;
   document.body.append(g);
@@ -6982,6 +6991,12 @@ function buildLayGallery() {
     b.addEventListener('click', () => { layFont = F.k; lgThemeChanged(); });
     $('#lgFonts').append(b);
   }
+  // (the language of the words on the designs: the app's, or any other)
+  { const sel = $('#lgLang'), cur = tplChoice();
+    const o0 = el('option', '', 'Template language: same as the app'); o0.value = 'auto'; sel.append(o0);
+    for (const [code, name] of LANGS) { const o = el('option', '', name); o.value = code; o.setAttribute('translate', 'no'); sel.append(o); }
+    sel.value = cur;
+    sel.addEventListener('change', async () => { setTplChoice(sel.value); await loadTpl(); lgThemeChanged(); }); }
   $('#lgClose').addEventListener('click', () => { g.hidden = true; });
   $('#lgSearch').addEventListener('input', (e) => { LG.q = e.target.value; lgRender(); });
   $('#lgPrevClose').addEventListener('click', () => { $('#lgPrev').hidden = true; });
