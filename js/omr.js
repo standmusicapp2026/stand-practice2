@@ -619,7 +619,7 @@ function groupComps(comps, sp, T) {
   return out;
 }
 // Holes: white areas closed in by ink, the size of the inside of a half or whole note.
-function holeMask(b, w, h, sp) {
+function holeMask(b, w, h, sp, roundOnly = false, boxOut = false, wide = false, lineImg = null) {
   const seen = new Uint8Array(w * h);
   const q = new Int32Array(w * h);
   let qh = 0, qt = 0;
@@ -635,7 +635,22 @@ function holeMask(b, w, h, sp) {
     while (qh < qt) { const k = q[qh++]; const x = k % w, y = (k - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; for (const kk of [k - 1, k + 1, k - w, k + w]) { if (kk < 0 || kk >= b.length || b[kk] || seen[kk]) continue; if (Math.abs((kk % w) - x) > 1) continue; seen[kk] = 1; q[qt++] = kk; } }
     const hw = x1 - x0 + 1, hh = y1 - y0 + 1, n = qt;
     // the inside of a hollow head: small, roundish (not the gap between two beams)
-    const ok = hw <= sp * 1.05 && hh <= sp * 0.9 && hh >= Math.max(2, sp * 0.12) && hw / hh <= 3.4 && n >= 3 && n <= sp * sp * 0.75 && !(hh >= sp * 0.62 && n > hw * hh * 0.88);
+    // (an old engraving's half note is wide, its inside a slit slanting right across it: a little wider,
+    // when it is a slit as tall as a head's inside and filling not much of its box)
+    const slit = (globalThis.__holeSlit ?? 1) && wide && hw <= sp * 1.3 && hh >= sp * 0.6 && n <= hw * hh * 0.5;
+    // (and a large whole note's inside, a little taller than a space: an oval, nothing boxed in by lines)
+    const tallOval = (globalThis.__holeTall ?? 1) && wide && hh <= sp * 1.02 && hw <= sp * 0.8 && n <= hw * hh * 0.8;
+    const ok = (hw <= sp * 1.05 || slit) && (hh <= sp * 0.9 || tallOval) && hh >= Math.max(2, sp * 0.12) && hw / hh <= 3.4 && n >= 3 && n <= sp * sp * 0.75 && !(hh >= sp * 0.62 && n > hw * hh * 0.88)
+      // (only an oval or a slanted slit: a box between two staff lines and two strokes is none)
+      && !(roundOnly && n > hw * hh * 0.8);
+    // (white boxed in by two staff lines — lines running on past it on both sides, above and below —
+    // and two strokes, a head's side and a stem: the space between them, not a head's inside)
+    if (ok && boxOut && hh >= sp * 0.5) {
+      const ext = Math.round(sp * 0.6);
+      const L2 = lineImg || b, run = (y, xa, xb) => { if (y < 0 || y >= h) return 0; let n2 = 0, t = 0; for (let x = Math.max(0, xa); x <= Math.min(w - 1, xb); x++) { t++; if (L2[y * w + x]) n2++; } return t ? n2 / t : 0; };
+      const lineAt = (y) => run(y, x0 - ext, x0 - 1) >= 0.8 && run(y, x1 + 1, x1 + ext) >= 0.8;
+      if (lineAt(y0 - 1) && lineAt(y1 + 1)) continue;
+    }
     if (ok) for (let j = 0; j < qt; j++) mask[q[j]] = 1;
   }
   return mask;
@@ -1219,15 +1234,34 @@ function readStaff(s, ctx, header) {
     // (the right end is the next note, a step away, touching this one: nothing to trim)
     if (heads.some((q) => q !== hd && Math.abs(q.cx - cx2) < sp * 0.7 && Math.abs(q.p - hd.p) === 1 && Math.abs(q.cx - hd.cx) > sp * 1.2)) continue;
     // the tallest stroke in the extra part on the left (the stem of a flat, the uprights of a sharp)
-    let tall = 0;
+    let tall = 0, strokes = 0, inS = false;
     for (let xl = Math.round(hd.left + sp * 0.1); xl <= Math.round(cx2 - rx * 0.9); xl += Math.max(1, Math.round(sp * 0.1))) {
       let a2 = Math.round(hd.cy), z2 = a2;
       while (a2 > 0 && (C[(a2 - 1) * w + xl] || C[(a2 - 1) * w + xl + 1])) a2--;
       while (z2 < h - 1 && (C[(z2 + 1) * w + xl] || C[(z2 + 1) * w + xl + 1])) z2++;
       tall = Math.max(tall, z2 - a2);
+      // (the uprights counted: a sharp or a natural has two, a stem one — centred on the head, as an
+      // accidental is on its note)
+      if (z2 - a2 >= sp * 1.5 && Math.abs((a2 + z2) / 2 - hd.cy) < sp * 0.6) { if (!inS) strokes++; inS = true; } else inS = false;
     }
     if (tall < sp * 1.5) continue;
+    hd.trimAcc = strokes >= 2;
     hd.cx = cx2; hd.left = Math.round(hd.right - rx * 2.04); hd.wRow = hd.right - hd.left + 1; hd.trimmed = true;
+    // (the oval found took in the accidental's inside too, its middle pulled off the head's: the
+    // head's own ink, down its middle, says where it is)
+    if (globalThis.__trimRecentre ?? 1) {
+      const mids = [];
+      for (const fx of [-0.35, 0, 0.35]) {
+        const x = Math.round(cx2 + fx * rx); let y = Math.round(hd.cy);
+        if (!B[y * w + x]) { let k = 1; while (k < sp * 0.5 && !B[(y - k) * w + x] && !B[(y + k) * w + x]) k++; if (k >= sp * 0.5) continue; y = B[(y - k) * w + x] ? y - k : y + k; }
+        let a2 = y, z2 = y; while (a2 > 0 && B[(a2 - 1) * w + x]) a2--; while (z2 < h - 1 && B[(z2 + 1) * w + x]) z2++;
+        if (z2 - a2 + 1 >= sp * 0.7 && z2 - a2 + 1 <= sp * 1.6) mids.push((a2 + z2) / 2);
+      }
+      if (mids.length >= 2) {
+        mids.sort((u, v) => u - v); const my = mids[mids.length >> 1], p2 = Math.round(pAt(s, my, cx2));
+        if (Math.abs(p2 - hd.p) === 1 && mids.every((m) => Math.abs(m - my) < sp * 0.3)) { hd.p = p2; hd.cy = yAt(s, p2, cx2); }
+      }
+    }
   }
   if (TR && typeof heads !== 'undefined') trk(595, heads);
   // two readings of the same head (trimmed to one place): keep one
@@ -1255,6 +1289,9 @@ function readStaff(s, ctx, header) {
   // hollow: a hole in the middle of the head, not one beside it (a flag curling back to the head)
   const holeAt = (hd) => {
     let inn = 0, out = 0;
+    // (measured from the middle of the head's widest row, when known: the oval found may sit a little to
+    // one side of it, and a slanting hole, cut by a staff line, reaches out to both sides)
+    const hcx = (globalThis.__holeMid ?? 1) && hd.wRow && hd.right > hd.left ? (hd.left + hd.right) / 2 : hd.cx;
     // the hole of a head stacked just above or below (a chord) is not 'beside' this one
     const others = heads.filter((q) => q !== hd && Math.abs(q.cx - hd.cx) < sp * 1.6 && Math.abs(q.cy - hd.cy) < sp * 1.6);
     // (the pieces of the head's own hole, a staff line across it, count as inside wherever they reach)
@@ -1263,25 +1300,26 @@ function readStaff(s, ctx, header) {
     const onLine = ((hd.p % 2) + 2) % 2 === 0 && ((hd.p >= 0 && hd.p <= 8) || ((globalThis.__ledgerHole ?? 1) && hd.p >= -8 && hd.p <= 16)), lineY = onLine ? yAt(s, hd.p, hd.cx) : 0;
     const own = new Set(), HLab = onLine ? ctx.holeLab : null, HC = ctx.holeComps;
     if (HLab) for (let dy = -Math.round(ry); dy <= Math.round(ry); dy++) for (let dx = -Math.round(rx); dx <= Math.round(rx); dx++) {
-      const x = Math.round(hd.cx) + dx, y = Math.round(hd.cy) + dy; if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      const x = Math.round(hcx) + dx, y = Math.round(hd.cy) + dy; if (x < 0 || y < 0 || x >= w || y >= h) continue;
       const id = HLab[y * w + x]; if (id < 0 || own.has(id)) continue;
       const c = HC[id]; if (!c) continue;
       const ccx = (c.x0 + c.x1) / 2, ccy = (c.y0 + c.y1) / 2;
       // (on a ledger line, the head's middle is read off the line sticking out beside it: the hole
       // may sit further to one side, as far as a whole note is wide)
       const kx = hd.p < 0 || hd.p > 8 ? 1.45 : 1;
-      if (((ccx - hd.cx) / (rx * 0.9 * kx)) ** 2 + ((ccy - hd.cy) / (ry * 1.3)) ** 2 <= 1 && c.w <= rx * 1.7 && c.h <= ry * 1.7 && c.x0 >= hd.cx - rx * 1.1 * kx && c.x1 <= hd.cx + rx * 1.1 * kx && c.y0 >= hd.cy - ry * 1.6 && c.y1 <= hd.cy + ry * 1.6 && (Math.abs(c.y1 - lineY) <= T + 2 || Math.abs(c.y0 - lineY) <= T + 2)) own.add(id);
+      if (((ccx - hcx) / (rx * 0.9 * kx)) ** 2 + ((ccy - hd.cy) / (ry * 1.3)) ** 2 <= 1 && c.w <= rx * 1.7 && c.h <= ry * 1.7 && c.x0 >= hcx - rx * 1.1 * kx && c.x1 <= hcx + rx * 1.1 * kx && c.y0 >= hd.cy - ry * 1.6 && c.y1 <= hd.cy + ry * 1.6 && (Math.abs(c.y1 - lineY) <= T + 2 || Math.abs(c.y0 - lineY) <= T + 2)) own.add(id);
     }
     // (both halves, one each side of the line)
     if (own.size) { const cs = [...own].map((id) => HC[id]); if (!(cs.some((c) => Math.abs(c.y1 - lineY) <= T + 2 && c.y0 < lineY) && cs.some((c) => Math.abs(c.y0 - lineY) <= T + 2 && c.y1 > lineY))) own.clear(); }
     // (a head as wide as a whole note: its hole is wider too)
     const kw = (globalThis.__wideHole ?? 1) && hd.wRow > sp * 1.6 && !hd.stem ? 1.4 : 1;
     for (let dy = -Math.round(sp * 0.9); dy <= Math.round(sp * 0.9); dy++) for (let dx = -Math.round(sp * 1.0); dx <= Math.round(sp * 1.0); dx++) {
-      const x = Math.round(hd.cx) + dx, y = Math.round(hd.cy) + dy; if (x < 0 || y < 0 || x >= w || y >= h || !holes[y * w + x]) continue;
+      const x = Math.round(hcx) + dx, y = Math.round(hd.cy) + dy; if (x < 0 || y < 0 || x >= w || y >= h || !holes[y * w + x]) continue;
       if ((dx / (rx * 0.85 * kw)) ** 2 + (dy / (ry * 1.1)) ** 2 <= 1 || (HLab && own.has(HLab[y * w + x]))) inn++;
       else if (!others.some((q) => ((x - q.cx) / (rx * 0.85)) ** 2 + ((y - q.cy) / (ry * 1.1)) ** 2 <= 1)) out++;
     }
     if (TR && Math.abs(hd.cx - TR.x) < sp * 0.8) TR.log.push(['holeAt', inn, out, Math.round(hd.cx), Math.round(hd.cy), rx, ry]);
+    hd.holeIn = inn; hd.holeOut = out;
     return inn >= Math.max(3, sp * sp * 0.025) && out < inn * 0.7;
   };
   for (const hd of heads) hd.hollow = hd.ringHead || holeAt(hd);
@@ -1417,10 +1455,12 @@ function readStaff(s, ctx, header) {
   // Old engravings have beams far thicker than today's (about 0.8 of a staff space, not 0.5), and two
   // of them close together read as one run of ink as long as three thin ones. The beams of this staff
   // are measured first; when they are thick, each run is counted by their own thickness.
-  beamUnit = null;
+  beamUnit = null; beamStaff = (globalThis.__beamLine ?? 1) ? s : null; beamT = T;
   if (!globalThis.__noBeamUnit) {
     beamProbe = [];
-    for (const hd of heads) if (hd.stem) beamsOf(C, w, h, hd.stem, sp);
+    // (not the beams of small notes — a cue, grace notes — which are thinner)
+    const hw0 = heads.filter((hd) => hd.wRow && !hd.hollow).map((hd) => hd.wRow).sort((a, b2) => a - b2), hwM = hw0.length >= 3 ? hw0[Math.floor(hw0.length * 0.75)] : 0;
+    for (const hd of heads) if (hd.stem && !((globalThis.__unitBig ?? 1) && hwM && hd.wRow && hd.wRow < hwM * 0.85)) beamsOf(C, w, h, hd.stem, sp);
     const singles = beamProbe.filter((v) => v >= 0.3 && v <= 1.25).sort((a, b2) => a - b2);
     beamProbe = null;
     if (singles.length >= 8) { const m = singles[singles.length >> 1]; if (m > 0.66) beamUnit = m; }
@@ -1431,6 +1471,52 @@ function readStaff(s, ctx, header) {
     hd.kind = hd.hollow ? (hd.stem ? 'half' : 'whole') : (hd.wRow > sp * 1.6 && !hd.stem ? 'whole' : 'black');
     hd.x = hd.left; hd.y = hd.cy; hd.w = hd.right - hd.left + 1;
   }
+  // (a 'half note' with two beams on a short stem is the white between a pair of grace notes' beams,
+  // not a note: a half note has no beams — and a tremolo's strokes cross a stem of full length)
+  if (globalThis.__halfBeams ?? 1) heads = heads.filter((hd) => !(hd.kind === 'half' && hd.beams >= 2 && hd.stem && hd.stem.len < sp * 2.6));
+  // (a 'half note' on a short stem that is one shape with it about two spaces tall, shaped as a digit:
+  // the bowl of a time signature's 6 or 9, its hole now seen, not a note)
+  if (globalThis.__digitHalf ?? 1) heads = heads.filter((hd) => {
+    if (hd.kind !== 'half' || !hd.stem || hd.stem.len > sp * 3.4) return true;
+    const q = compsC.find((c) => c.x0 <= hd.cx && c.x1 >= hd.cx && c.y0 <= hd.cy && c.y1 >= hd.cy);
+    if (!q || q.h > sp * 4.8 || q.h < sp * 1.4 || q.w > sp * 1.8) return true;
+    const DG = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9'];
+    const dig = (y0, y1) => { const k = classifyLoose(shapeOf(C, w, q.x0, y0, q.x1, y1, sp, labC, q.id), DG)[0]; return !!(k && k.d < 0.3 && k.cls !== 'd1'); };
+    // (the two digits of a time, one over the other, read as one shape: each half a digit)
+    if (q.h > sp * 3.2) { if (Math.abs(q.y0 - yAt(s, 8, hd.cx)) > sp * 0.45 || Math.abs(q.y1 - yAt(s, 0, hd.cx)) > sp * 0.45) return true; const ym = Math.round((q.y0 + q.y1) / 2); return !(dig(q.y0, ym) && dig(ym + 1, q.y1)); }
+    if (q.h > sp * 2.6) return true;
+    return !dig(q.y0, q.y1);
+  });
+  // (a 'head' off the staff inside a drawn box — a rehearsal letter's frame, the B's bowls its holes —
+  // is no note: the box's top and bottom edges run straight across it, the full width of the shape)
+  if (globalThis.__boxedHead ?? 1) heads = heads.filter((hd) => {
+    if (hd.p >= -1 && hd.p <= 9) return true;
+    const cx = Math.round(hd.cx), cy = Math.round(hd.cy), R = Math.round(sp * 2.2), L = Math.round(sp * 0.9);
+    const ink = (x, y) => x >= 0 && y >= 0 && x < w && y < h && B[y * w + x];
+    // (a straight edge: a row of ink at least 1.4 spaces long through the column, or a column as tall)
+    const hEdge = (dir) => { for (let k = Math.round(sp * 0.4); k <= R; k++) { const y = cy + dir * k; let n = 0; for (let x = cx - L; x <= cx + L; x++) if (ink(x, y) || ink(x, y + 1)) n++; if (n >= L * 2 * 0.85) return y; } return null; };
+    // (a frame's side stands clear of the staff: a barline or a stem runs on into it)
+    const inStaff = (x) => { const yl = Math.round(yAt(s, hd.p > 9 ? 8 : 0, x)), dir = hd.p > 9 ? 1 : -1; let y = cy; while (y !== yl && (ink(x, y) || ink(x - 1, y) || ink(x + 1, y))) y += dir; return y === yl; };
+    const vEdge = (dir) => { for (let k = Math.round(sp * 0.4); k <= R; k++) { const x = cx + dir * k; let n = 0; for (let y = cy - L; y <= cy + L; y++) if (ink(x, y) || ink(x - 1, y) || ink(x + 1, y)) n++; if (n >= L * 2 * 0.75 && !inStaff(x)) return x; } return null; };
+    const yt = hEdge(-1), yb = hEdge(1), xl = vEdge(-1), xr = vEdge(1);
+    if (yt === null || yb === null || xl === null || xr === null) return true;
+    // (and closed: each edge runs the whole way from corner to corner)
+    const rowOk = (y) => { let n = 0; for (let x = xl; x <= xr; x++) if (ink(x, y) || ink(x, y - 1) || ink(x, y + 1)) n++; return n >= (xr - xl + 1) * 0.9; };
+    const colOk = (x) => { let n = 0; for (let y = yt; y <= yb; y++) if (ink(x, y) || ink(x - 1, y) || ink(x + 1, y)) n++; return n >= (yb - yt + 1) * 0.85; };
+    return !(rowOk(yt) && rowOk(yb) && colOk(xl) && colOk(xr));
+  });
+  // (a filled 'head' with no stem whose top or bottom edge is flat, as wide as it is anywhere: a whole
+  // or half rest's block, printed fat in a dark scan, not a note)
+  if (globalThis.__blockHead ?? 1) heads = heads.filter((hd) => {
+    if (hd.stem || hd.hollow || hd.kind !== 'black') return true;
+    const x0 = Math.round(hd.left), x1 = Math.round(hd.right), ws = [];
+    for (let y = Math.round(hd.cy - sp * 0.75); y <= Math.round(hd.cy + sp * 0.75); y++) { if (y < 0 || y >= h) continue; let n = 0; for (let x = x0; x <= x1; x++) if (C[y * w + x]) n++; ws.push(n); }
+    const mx = Math.max(...ws); if (mx < sp * 0.9) return true;
+    const rows = ws.filter((n) => n > mx * 0.15); if (rows.length < 3) return true;
+    const first = ws.findIndex((n) => n > mx * 0.15), last = ws.length - 1 - [...ws].reverse().findIndex((n) => n > mx * 0.15);
+    const flat = (k) => ws[k] >= mx * 0.85 && ws[k + (k === first ? 1 : -1)] >= mx * 0.85;
+    return !(flat(first) || flat(last)) || last - first + 1 > sp * 1.0;
+  });
   // a stem run on past its beams into something beyond (a dynamic, a note below): its beams are
   // where its beamed neighbours' stems end
   for (const hd of heads) {
@@ -1594,7 +1680,8 @@ function readStaff(s, ctx, header) {
   }));
   // the end of a beam read as a head, its 'stem' the stem of the note at the other end: on one
   // stroke with that note, where that note's beams are
-  const beamSide = (hd) => [-1, 1].some((sd) => { let n = 0, t = 0; for (let k = 0.3; k <= 1.2; k += 0.1) { t++; const x = Math.round(sd < 0 ? hd.left - k * sp : hd.right + k * sp); let hit = false; for (let dy = -0.25; dy <= 0.25 && !hit; dy += 0.125) { const y = Math.round(hd.cy + dy * sp); if (x >= 0 && x < w && y >= 0 && y < h && C[y * w + x]) hit = true; } if (hit) n++; } return n >= t * 0.75; });
+  // (a head trimmed off the accidental in front of it has that sign's ink on its left: only its right counts)
+  const beamSide = (hd) => ((globalThis.__beamSideTrim ?? 0) && hd.trimAcc && hd.p >= 0 && hd.p <= 8 && !onBeams(hd) ? [1] : [-1, 1]).some((sd) => { let n = 0, t = 0; for (let k = 0.3; k <= 1.2; k += 0.1) { t++; const x = Math.round(sd < 0 ? hd.left - k * sp : hd.right + k * sp); let hit = false; for (let dy = -0.25; dy <= 0.25 && !hit; dy += 0.125) { const y = Math.round(hd.cy + dy * sp); if (x >= 0 && x < w && y >= 0 && y < h && C[y * w + x]) hit = true; } if (hit) n++; } return n >= t * 0.75; });
   // (or one lying on the beams between two stems of a group)
   const onBeams = (hd) => heads.some((a) => a !== hd && a.stem && a.bg != null && heads.some((b) => b !== hd && b !== a && b.stem && b.bg === a.bg && a.stem.x < hd.cx - sp * 0.2 && b.stem.x > hd.cx + sp * 0.2 && b.stem.x - a.stem.x < sp * 4 && Math.abs(hd.cy - (a.stem.end + ((b.stem.end - a.stem.end) * (hd.cx - a.stem.x)) / (b.stem.x - a.stem.x))) < sp * 0.8 && beamInk(a, b)));
   // (ink all the way along the beam line from one stem to the other)
@@ -1630,14 +1717,20 @@ function readStaff(s, ctx, header) {
   // a 'whole note' that is part of a taller shape is a sign: the C (or cut C) of the time, a clef's curl
   heads = heads.filter((hd) => {
     if (hd.stem || !hd.hollow) return true;
-    let tallest = 0;
+    let tallest = 0, tallD = 0, thick = 0;
     for (const fx of [-0.8, 0.8]) for (const fy of [-0.3, 0, 0.3]) {
       const x = Math.round(hd.cx + fx * rx), y = Math.round(hd.cy + fy * sp); if (x < 0 || y < 0 || x >= w || y >= h) continue;
-      const id = labC[y * w + x]; if (id < 0) continue;
-      const g = compsC[ctx.groupOf[id]]; if (g) tallest = Math.max(tallest, g.h);
+      const id = labC[y * w + x]; if (id >= 0) { const g = compsC[ctx.groupOf[id]]; if (g) tallest = Math.max(tallest, g.h); }
+      if (ctx.labD && ctx.compsD) { const d = ctx.labD[y * w + x]; if (d >= 0 && ctx.compsD[d]) { tallD = Math.max(tallD, ctx.compsD[d].h); thick++; } }
     }
     // (a breve's own side strokes stand a little taller than its ring)
-    return tallest <= sp * (hd.breve ? 2.0 : 1.5);
+    if (tallest <= sp * (hd.breve ? 2.0 : 1.5)) return true;
+    // (or with a clear round hole, a good deal of white closed in, in a shape not much taller than a
+    // head with a tie or slur on it: no clef's curl — far taller — and no C of a time, which is open)
+    if ((globalThis.__wholeHole ?? 1) && tallest <= sp * 2.6 && hd.holeIn >= sp * sp * 0.25 && hd.holeOut < hd.holeIn * 0.7 && hd.wRow >= sp * 1.3) return true;
+    // (measured on the thick ink only, a wide one: the ledger lines a whole note sits on, and the ties
+    // to it, are thin and join it into a taller shape — three tied whole notes over the staff were lost)
+    return !!(globalThis.__wholeThick ?? 1) && thick >= 2 && tallD >= sp * 0.8 && tallD <= sp * 1.5 && hd.wRow >= sp * 1.45;
   });
   if (TR && typeof heads !== 'undefined') trk(713, heads);
   // without a stem only a whole note (wide) is a note
@@ -2051,8 +2144,9 @@ function readStaff(s, ctx, header) {
       const rowsFull = () => { let full = 0; for (let y = c.y0; y <= c.y1; y++) { let n = 0; for (let x = c.x0; x <= c.x1; x++) if (lab[y * w + x] === c.id) n++; if (n >= c.w * 0.85) full++; } if (full < c.h * 0.9) return false; let fc = 0; for (let x = c.x0; x <= c.x1; x++) { let n = 0; for (let y = c.y0; y <= c.y1; y++) if (lab[y * w + x] === c.id) n++; if (n >= c.h * 0.85) fc++; } return fc >= c.w * 0.9; };
       if (Math.abs(c.y0 - (l6 - T / 2)) < sp * 0.3) t = 1; else if (Math.abs(c.y1 - (l4 + T / 2)) < sp * 0.3) t = 2;
       // (moved up or down, as in a part with two voices or a rest set out of the way: hanging from
-      // another line it is a whole rest, sitting on one a half rest)
-      else if ((globalThis.__restAnyLine ?? 1) && c.h >= sp * 0.3 && rowsFull()) for (const lp of [8, 2, 0, 10, -2]) {
+      // another line it is a whole rest, sitting on one a half rest — a shape of its own, not the
+      // thick crown of a tie or slur where it grazes a line)
+      else if ((globalThis.__restAnyLine ?? 1) && c.h >= sp * 0.3 && !((globalThis.__restAnyLineC ?? 1) && img !== C) && rowsFull()) for (const lp of [8, 2, 0, 10, -2]) {
         const ly = yAt(s, lp, c.x0);
         if (Math.abs(c.y0 - (ly - T / 2)) < sp * 0.2 && lp >= 0) { t = 1; break; }
         if (Math.abs(c.y1 - (ly + T / 2)) < sp * 0.2 && lp <= 8) { t = 2; break; }
@@ -2329,7 +2423,10 @@ function readStaff(s, ctx, header) {
       }
     }
     // time signatures: two digits one above the other, filling the staff, with no note there
-    const digitsIn = cands.filter((c) => !used.has(c) && !c.cut && c.h > sp * 1.1 && c.h < sp * 2.8 && c.w > sp * 0.6 && c.w < sp * 2.6 && !noteIn(c.x0, c.x1, c.y0, c.y1));
+    // (not the strokes of a double barline, thick and thin, read with the lines between them: an
+    // upright edge straight down the whole height on both sides, as no digit has)
+    const barPair = (c) => { if (!(globalThis.__timeBarPair ?? 1)) return false; const full = (x) => { let n = 0; for (let y = c.y0; y <= c.y1; y++) if (C[y * w + x] || C[y * w + x - 1] || C[y * w + x + 1]) n++; return n >= c.h * 0.92; }; return full(c.x0 + 1) && full(c.x1 - 1); };
+    const digitsIn = cands.filter((c) => !used.has(c) && !c.cut && c.h > sp * 1.1 && c.h < sp * 2.8 && c.w > sp * 0.6 && c.w < sp * 2.6 && !noteIn(c.x0, c.x1, c.y0, c.y1) && !barPair(c));
     for (const a of digitsIn) {
       if (used.has(a)) continue;
       const pa = pAt(s, (a.y0 + a.y1) / 2, a.x0);
@@ -2378,7 +2475,7 @@ function readStaff(s, ctx, header) {
       if (used.has(c) || c.w < sp * 0.8 || c.w > sp * 2.6 || c.h < sp * 3.4 || c.h > sp * 4.9) continue;
       const pt = pAt(s, c.y0, c.x0), pb = pAt(s, c.y1, c.x0);
       if (pt < 7.4 || pt > 9.4 || pb > 0.6 || pb < -1.4) continue;
-      if (noteIn(c.x0, c.x1, c.y0, c.y1)) continue;
+      if (noteIn(c.x0, c.x1, c.y0, c.y1) || barPair(c)) continue;
       const ym = yAt(s, 4, (c.x0 + c.x1) / 2);
       const half = (ya, yb) => { const ids = Array.isArray(c.id) ? c.id : [c.id]; let x0 = Infinity, x1 = -1, y0 = Infinity, y1 = -1; for (let y = Math.max(0, Math.round(ya)); y <= Math.min(h - 1, Math.round(yb)); y++) for (let x = c.x0; x <= c.x1; x++) { const k2 = y * w + x; if (C[k2] && ids.includes(labC[k2])) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } } return x1 < 0 ? null : { x0, x1, y0, y1, ids }; };
       const up = half(c.y0, ym - T / 2 - 1), dn = half(ym + T / 2 + 1, c.y1);
@@ -2624,7 +2721,17 @@ function readStaff(s, ctx, header) {
       const m = (a + z) / 2;
       const W = (why) => { if (globalThis.__multiDbg) console.log('DBG multiAny', Math.round(a), Math.round(z), why); };
       if (z - a < sp * 2.5) continue;
-      if (heads.some((hd) => hd.cx > a && hd.cx < z)) { W('heads'); continue; }
+      // (a 'whole note' over the staff that is a digit — the bowl of a 5, 6, 8 or 9 closes a hole —
+      // standing alone over the bar: the number of bars, no note)
+      const digitHead = (hd) => {
+        if (!(globalThis.__multiDigitHead ?? 1) || hd.stem || hd.kind === 'black' || hd.p < 10) return false;
+        const q = compsC.find((c) => c.x0 <= hd.cx && c.x1 >= hd.cx && c.y0 <= hd.cy && c.y1 >= hd.cy);
+        if (!q || q.h < sp * 1.1 || q.h > sp * 2.6 || q.w > sp * 1.8 || q.w > q.h * 1.0 || q.y1 > yAt(s, 8, hd.cx) - sp * 0.25) return false;
+        const k = classifyLoose(shapeOf(C, w, q.x0, q.y0, q.x1, q.y1, sp, labC, q.id), ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9'])[0];
+        return !!(k && k.d < 0.3);
+      };
+      const inBar = heads.filter((hd) => hd.cx > a && hd.cx < z);
+      if (inBar.length && !inBar.every(digitHead)) { W('heads'); continue; }
       if (rests.some((r) => r.multi && r.cx > a && r.cx < z)) { W('has multi'); continue; }
       // (nor a stem: a stroke two and a half spaces tall or more, thin, inside the bar — a note there)
       // (the thin line of a double barline at either end of the bar, from the top line to the bottom
@@ -2671,6 +2778,7 @@ function readStaff(s, ctx, header) {
       if (!okAll || n < 2 || n > 199) { one1(); W('digit class ' + n + ' ' + ds.map((q) => { const k = one(q, q.x0, q.x1); return k && k.cls + ':' + k.d.toFixed(2); }).join(',')); continue; }
       for (let k = rests.length - 1; k >= 0; k--) if (rests[k].cx > a && rests[k].cx < z) rests.splice(k, 1);
       rests.push({ x: Math.round(m - sp), t: 1, cx: m, w: sp * 2, dots: 0, multi: n });
+      if (inBar.length) heads = heads.filter((hd) => !inBar.includes(hd));
       if (ctx.dbg) (ctx.trace = ctx.trace || []).push({ multi: n, x: m, any: true });
     }
   }
@@ -2846,7 +2954,9 @@ function stemOf(C, w, h, hd, rx, sp, gapK = 0.24, oneSide = false) {
   return best;
 }
 // how thick a beam is on this staff, in staff spaces, when beams are thick (null: as usual)
-let beamUnit = null, beamProbe = null;
+// (the staff being read, for beamsOf: a thick beam lying along a staff line runs into it, one run of
+// ink as long as two beams)
+let beamUnit = null, beamProbe = null, beamStaff = null, beamT = 0;
 function beamsOf(C, w, h, stem0, sp) {
   const dir = stem0.up ? 1 : -1;     // from the end of the stem back toward the head
   // a stem in the middle of a beamed group may seem to end at the first beam it meets: its real
@@ -2863,7 +2973,13 @@ function beamsOf(C, w, h, stem0, sp) {
   const runs = (x, merge) => {
     if (x < 0 || x >= w) return 0;
     let y = Math.round(stem.end - dir * sp * 0.35), n = 0, inRun = false, len = 0, firstAt = null, gapAfter = 0;
+    let runEnd = 0;
     const count = (L) => {
+      // (a staff line along one edge of the run: the line's own rows are no beam)
+      if (merge && beamStaff && L > sp * 0.95 && L < sp * 1.5) {
+        const ya = Math.min(runEnd, runEnd - dir * (L - 1)), yb = Math.max(runEnd, runEnd - dir * (L - 1));
+        for (let lp = 0; lp <= 8; lp += 2) { const ly = yAt(beamStaff, lp, x); if (Math.abs(ly - ya) <= beamT + 1 || Math.abs(ly - yb) <= beamT + 1) { L -= beamT + 1; break; } }
+      }
       if (merge && beamProbe) beamProbe.push(L / sp);
       if (L < sp * 0.2) return 0;
       if (!merge) return 1;
@@ -2874,7 +2990,7 @@ function beamsOf(C, w, h, stem0, sp) {
     for (let k = 0; k < sp * 3; k++, y += dir) {
       if (y < 0 || y >= h) break;
       const d = C[y * w + x] || C[y * w + x + 1];
-      if (d) { if (!inRun) { inRun = true; len = 0; if (firstAt === null) firstAt = k; } len++; gapAfter = 0; }
+      if (d) { if (!inRun) { inRun = true; len = 0; if (firstAt === null) firstAt = k; } len++; gapAfter = 0; runEnd = y; }
       else { if (inRun) { inRun = false; n += count(len); } if (firstAt !== null && ++gapAfter > sp * 0.7) break; }
     }
     if (inRun) n += count(len);
@@ -3698,6 +3814,34 @@ async function analyseOnce(canvas, dbg, sub = false, opts = {}) {
   // holes are looked for with a darker threshold, so the middle of a soft-edged half note stays open
   const Bthin = new Uint8Array(w * h); { const G = B.gray, t2 = B.th2; for (let i = 0; i < Bthin.length; i++) Bthin[i] = B[i] && G[i] < t2 ? 1 : 0; }
   const holes = holeMask(Bthin, w, h, sp);
+  // (and with the usual threshold: a picture drawn smaller than its scan has grey staff lines, which
+  // the darker threshold breaks — the inside of a half note sitting against a line then ran out
+  // through it, and the note was lost: an engraved Peters part lost a half note in every other bar)
+  if (globalThis.__holesB ?? 1) {
+    const hb = holeMask(B, w, h, sp, !!(globalThis.__holesRound ?? 0), !!(globalThis.__holeBox ?? 1), true);
+    // (only a hole with a head's width of ink round it, along its middle row: white closed in between
+    // a head and a sign or a stem beside it would join them into one wide blob)
+    const HB = label(hb, w, h);
+    for (const c of HB.comps) {
+      if (globalThis.__holeRun ?? 1) {
+        // (a ring as thick on one side as on the other may be as wide as a whole note)
+        const y = (c.y0 + c.y1) >> 1; let l = -1, r = -1;
+        for (let x = c.x0; x <= c.x1; x++) if (HB.lab[y * w + x] === c.id) { if (l < 0) l = x; r = x; }
+        if (l < 0) { l = c.x0; r = c.x1; }
+        let a = l, z = r;
+        while (a > 0 && B[y * w + a - 1]) a--;
+        while (z < w - 1 && B[y * w + z + 1]) z++;
+        const even = Math.abs((l - a) - (z - r)) <= Math.max(3, sp * 0.3);
+        if (z - a + 1 > sp * (even ? 2.1 : 1.5)) continue;
+        // (white between two beams, closed in by the stems on both sides: each stem runs on well past it)
+        if (globalThis.__holeStems ?? 1) {
+          const stemOut = (x) => { for (const dir of [-1, 1]) { let n = 0; for (let k = 1; k <= Math.round(sp * 1.2); k++) { const yy = dir < 0 ? c.y0 - k : c.y1 + k; if (yy < 0 || yy >= h) break; if (B[yy * w + x] || B[yy * w + x - 1] || B[yy * w + x + 1]) n++; else break; } if (n >= sp * 1.1) return true; } return false; };
+          if (stemOut(Math.max(1, c.x0 - 2)) && stemOut(Math.min(w - 2, c.x1 + 2))) continue;
+        }
+      }
+      for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) if (HB.lab[y * w + x] === c.id) holes[y * w + x] = 1;
+    }
+  }
   const HL = label(holes, w, h), holeComps = HL.comps;
   // filled heads: ink plus holes, without the lines, opened with a disc
   const F0 = new Uint8Array(w * h); for (let i = 0; i < F0.length; i++) F0[i] = B[i] || holes[i] ? 1 : 0;
@@ -4028,7 +4172,7 @@ async function analyseOnce(canvas, dbg, sub = false, opts = {}) {
       clef: s.clef, key: s.key, time: s.time, timeAlt: s.timeAlt,
       slurs: marks.slurs[read.indexOf(s)] || [], hairpins: (marks.hairpins && marks.hairpins[read.indexOf(s)]) || [],
       ottavas: ((marks.ottavas && marks.ottavas[read.indexOf(s)]) || []).map((o) => ({ x0: back(o.x0, s.top)[0], x1: back(o.x1, s.top)[0], shift: o.shift })),
-      texts: ((marks.texts && marks.texts[read.indexOf(s)]) || []).map((t) => { const [x0, y0] = back(t.x0, t.y0), [x1, y1] = back(t.x1, t.y1); return { x0, y0, x1, y1, above: t.above }; }),
+      texts: ((marks.texts && marks.texts[read.indexOf(s)]) || []).map((t) => { const [x0, y0] = back(t.x0, t.y0), [x1, y1] = back(t.x1, t.y1); return { x0, y0, x1, y1, above: t.above, ...(t.beat ? { beat: t.beat, ...(t.dotted ? { dotted: true } : {}) } : {}) }; }),
       heads: s.heads.map((hd) => { const [x, y] = back(hd.left, hd.cy); return { x, y, p: hd.p, kind: hd.kind, acc: hd.acc, dots: hd.dots, beams: hd.beams, w: hd.w / f, sc: hd.sc, id: hd.id, art: hd.art || [], fing: hd.fing || null, dyn: hd.dyn || null, tieTo: hd.tieTo, grace: hd.grace || null, tup3: !!hd.tup3, tupN: hd.tupN || 0, tupG: hd.tupG || 0, bg: hd.bg ?? null, ...(hd.breve ? { breve: true } : {}), stem: hd.stem ? { x: back(hd.stem.x, hd.stem.end)[0], up: hd.stem.up, len: hd.stem.len / f, end: back(hd.stem.x, hd.stem.end)[1] } : null }; }),
       rests: s.rests.map((r) => ({ x: back(r.x, s.top)[0], t: r.t, w: r.w / f, dots: r.dots, multi: r.multi || 0, ...(r.y !== undefined ? { y: back(r.cx ?? r.x, r.y)[1] } : {}) })),
       bars: s.bars.map((b) => ({ ...b, x: back(b.x, (s.top + s.bottom) / 2)[0], w: b.w / f })),
@@ -4125,7 +4269,7 @@ export function staffEvents(st, opts = {}) {
     const fing = group.map((g) => g.fing).filter(Boolean).join(' ') || null, dyn = (group.find((g) => g.dyn) || {}).dyn || null;
     items.push({ up: lead.stem ? !!lead.stem.up : null, x: Math.min(...group.map((g) => g.x)), t, dots: Math.max(...group.map((g) => g.dots || 0)), ps: [...new Set(group.map((g) => g.p))].sort((a, b) => a - b), acc, beamed: beams > 0 && !!lead.stem,
       ids: group.map((g) => g.id), tiesTo: group.filter((g) => g.tieTo !== undefined).map((g) => ({ p: g.p, to: g.tieTo })), art, fing, dyn, tup3: group.some((g) => g.tup3),
-      grace: (group.find((g) => g.grace) || {}).grace || null, small: !!headW && group.every((g) => g.w && g.w < headW * 0.8),
+      grace: (group.find((g) => g.grace) || {}).grace || null, small: !!headW && group.every((g) => g.w && g.w < headW * 0.85),
       tupN: Math.max(...group.map((g) => g.tupN || 0)), tupG: (group.find((g) => g.tupG) || {}).tupG || 0, bg: beams > 0 && lead.stem ? lead.bg : null });
   }
   // ties and slurs from head to head become marks on the events
@@ -4143,7 +4287,8 @@ export function staffEvents(st, opts = {}) {
   items.sort((a, b) => a.x - b.x);
   // rest dots
   const bars = [];
-  const lines = st.bars.map((b) => b.x).filter((x) => x > (items[0] ? items[0].x - sp * 2 : 0));
+  const head0 = (st.startX !== undefined ? st.startX : st.x0) + sp * 1.5;
+  const lines = st.bars.map((b) => b.x).filter((x) => x > (items[0] ? ((globalThis.__emptyBars ?? 1) ? Math.min(items[0].x - sp * 2, head0) : items[0].x - sp * 2) : 0));
   // the clef in force at each note (a clef change along the line), and the changes at the start
   // of each bar (bars.meta: { clef, time }); a change after the last note belongs to the next bar
   // (bars.after)
@@ -4154,19 +4299,27 @@ export function staffEvents(st, opts = {}) {
   for (const it of items) { if (it.rest) continue; const o = (st.ottavas || []).find((q) => it.x >= q.x0 && it.x <= q.x1); if (o) it.ott = o.shift; }
   let cur = [], bi = 0, carry = {};
   const startX = [];
+  // (a bar where nothing was read is still a bar: left out, every bar after it came one too early —
+  // three tied whole notes over ledger lines unread, and the rest of the page shifted by three bars)
+  const emptyBar = (a, b) => { if (!(globalThis.__emptyBars ?? 1) || b - a < sp * 3) return false; const e = [{ rest: true, t: 1, dots: 0, full: true, x: (a + b) / 2, unread: true }]; e.x0 = a; bars.push(e); startX.push(a); return true; };
   for (const it of items) {
-    while (bi < lines.length && it.x > lines[bi]) { if (cur.length) { bars.push(cur); startX.push(cur.x0); } cur = []; carry = {}; bi++; }
+    while (bi < lines.length && it.x > lines[bi]) { if (cur.length) { bars.push(cur); startX.push(cur.x0); } else emptyBar(bi > 0 ? lines[bi - 1] : head0, lines[bi]); cur = []; carry = {}; bi++; }
     if (!cur.length) cur.x0 = bi > 0 ? lines[bi - 1] : -Infinity;
     if (!it.rest) { for (const p of it.ps) { if (it.acc[p] !== undefined) carry[p] = it.acc[p]; else if (carry[p] !== undefined) it.acc[p] = carry[p]; } }
     cur.push(it);
   }
   if (cur.length) { bars.push(cur); startX.push(cur.x0); }
+  // (bars after the last thing read, up to the end of the line)
+  if (items.length) for (let k = bi; k + 1 < lines.length; k++) emptyBar(lines[k], lines[k + 1]);
   // cue notes: small notes over a whole bar's rest (another instrument's line, printed for orientation)
   // are not the part's own — the bar is the rest (a cello part's first bar read as the piano's quavers)
   if (globalThis.__cueBars ?? 1) for (let i = 0; i < bars.length; i++) {
     const b = bars[i], whole = b.find((it) => it.rest && (it.t === 1 || it.full || it.multi));
     const notes = b.filter((it) => !it.rest);
-    if (whole && notes.length && notes.every((it) => it.small)) { const nb = [whole]; nb.x0 = b.x0; bars[i] = nb; }
+    // (a picture where some of the small heads were taken for full-size ones: most of them small is enough
+    // when a whole rest is there too — the rest alone fills the bar)
+    const smallN = notes.filter((it) => it.small).length;
+    if (whole && notes.length && (notes.every((it) => it.small) || ((globalThis.__cueSome ?? 1) && notes.length >= 3 && smallN >= Math.max(1, notes.length * 0.2)))) { const nb = [whole]; nb.x0 = b.x0; bars[i] = nb; }
   }
   // a note tied over the barline keeps the accidental it had (the tie carries it, not the bar)
   if (globalThis.__tieAcc ?? 1) {
@@ -4472,7 +4625,7 @@ export async function recognise(canvas, opts = {}) {
     one.sort((a, c) => a.x - c.x);
     bars[i] = fitBar(one, totalOf(i), { pickup: pick, sp: first.sp, compound: compoundOf(i) });
   });
-  bars.forEach((b, i) => { const pick = i === 0 || (i === bars.length - 1 && firstShort) || partial[i]; const sm = sumOf(b, totalOf(i)); if (b.length === 1 && b[0].full) return; if (pick ? sm > totalOf(i) + 1 : Math.abs(sm - totalOf(i)) >= 1) doubt[i] = true; else if (partial[i]) doubt[i] = false; });
+  bars.forEach((b, i) => { const pick = i === 0 || (i === bars.length - 1 && firstShort) || partial[i]; const sm = sumOf(b, totalOf(i)); if (b.length === 1 && b[0].unread) { doubt[i] = true; return; } if (b.length === 1 && b[0].full) return; if (pick ? sm > totalOf(i) + 1 : Math.abs(sm - totalOf(i)) >= 1) doubt[i] = true; else if (partial[i]) doubt[i] = false; });
   // the changes, as the caller applies them: the first bar's are the capture's own clef, key, time
   let runClef = first.clef || 'treble', runKey = first.key || 0;
   const changes = meta.map((m, i) => {
