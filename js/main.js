@@ -2352,6 +2352,13 @@ function turnCue(spread, dir) {
 // moves the column (and it runs on a little, as on the iPhone); turning a page (a tap at the side, a
 // pedal, listening, a jump) brings the next page to the top.
 const SC = { boxes: [], doc: null, token: 0, spread: null, raf: 0, mom: 0, anim: 0, placeT: 0 };
+// The column of pages moves by the iPad's own scrolling (as the library and Compose do): the finger,
+// the flick, how it runs on and slows, the give at the ends — all the system's, smooth however busy
+// Stand is. The pages sit in a box as big as the room they need (sc > sz > the column); the column's
+// own place (Z.x, Z.y) is read back from how far the box is scrolled. The Pencil, two fingers, and a
+// finger that writes or moves something keep the page still (they are Stand's own).
+const NSC = { sc: null, sz: null, tx: 0, ty: 0, w: 0, h: 0, s: 0, last: 0, lastY: 0, lastT: 0, endT: 0 };
+const nscOn = () => !!(NSC.sc && SC.spread && SC.spread.parentNode === NSC.sz && NSC.sc.parentNode === stage);
 // (Scroll down is for notebooks only, chosen for each one: a score always turns like a book, and so
 // does a notebook until Scroll down is chosen for it)
 const isNotebook = () => !!(V.base && V.base.paper);
@@ -2413,7 +2420,12 @@ async function layoutScroll(token) {
   freePages();
   V.pages = [];
   stage.textContent = '';
-  stage.append(spread);
+  if (globalThis.__nativeScroll ?? true) {
+    const sc = el('div', 'nsc'), sz = el('div', 'nsc-size');
+    sz.append(spread); sc.append(sz); stage.append(sc);
+    NSC.sc = sc; NSC.sz = sz; NSC.tx = NSC.ty = NSC.w = NSC.h = NSC.s = 0;
+    sc.addEventListener('scroll', nscScrolled, { passive: true });
+  } else { NSC.sc = NSC.sz = null; stage.append(spread); }
   SC.boxes = boxes; SC.doc = V.doc; SC.token = token; SC.spread = spread; SC.nat = null; SC.noTile = false;
   cancelAnimationFrame(SC.mom); cancelAnimationFrame(SC.anim); SC.mom = SC.anim = 0;
   Z.el = spread; Z.s = 1; Z.x = 0; Z.sharp = 1;
@@ -2426,6 +2438,38 @@ async function layoutScroll(token) {
   scrollSync(true);
 }
 // what is on screen now: the page number, and the pages near drawn (the far ones let go)
+// the box made as big as the room the column needs at this size, the column put in it, and the box
+// scrolled to where the column is (only when Stand itself moved it: zoom, Go to page)
+function nscPlace(fromScroll) {
+  const n = scNat(), cw = n.w * Z.s, ch = n.h * Z.s;
+  const tx = SC.xhi ?? 0, ty = SC.hi ?? 0;
+  const w = Math.max(n.sw, Math.ceil(n.sw + tx - (SC.xlo ?? tx))), h = Math.ceil(n.sh + ty - (SC.lo ?? ty));
+  if (w !== NSC.w || h !== NSC.h) { NSC.w = w; NSC.h = h; NSC.sz.style.width = w + 'px'; NSC.sz.style.height = h + 'px'; }
+  if (tx !== NSC.tx || ty !== NSC.ty || Z.s !== NSC.s) { NSC.tx = tx; NSC.ty = ty; NSC.s = Z.s; Z.el.style.transform = `translate(${tx}px, ${ty}px) scale(${Z.s})`; fromScroll = false; }
+  void cw; void ch;
+  if (fromScroll) return;
+  const sl = Math.round(tx - Z.x), st = Math.round(ty - Z.y);
+  if (Math.abs(NSC.sc.scrollLeft - sl) > 0.5) NSC.sc.scrollLeft = sl;
+  if (Math.abs(NSC.sc.scrollTop - st) > 0.5) NSC.sc.scrollTop = st;
+  Z.x = tx - NSC.sc.scrollLeft; Z.y = ty - NSC.sc.scrollTop;
+}
+// the iPad scrolled the box: where the column is now, the pages near it made, the page number
+function nscScrolled() {
+  if (!nscOn() || Z.el !== SC.spread) return;
+  const t = performance.now(), y = NSC.sc.scrollTop;
+  Z.x = NSC.tx - NSC.sc.scrollLeft; Z.y = NSC.ty - y;
+  const dt = t - NSC.lastT;
+  if (dt > 0 && dt < 200) { const v = (y - NSC.lastY) / dt; SC.speed = SC.speed * 0.5 + Math.abs(v) * 0.5; if (Math.abs(y - NSC.lastY) > 0.5) SC.dir = y > NSC.lastY ? 1 : -1; }
+  NSC.lastY = y; NSC.lastT = t; NSC.last = t;
+  Z.movedAt = t;
+  scrollSync();
+  if (Sel.entry) placeSelection();
+  if (typeof tbEdit !== 'undefined' && tbEdit) placeTextBox(true);
+  if (typeof textEdit !== 'undefined' && textEdit && textEdit.place) textEdit.place();
+  if (SHARP.on) sharpFollow();
+  clearTimeout(NSC.endT);
+  NSC.endT = setTimeout(() => { SC.speed = 0; scrollSync(true); scrollSettle(); scheduleSharpen(); }, 160);
+}
 function scrollSync(now) {
   if (SC.raf && !now) return;
   const run = () => {
@@ -2567,6 +2611,7 @@ async function scrollSharp(e) {
 // a trackpad or mouse wheel moves it too
 stage.addEventListener('wheel', (e) => {
   if (!scrollReady()) return;
+  if (nscOn() && !e.ctrlKey) return;   // (the box scrolls by itself)
   e.preventDefault(); scrollStop();
   if (e.ctrlKey) { setZoomAt(Z.s * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY, { s: Z.s, x: Z.x, y: Z.y }); scheduleSharpen(); return; }
   Z.y -= e.deltaY; if (Z.s > 1) Z.x -= e.deltaX; applyZoom(); clearTimeout(SC.wheelT); SC.wheelT = setTimeout(scheduleSharpen, 200);
@@ -3321,6 +3366,8 @@ const zoomSlack = () => (NBK() || Z.s <= 1.02 || !V.inking ? { top: 0, bot: 0 } 
 function spreadNatural() {
   // position of the spread inside the stage before our transform
   const sr = stage.getBoundingClientRect();
+  // (the column in its scrolling box: its own place is the box's corner; Z.x, Z.y say where it is from there)
+  if (Z.el === SC.spread && nscOn()) return { ox: 0, oy: 0, w: Z.el.offsetWidth, h: Z.el.offsetHeight, sw: sr.width, sh: sr.height, left: sr.left, top: sr.top };
   const w = Z.el.offsetWidth, h = Z.el.offsetHeight;
   return { ox: (sr.width - w) / 2, oy: (sr.height - h) / 2, w, h, sw: sr.width, sh: sr.height, left: sr.left, top: sr.top };
 }
@@ -3349,9 +3396,10 @@ function clampZoom() {
     // writes, as on a page turned like a book; at its own size the column stays in the middle)
     const sx = Z.s > 1.02 ? n.sw * 0.3 * Math.min(1, (Z.s - 1.02) / 0.3) : 0;
     const xc = (n.sw - cw) / 2 - n.ox;
-    if (cw <= n.sw && !sx) Z.x = xc; else Z.x = clamp(Z.x, Math.min(n.sw - cw - n.ox, xc) - sx, Math.max(-n.ox, xc) + sx);
+    if (cw <= n.sw && !sx) { Z.x = xc; SC.xlo = SC.xhi = xc; } else { SC.xlo = Math.min(n.sw - cw - n.ox, xc) - sx; SC.xhi = Math.max(-n.ox, xc) + sx; Z.x = clamp(Z.x, SC.xlo, SC.xhi); }
     const hi = -n.oy + SC.pad - 10, lo = Math.min(hi, n.sh * 0.55 - ch - n.oy);
     SC.lo = lo; SC.hi = hi;
+    if (nscOn()) { Z.y = clamp(Z.y, lo, hi); return; }
     // (pulled past the first page's top or the last page's foot: it gives a little, as on the iPhone,
     // and springs back when let go)
     if (SC.rubber) { const rb = (d) => (d * 0.5) / (1 + d / 400); if (Z.y > hi) Z.y = hi + rb(Z.y - hi); else if (Z.y < lo) Z.y = lo - rb(lo - Z.y); }
@@ -3380,7 +3428,7 @@ function applyZoom() {
   // close to the normal size it snaps back, so returning to 100% is easy
   if (SCROLL() && Z.el === SC.spread) {
     clampZoom();
-    Z.el.style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.s})`;
+    if (nscOn()) nscPlace(); else Z.el.style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.s})`;
     zoomPill.hidden = Math.abs(Z.s - 1) < 0.01;
     scrollSync();
   } else if (NBPAN()) {
@@ -8295,7 +8343,7 @@ function hideEraserDot() { if (eraserDot) eraserDot.hidden = true; }
 function startNav(e) {
   if (SC.mom || SC.anim) scrollStop();
   nbSlideEnd();
-  GS = { kind: 'nav', id: e.pointerId, x: e.clientX, y: e.clientY, t0: now(), zx: Z.x, zy: Z.y, moved: false, vs: [] };
+  GS = { kind: 'nav', id: e.pointerId, x: e.clientX, y: e.clientY, t0: now(), zx: Z.x, zy: Z.y, moved: false, vs: [], stopTap: nscOn() && performance.now() - NSC.last < 140 };
   // a finger held still on a page (notebooks and markings): copy, paste and the like
   if (e.pointerType === 'touch' && (V.inking || NBK()) && !V.perform && entryAt(e.clientX, e.clientY)) {
     const g = GS;
@@ -8454,6 +8502,7 @@ window.addEventListener('pointermove', (e) => {
   if (GS.kind === 'nav' && GS.id === e.pointerId) {
     const dx = e.clientX - GS.x, dy = e.clientY - GS.y;
     if (Math.hypot(dx, dy) > 8) { GS.moved = true; clearTimeout(GS.holdT); }
+    if (scrollReady() && GS.moved && nscOn()) return;   // (the iPad moves the column)
     if (scrollReady() && GS.moved) {
       // (pages one under the other: one finger moves the column, once a screen picture however many
       // moves of the finger come in; the column starts from where the finger is, without a jump)
@@ -8519,6 +8568,8 @@ function pointerEnd(e) {
     if (!p || p.palm || e.type === 'pointercancel') { rubEnd(); return; }
     if (penDown || (V.inking && now() - lastPenUp < 500)) { rubEnd(); return; }   // the Pencil came down meanwhile: it was the hand
     const dx = e.clientX - g.x, dy = e.clientY - g.y, dt = now() - g.t0;
+    if (scrollReady() && g.moved && nscOn()) return;
+    if (g.stopTap) return;   // (a finger that only stopped the pages running on)
     if (scrollReady() && g.moved) {
       if (g.raf) { cancelAnimationFrame(g.raf); g.raf = 0; if (g.want) { if (Z.s > 1.001) Z.x = g.zx + g.want.dx; Z.y = g.zy + g.want.dy; SC.rubber = true; applyZoom(); } }
       // let go: it runs on as fast as it was moving (the finger's speed over its last tenth of a second,
@@ -8599,8 +8650,16 @@ let lastTap = null;
 window.addEventListener('pointerup', pointerEnd);
 window.addEventListener('pointercancel', pointerEnd);
 // iOS: stop the page itself from scrolling or zooming while we handle touches
-stage.addEventListener('touchstart', (e) => { if (e.touches.length > 1 || V.inking) e.preventDefault(); }, { passive: false });
-stage.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+// (the column scrolled by the iPad: a finger on a page scrolls it, unless Stand took that touch — to
+// write, draw, move something, or a second finger to zoom; the Pencil and a resting hand never scroll)
+const nscKeep = (e) => {
+  if (e.touches.length > 1) return true;
+  for (const t of e.changedTouches) if (t.touchType === 'stylus') return true;
+  if (penDown || [...PT.values()].some((p) => p.type === 'touch' && p.palm)) return true;
+  return !!(GS && GS.kind !== 'nav');
+};
+stage.addEventListener('touchstart', (e) => { if (nscOn() && scrollReady()) { if (nscKeep(e)) e.preventDefault(); return; } if (e.touches.length > 1 || V.inking) e.preventDefault(); }, { passive: false });
+stage.addEventListener('touchmove', (e) => { if (nscOn() && scrollReady() && !nscKeep(e)) return; if (e.cancelable) e.preventDefault(); }, { passive: false });
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
 
 // ---------- bookmarks and jumps ----------

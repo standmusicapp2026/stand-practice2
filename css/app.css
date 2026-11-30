@@ -2426,6 +2426,11 @@ body.ruler-away .ruler, body.ruler-away .ruler-kinds { display: none; }
 /* pages one under the other (Scroll down) */
 .spread.scroll-col { flex-direction: column; justify-content: flex-start; align-items: center; gap: 14px; padding: 10px 0 14px; flex: none; }
 .spread.scroll-col .pg { flex: none; }
+/* the column scrolled by the iPad itself */
+.nsc { position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+.nsc-size { position: relative; overflow: hidden; }
+.nsc-size > .spread.scroll-col { position: absolute; left: 0; top: 0; will-change: transform; }
+.stage .nsc .pg canvas, .stage.inking .nsc .pg canvas.live, .stage .nsc .pg { touch-action: pan-x pan-y; }
 .flow-seg { margin-bottom: 4px; }
 /* Compose › Sound › Practice: speed, a passage again and again, the click */
 .mx-practice .check-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; min-height: 40px; font-size: 15px; }
