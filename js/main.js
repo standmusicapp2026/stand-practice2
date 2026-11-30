@@ -15872,7 +15872,9 @@ function showWelcome() {
   $$('#sortSeg button').forEach((b) => b.classList.toggle('on', b.dataset.sort === S.sort));
   initStudio({ toast, pickRegion, shareBlob, room: () => S.room, wet: () => S.wet, onSaved: () => refreshTakes() });
   initCompose({
-    toast, showPanel, hidePanel, shareBlob, refreshLibrary, pickRegion, recognise: recogniseBest,
+    toast, showPanel, hidePanel, shareBlob, refreshLibrary, pickRegion,
+    // (Capture: Stand's reading, each line read again by the staff reader loaded only now, kept where it adds up better)
+    recognise: (canvas, opts) => import('./omr-nn.js').then((m) => m.recogniseCapture(canvas, opts)).catch((err) => { console.warn(err); return recogniseBest(canvas, opts); }),
     workStarted: (name) => sectionTour(name, { force: true }),
     async addPdfToLibrary(data, name, meta) { const sc = await addPdf(data, name, meta); await refreshLibrary(); return sc; },
   });

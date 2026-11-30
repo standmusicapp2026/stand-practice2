@@ -1,0 +1,359 @@
+// Capture's second reader: a neural network that reads one staff at a time (NetEase's
+// Polyphonic-TrOMR, Apache-2.0 — vendor/tromr/NOTICE), run on the device by onnxruntime-web
+// (WebAssembly). Stand's own reader still finds the lines, the clef, key and time, the barlines,
+// the words, dynamics and marks; each line of music is read by both, and the reading whose bars
+// add up best is kept. Everything is loaded only when Capture is used, and from the app itself:
+// it works offline. When the network cannot be loaded or fails, Stand's own reading is used.
+import { recogniseBest, WHOLE } from './omr.js';
+
+const BASE = new URL('../vendor/', import.meta.url).href;
+let loading = null;
+// The runtime and the two models (the picture's encoder, one step of the decoder)
+export function nnLoad() {
+  if (globalThis.__nnOff) return Promise.resolve(null);
+  if (!loading) {
+    loading = (async () => {
+      const t0 = performance.now();
+      const ort = await import(BASE + 'ort/ort.wasm.min.mjs');
+      ort.env.wasm.wasmPaths = BASE + 'ort/';
+      ort.env.wasm.numThreads = globalThis.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+      const opt = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
+      const [enc, step, voc] = await Promise.all([
+        ort.InferenceSession.create(BASE + 'tromr/enc.onnx', opt),
+        ort.InferenceSession.create(BASE + 'tromr/step.onnx', opt),
+        fetch(BASE + 'tromr/vocab.json').then((r) => r.json()),
+      ]);
+      if (globalThis.__nnDbg) console.log('NN loaded ' + Math.round(performance.now() - t0) + ' ms');
+      return { ort, enc, step, voc };
+    })().catch((err) => { console.warn('staff reader not available', err); loading = null; return null; });
+  }
+  return loading;
+}
+
+// ---------- the staff's picture, as the network was taught to see it ----------
+// Each staff alone, laid straight (along its own lines, so a turned or curved page reads as a flat
+// one), 128 pixels high with the staff a fifth of that in the middle, its width a multiple of 16
+// (at most 1280); grey, scaled as in training (mean .7931, deviation .1738).
+const ROWS = 128, ABOVE = 8, BELOW = 8;
+export function staffPicture(canvas, st, all = []) {
+  const sp = st.sp;
+  // (the staves above and below are not part of it: the picture stops halfway to them, as the
+  // network saw only one staff at a time)
+  const over = (o) => o !== st && Math.min(o.x1, st.x1) - Math.max(o.x0, st.x0) > (st.x1 - st.x0) * 0.2;
+  const upGap = Math.min(...all.filter((o) => over(o) && o.bottom < st.top).map((o) => st.top - o.bottom), Infinity);
+  const dnGap = Math.min(...all.filter((o) => over(o) && o.top > st.bottom).map((o) => o.top - st.bottom), Infinity);
+  const cutUp = Math.max(1.5, Math.min(ABOVE, (upGap * 0.5) / sp)), cutDn = Math.max(1.5, Math.min(BELOW, (dnGap * 0.5) / sp));
+  const span = ABOVE + 4 + BELOW;
+  const e = st.edge && st.edge.length >= 2 ? st.edge : [[st.x0, st.top, st.bottom], [st.x1, st.top, st.bottom]];
+  const xa = Math.max(0, st.x0 - 1.5 * sp), xb = Math.min(canvas.width, st.x1 + 1 * sp);
+  // (drawn twice as large first, then halved: the way the network's training pictures were made smaller)
+  const k = (ROWS * 2) / (span * sp);
+  let W = Math.floor(((xb - xa) * k) / 2 / 16) * 16;
+  W = Math.max(32, Math.min(1280, W));
+  const W2 = W * 2, H2 = ROWS * 2, kx = W2 / (xb - xa);
+  const c = document.createElement('canvas'); c.width = W2; c.height = H2;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W2, H2); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  let j = 0;
+  const at = (x) => {
+    while (j < e.length - 2 && e[j + 1][0] < x) j++;
+    while (j > 0 && e[j][0] > x) j--;
+    const a = e[j], b = e[Math.min(e.length - 1, j + 1)];
+    const f = b[0] > a[0] ? Math.max(0, Math.min(1, (x - a[0]) / (b[0] - a[0]))) : 0;
+    return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+  };
+  const STRIP = 8;
+  for (let dx = 0; dx < W2; dx += STRIP) {
+    const sx = xa + dx / kx, sw = STRIP / kx;
+    const [yT, yB] = at(sx + sw / 2);
+    let s = (yB - yT) / 4; if (!(s > sp * 0.6 && s < sp * 1.6)) s = sp;
+    const cy = (yT + yB) / 2 + (BELOW - ABOVE) * s / 2, sh = span * s;
+    g.drawImage(canvas, sx, cy - sh / 2, sw, sh, dx, 0, STRIP, H2);
+  }
+  const rowOf = (u) => Math.round((u / span) * H2);
+  if (cutUp < ABOVE) g.fillRect(0, 0, W2, rowOf(ABOVE - cutUp));
+  if (cutDn < BELOW) { const y = rowOf(ABOVE + 4 + cutDn); g.fillRect(0, y, W2, H2 - y); }
+  const d = g.getImageData(0, 0, W2, H2).data;
+  c.width = c.height = 0;
+  // grey, halved (each pixel the mean of four), the paper made white
+  const gray = new Float32Array(W * ROWS);
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < W; x++) {
+    let s = 0;
+    for (const [oy, ox] of [[0, 0], [0, 1], [1, 0], [1, 1]]) { const i = ((y * 2 + oy) * W2 + x * 2 + ox) * 4; s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; }
+    gray[y * W + x] = s / 4;
+  }
+  const hist = new Uint32Array(256); for (const v of gray) hist[Math.max(0, Math.min(255, v | 0))]++;
+  let acc = 0, paper = 255; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= gray.length * 0.5) { paper = v; break; } }
+  const lift = paper > 120 && paper < 250 ? 255 / paper : 1;
+  const out = new Float32Array(W * ROWS);
+  for (let i = 0; i < gray.length; i++) out[i] = (Math.min(255, gray[i] * lift) / 255 - 0.7931) / 0.1738;
+  return { data: out, w: W, x0: xa, x1: xb };
+}
+
+// ---------- reading: the encoder once, then the decoder one symbol at a time (greedy) ----------
+export async function readStaff(N, pic) {
+  const { ort, enc, step } = N;
+  const { ck, cv } = await enc.run({ image: new ort.Tensor('float32', pic.data, [1, 1, ROWS, pic.w]) });
+  let pk = new ort.Tensor('float32', new Float32Array(4 * 8 * 64), [4, 8, 1, 64]), pv = pk;
+  const out = []; let r = 1, p = 0, l = 0;
+  const i64 = (v, dims) => new ort.Tensor('int64', BigInt64Array.of(BigInt(v)), dims);
+  const best = (a) => { let k = 0, m = -Infinity; for (let i = 0; i < a.length; i++) if (a[i] > m) { m = a[i]; k = i; } let s = 0; for (let i = 0; i < a.length; i++) s += Math.exp(a[i] - m); return [k, 1 / s]; };
+  for (let t = 0; t < 256; t++) {
+    const o = await step.run({ r: i64(r, [1, 1]), p: i64(p, [1, 1]), l: i64(l, [1, 1]), pos: i64(t, [1]), pk, pv, ck, cv });
+    pk = o.nk; pv = o.nv;
+    const [rr, pr] = best(o.lr.data), [pp] = best(o.lp.data), [ll] = best(o.ll.data);
+    if (rr === 2) break;
+    out.push([rr, pp, ll, pr]); r = rr; p = pp; l = ll;
+  }
+  return out;
+}
+
+// ---------- the symbols as bars of notes, the way Stand's reader gives them ----------
+const CLEF = { G2: 'treble', F4: 'bass', C3: 'alto', C4: 'tenor', C1: 'soprano', C2: 'mezzo', C5: 'baritoneC', F3: 'baritoneF', G1: 'frenchviolin', F5: 'bass' };
+const BOTTOM = { treble: 30, bass: 18, alto: 24, tenor: 22, treble8: 23, bass8: 11, perc: 30, treble8va: 37, bass8va: 25, soprano: 28, mezzo: 26, baritoneC: 20, baritoneF: 20, frenchviolin: 32 };
+const KEYS = { CM: 0, GM: 1, DM: 2, AM: 3, EM: 4, BM: 5, 'F#M': 6, 'C#M': 7, FM: -1, BbM: -2, EbM: -3, AbM: -4, DbM: -5, GbM: -6, CbM: -7 };
+const VAL = { breve: 1, whole: 1, half: 2, quarter: 4, eighth: 8, sixteenth: 16, thirty_second: 32, sixty_fourth: 64, hundred_twenty_eighth: 64, long: 1, '256th': 64, '512th': 64 };
+const STEP = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
+const SHARPS = [3, 0, 4, 1, 5, 2, 6], FLATS = [6, 2, 5, 1, 4, 0, 3];
+const keyAlter = (f, s) => { const sc = ((s % 7) + 7) % 7; return f > 0 && SHARPS.slice(0, f).includes(sc) ? 1 : f < 0 && FLATS.slice(0, -f).includes(sc) ? -1 : 0; };
+const ticks = (it) => (WHOLE / it.t) * (it.dots === 1 ? 1.5 : it.dots === 2 ? 1.75 : 1) * (it.tup ? it.tup.m / it.tup.n : 1);
+const barLen = (time) => (WHOLE * time[0]) / time[1];
+
+// One staff's symbols: its clef, key and time where they are given, and its bars (each with the
+// clef, key, time it starts in when they change on it)
+export function tokensToBars(N, toks, start) {
+  const V = N.voc;
+  let clef = start.clef, key = start.key, time = start.time;
+  const bars = []; let cur = [], head = {}, local = {}, chord = false, sawClef = false, sawKey = false, sawTime = false;
+  const close = () => { if (cur.length) { cur.head = head; bars.push(cur); } cur = []; head = {}; local = {}; };
+  for (const [ri, pi, li, prob] of toks) {
+    const r = V.r[ri] || '', p = V.p[pi] || '', l = V.l[li] || '';
+    if (r.startsWith('clef-')) { const c = CLEF[r.slice(5)]; if (c) { clef = c === 'treble' && start.clef === 'treble8' ? 'treble8' : c; head.clef = clef; sawClef = true; } continue; }
+    if (r.startsWith('keySignature-')) { const k = KEYS[r.slice(13)]; if (k !== undefined) { key = k; head.key = k; sawKey = true; } continue; }
+    if (r.startsWith('timeSignature-')) {
+      const t = r.slice(14); let tt = null;
+      if (t === 'C') tt = [4, 4]; else if (t === 'C/') tt = [2, 2]; else { const m = /^(\d+)\/(\d+)$/.exec(t); if (m && [2, 4, 8, 16].includes(+m[2]) && +m[1] > 0 && +m[1] <= 16) tt = [+m[1], +m[2]]; }
+      if (tt) { time = tt; head.time = tt; sawTime = true; }
+      continue;
+    }
+    if (r === 'barline') { close(); continue; }
+    if (r === '|') { chord = true; continue; }
+    if (r.startsWith('multirest-')) { close(); const n = Math.min(200, +r.slice(10) || 1); for (let i = 0; i < n; i++) { const b = [{ rest: true, t: 1, dots: 0, full: true }]; b.head = i ? {} : head; bars.push(b); } head = {}; continue; }
+    const m = /^(note|rest)-([a-z0-9_]+?)(\.*)$/.exec(r);
+    if (!m) continue;
+    const t = VAL[m[2]] || 4, dots = Math.min(2, m[3].length);
+    // (a rest written with a chord — a voice resting under another — takes no time of its own)
+    if (m[1] === 'rest') { if (!chord || !cur.length) cur.push({ rest: true, t, dots, prob }); chord = false; continue; }
+    const pm = /^note-([A-G])(\d)$/.exec(p);
+    if (!pm) { chord = false; continue; }
+    const s = +pm[2] * 7 + STEP[pm[1]];
+    const lift = l.replace('lift_', '');
+    const exp = { '#': 1, '##': 2, b: -1, bb: -2, N: 0 }[lift];
+    let alter;
+    if (exp !== undefined) { alter = exp; local[s] = exp; } else if (local[s] !== undefined) alter = local[s]; else alter = keyAlter(key, s);
+    const pos = s - BOTTOM[clef];
+    const prev = cur[cur.length - 1];
+    if (chord && prev && !prev.rest) {
+      if (!prev.ps.includes(pos)) { prev.ps.push(pos); prev.ps.sort((a, b) => a - b); }
+      if (alter !== keyAlter(key, s)) prev.acc[pos] = alter;
+      // (two voices in one chord: the shorter value counts)
+      if (t > prev.t) { prev.t = t; prev.dots = dots; }
+    } else cur.push({ t, dots, ps: [pos], acc: alter !== keyAlter(key, s) ? { [pos]: alter } : {}, clef, prob, s0: s });
+    chord = false;
+  }
+  close();
+  return { bars, clef, key, time, sawClef, sawKey, sawTime };
+}
+
+// A bar that holds more than its time allows: the network writes triplets as plain notes — runs of
+// three equal notes become triplets (those starting on a beat first) until it fits; then a note
+// that only repeats the one before it (the same pitch and value) is dropped when that makes it fit.
+export function mendBar(bar, time, opts = {}) {
+  const total = barLen(time);
+  const sum = (b) => b.reduce((a, it) => a + (it.full ? total : ticks(it)), 0);
+  let b = bar.map((it) => ({ ...it }));
+  if (b.length === 1 && b[0].rest && b[0].t <= 1) { b[0].full = true; return b; }
+  if (sum(b) <= total + 1) return b;
+  const compound = time[1] === 8 && time[0] % 3 === 0;
+  const beat = compound ? (WHOLE * 3) / 8 : WHOLE / time[1];
+  const tryTrip = (startsOnBeat) => {
+    let pos = 0;
+    for (let i = 0; i + 2 < b.length && sum(b) > total + 1; ) {
+      const [a1, a2, a3] = [b[i], b[i + 1], b[i + 2]];
+      const ok = !a1.tup && !a2.tup && !a3.tup && !a1.full && a1.t === a2.t && a2.t === a3.t && !a1.dots && !a2.dots && !a3.dots && a1.t >= 4 && (!startsOnBeat || Math.abs(pos / beat - Math.round(pos / beat)) < 0.01);
+      if (ok) { for (let k = 0; k < 3; k++) b[i + k].tup = { n: 3, m: 2, i: k, base: a1.t }; pos += ticks(b[i]) * 3; i += 3; } else { pos += ticks(b[i]); i++; }
+    }
+  };
+  if (!compound && opts.triplets !== false) { tryTrip(true); if (sum(b) > total + 1 && opts.triplets === true) tryTrip(false); }
+  if (sum(b) > total + 1) {
+    // undo triplets that did not bring it to fit
+    if (b.some((it) => it.tup)) { const nb = bar.map((it) => ({ ...it })); if (Math.abs(sum(nb) - total) < Math.abs(sum(b) - total)) b = nb; }
+    for (let i = b.length - 1; i > 0 && sum(b) > total + 1; i--) {
+      const a = b[i], p = b[i - 1];
+      if (!a.rest && !p.rest && a.t === p.t && a.dots === p.dots && a.ps.join() === p.ps.join() && sum(b) - ticks(a) >= total - 1) b.splice(i, 1);
+    }
+  }
+  return b;
+}
+
+// Where each note stands along the staff (for the words and marks found around it): bar by bar
+// between the staff's barlines when there are as many, else spread along the staff by time
+function placeAlong(bars, st) {
+  const sx = st.startX || st.x0;
+  const bx = (st.bars || []).map((q) => q.x).filter((x) => x > sx + st.sp * 1.2 && x < st.x1 + st.sp).sort((a, b) => a - b);
+  const segs = []; let a = sx; for (const x of bx) { if (x - a > st.sp) segs.push([a, x]); a = x; } if (st.x1 - a > st.sp * 2) segs.push([a, st.x1]);
+  const lens = bars.map((b) => b.reduce((s, it) => s + (it.full ? 1 : ticks(it)), 0) || 1);
+  if (segs.length === bars.length) {
+    bars.forEach((b, i) => { const [x0, x1] = segs[i]; let o = 0; for (const it of b) { it.x = x0 + (x1 - x0) * (0.12 + 0.82 * (o / lens[i])); o += it.full ? 1 : ticks(it); } });
+    return true;
+  }
+  const tot = lens.reduce((s, v) => s + v, 0); let o = 0;
+  bars.forEach((b) => { for (const it of b) { it.x = sx + (st.x1 - sx) * (o / tot); o += it.full ? 1 : ticks(it); } });
+  return false;
+}
+
+// The marks Stand's reader found on a note (dynamics, articulations, fingering, slurs, hairpins,
+// ties, a grace note before it) go to the same note in the network's reading
+const MARKS = ['art', 'dyn', 'fing', 'slurStart', 'slurEnd', 'hp', 'hpEnd', 'ott', 'grace', 'txt', 'txtBelow'];
+function carryMarks(nbars, sbars) {
+  nbars.forEach((nb, i) => {
+    const sb = sbars[i]; if (!sb) return;
+    const sn = sb.filter((q) => !q.rest), nn = nb.filter((q) => !q.rest);
+    let j = 0;
+    for (const n of nn) {
+      // the next of Stand's notes with a pitch in common, not far ahead
+      let k = -1; for (let q = j; q < Math.min(sn.length, j + 3); q++) if (sn[q].ps.some((p) => n.ps.includes(p))) { k = q; break; }
+      if (k < 0) continue;
+      const s = sn[k]; j = k + 1;
+      for (const f of MARKS) if (s[f] !== undefined && s[f] !== null && n[f] === undefined) n[f] = s[f];
+      if (s.ties && s.ties.length) { const tt = s.ties.filter((p) => n.ps.includes(p)); if (tt.length) n.ties = tt; }
+    }
+  });
+}
+
+// How well a line was read: the share of its bars (not counting a first or last one, which may be
+// short) that add up to the time
+function fitShare(bars, timeOf) {
+  const inner = bars.length > 2 ? bars.slice(1, -1) : bars;
+  const ok = (b, i) => { if (b.length === 1 && b[0].full) return true; const s = b.reduce((a, it) => a + (it.full ? barLen(timeOf(i)) : ticks(it)), 0); return Math.abs(s - barLen(timeOf(i))) < 2; };
+  const used = inner.filter((b) => !(b.length === 1 && b[0].full));
+  if (!used.length) return 0.5;
+  return used.filter((b) => ok(b, bars.indexOf(b))).length / used.length;
+}
+
+// ---------- Capture: Stand's reading, and each of its lines read again by the network ----------
+export async function recogniseCapture(canvas, opts = {}) {
+  const res = await recogniseBest(canvas, opts);
+  if (!res || !res.analysis || !res.analysis.staves.length || globalThis.__nnOff) return res;
+  try {
+    const out = await withNet(canvas, res, opts);
+    return out || res;
+  } catch (err) { console.warn('staff reader', err); return res; }
+}
+
+async function withNet(canvas, res, opts) {
+  const N = await nnLoad(); if (!N) return null;
+  const A = res.analysis, pick = opts.staff || 0;
+  const staffIn = (sys) => A.staves[sys[Math.min(pick, sys.length - 1)]];
+  const T0 = performance.now();
+  // Stand's bars, line by line, with the clef, key and time in force at each
+  const nSys = A.systems.length;
+  const sBars = A.systems.map(() => []);
+  { let clef = res.clef, key = res.key, time = res.time;
+    res.bars.forEach((b, i) => {
+      const ch = (res.changes && res.changes[i]) || {};
+      if (i > 0 && ch.clef) clef = ch.clef; if (i > 0 && ch.key !== undefined) key = ch.key; if (i > 0 && ch.time) time = ch.time;
+      const si = res.barSys[i]; if (si === undefined || !sBars[si]) return;
+      sBars[si].push({ b, i, clef, key, time, doubt: res.doubt && res.doubt[i], v2: res.v2 && res.v2[i], partial: res.partial && res.partial[i] });
+    });
+  }
+  // the time the page is in: Stand's, unless only the network read the digits
+  let pageTime = res.time;
+  const lines = [];
+  let prev = { clef: res.clef, key: res.key, time: res.time };
+  for (let si = 0; si < nSys; si++) {
+    const st = staffIn(A.systems[si]);
+    if (opts.onProgress) opts.onProgress(si, nSys);
+    const t1 = performance.now();
+    let toks = [];
+    let pic = null;
+    try { pic = staffPicture(canvas, st, A.staves); toks = await readStaff(N, pic); } catch (err) { console.warn('staff', si, err); }
+    if ((globalThis.__nnDbg || 0) >= 2) (globalThis.__nnLast = globalThis.__nnLast || []).push({ si, pic, toks: toks.map(([r, p, l, q]) => [N.voc.r[r], N.voc.p[p], N.voc.l[l], +q.toFixed(2)]) });
+    const s0 = sBars[si][0];
+    const start = { clef: (s0 && s0.clef) || prev.clef, key: s0 ? s0.key : prev.key, time: s0 ? s0.time : prev.time };
+    const nn = tokensToBars(N, toks, start);
+    if (si === 0 && nn.sawTime && !res.timeRead) pageTime = nn.time;
+    lines.push({ si, st, toks, nn, ms: performance.now() - t1 });
+    prev = { clef: nn.clef, key: nn.key, time: nn.time };
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  if (opts.onProgress) opts.onProgress(nSys, nSys);
+  // each line: the network's reading, or Stand's where Stand's adds up clearly better
+  const outBars = [], outSys = [], outDoubt = [], outV2 = [], outPart = [], meta = [];
+  const dbg = [];
+  let time = pageTime, key = res.key;
+  const tripletsSeen = res.bars.some((b) => b.some((q) => q.tupG)) || A.staves.some((q) => (q.heads || []).some((h) => h.tupG || h.tup3));
+  for (const L of lines) {
+    const S = sBars[L.si];
+    const sFit = S.length ? fitShare(S.map((q) => q.b), (i) => S[i].time) : 0;
+    // the time in force for the network's bars: changes it read, else the time in force before
+    let t = time;
+    // (triplets: where Stand's reader saw a printed 3 on the page, or made the same bar of triplets;
+    // a bar that only holds a note too many is not made of triplets)
+    const sTup = (k) => S.length === L.nn.bars.length && S[k] && S[k].b.some((q) => q.tup);
+    const nb = L.nn.bars.map((b, k) => { if (b.head && b.head.time) t = b.head.time; const m = mendBar(b, t, { triplets: tripletsSeen || sTup(k) ? true : (globalThis.__nnTripOnBeat ?? 0) ? 'beat' : false }); m.head = b.head; m.time = t; return m; });
+    const nFit = nb.length ? fitShare(nb, (i) => nb[i].time) : 0;
+    const nNotes = nb.reduce((a, b) => a + b.filter((q) => !q.rest).length, 0), sNotes = S.reduce((a, q) => a + q.b.filter((x) => !x.rest).length, 0);
+    const meanP = L.toks.length ? L.toks.reduce((a, q) => a + q[3], 0) / L.toks.length : 0;
+    const mode = globalThis.__nnMode || 'auto';
+    let useNet = nb.length > 0 && nNotes > 0;
+    if (mode === 'stand') useNet = false;
+    else if (mode === 'auto' && useNet && S.length) {
+      // (Stand's own reading kept when it adds up clearly better, or the network found far fewer notes)
+      if (sFit > nFit + (globalThis.__nnMargin ?? 0.25)) useNet = false;
+      if (nNotes < sNotes * 0.5) useNet = false;
+    }
+    dbg.push({ si: L.si, nFit: +nFit.toFixed(2), sFit: +sFit.toFixed(2), nNotes, sNotes, nBars: nb.length, sBars: S.length, meanP: +meanP.toFixed(3), ms: Math.round(L.ms), use: useNet ? 'net' : 'stand' });
+    if (useNet) {
+      placeAlong(nb, L.st);
+      if (S.length === nb.length) carryMarks(nb, S.map((q) => q.b));
+      nb.forEach((b, k) => {
+        const h = { ...(b.head || {}) };
+        if (k === 0) { h.clef = h.clef || L.nn.bars[0].find((q) => q.clef)?.clef || (S[0] && S[0].clef); if (h.key === undefined) h.key = S[0] ? S[0].key : key; }
+        if (h.key !== undefined) key = h.key;
+        time = b.time; delete b.time; delete b.head;
+        for (const it of b) delete it.prob, delete it.s0;
+        outBars.push(b); outSys.push(L.si); outV2.push(null); outPart.push(null);
+        const sm = b.reduce((a, it) => a + (it.full ? barLen(time) : ticks(it)), 0);
+        outDoubt.push(!(b.length === 1 && b[0].full) && Math.abs(sm - barLen(time)) >= 2);
+        meta.push({ clef: h.clef, key: h.key, time });
+      });
+    } else {
+      for (const q of S) {
+        outBars.push(q.b); outSys.push(L.si); outV2.push(q.v2 || null); outPart.push(q.partial || null); outDoubt.push(!!q.doubt);
+        meta.push({ clef: q.clef, key: q.key, time: q.time }); key = q.key; time = q.time;
+      }
+    }
+  }
+  if (!outBars.length) return null;
+  // the first bar's clef, key and time are the capture's own; later ones are changes
+  const clef0 = meta[0].clef || res.clef, key0 = meta[0].key ?? res.key, time0 = meta[0].time || res.time;
+  let rc = clef0, rk = key0, rt = time0;
+  const changes = meta.map((m, i) => {
+    const o = {};
+    if (i === 0) return o;
+    if (m.time && (m.time[0] !== rt[0] || m.time[1] !== rt[1])) { o.time = m.time; rt = m.time; }
+    if (m.clef && m.clef !== rc) { o.clef = m.clef; rc = m.clef; }
+    if (m.key !== undefined && m.key !== null && m.key !== rk) { o.key = m.key; rk = m.key; }
+    return o;
+  });
+  // (each note knows the clef it is written in, as Stand's reader marks a clef changed along a line)
+  { let c = clef0; outBars.forEach((b, i) => { if (changes[i].clef) c = changes[i].clef; for (const it of b) if (!it.rest && !it.clef) it.clef = c; }); }
+  const notes = outBars.flat().filter((n) => !n.rest);
+  const v2 = outV2.some(Boolean) ? outV2 : null;
+  const inner = outBars.map((_, i) => i).slice(1, -1);
+  const fitRead = inner.length ? inner.filter((i) => !outDoubt[i]).length / inner.length : res.fitRead;
+  if (globalThis.__nnDbg) console.log('NN ' + Math.round(performance.now() - T0) + ' ms ' + JSON.stringify(dbg));
+  return { ...res, ...(globalThis.__nnBoth ? { _stand: res } : {}), fitRead, bars: outBars, ...(v2 ? { v2 } : { v2: undefined }), partial: outPart.some(Boolean) ? outPart : undefined, doubt: outDoubt, barSys: outSys, changes,
+    notes: v2 ? [...notes, ...v2.flat().filter((n) => n && !n.rest)] : notes, clef: clef0, key: key0, time: time0, nn: dbg };
+}

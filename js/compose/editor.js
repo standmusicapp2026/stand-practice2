@@ -2897,7 +2897,7 @@ function wirePanels() {
   $('#capStaff').addEventListener('change', async () => {
     if (!C.captureCanvas) return;
     $('#capInfo').textContent = 'Reading…';
-    const res = await D.recognise(C.captureCanvas, { staff: +$('#capStaff').value });
+    const res = await D.recognise(C.captureCanvas, { staff: +$('#capStaff').value, onProgress: capProgress });
     if (res && res.notes.length) { C.capture = { ...res, clef: res.clef || 'treble', clef0: res.clef || 'treble', key: res.key || 0 }; showCaptureSig(); readTextBoxes(res, C.captureCanvas).then((answers) => { if (C.capture && C.capture.bars === res.bars) { placeCaptureTexts(C.capture, answers); drawCapture(); } }); }
     drawCapture();
   });
@@ -3378,6 +3378,8 @@ function placeCaptureTexts(res, answers) {
     n.txt = n.txt ? n.txt + ' ' + txt : txt;
   });
 }
+// (reading takes a while: the line being read is shown)
+function capProgress(i, n) { const e = $('#capInfo'); if (e && n > 1 && i < n) e.textContent = `Reading… line ${i + 1} of ${n}`; }
 async function startCapture(src, file) {
   D.hidePanel();
   const region = await D.pickRegion(src, file, { title: 'Choose the lines to write out' });
@@ -3386,7 +3388,7 @@ async function startCapture(src, file) {
   D.showPanel('cpcapture');
   $('#capResult').hidden = false; $('#capInfo').textContent = 'Reading…';
   try {
-    const res = await D.recognise(region.canvas, { lines: 'all' });
+    const res = await D.recognise(region.canvas, { lines: 'all', onProgress: capProgress });
     C.captureCanvas = null;
     if (!res || !res.notes.length) { $('#capInfo').textContent = 'No notes found. Try a cleaner part of the page, drawn a little wider than the staff.'; C.capture = null; drawCapture(); return; }
     C.capture = { ...res, clef: res.clef || 'treble', clef0: res.clef || 'treble', key: res.key || 0 };
