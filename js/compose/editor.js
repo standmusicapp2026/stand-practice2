@@ -3323,11 +3323,21 @@ function placeCaptureTexts(res, answers) {
     // (the note nearest the start of the words; one just after it is preferred over one before)
     for (const i of idx) res.bars[i].forEach((n, j) => { if (n.x === undefined || n.rest) return; const d = n.x - b.x0; const score = d >= 0 ? d : -d * 1.6; if (!best || score < best.score) best = { i, j, score }; });
     if (!best) return;
-    const bpm = /=\s*(\d{2,3})/.exec(txt);
+    // (the metronome mark: a note, '=', a number. A text reader makes the note a letter — a half note
+    // a 'd', a quarter a 'J' — and may read the '=' as ':', '-' or 'z'; the reader of the music says
+    // which note it is, from its shape, when it found one)
+    const MM = /(?:^|[\s(])([♩♪𝅗𝅥𝅘𝅥𝅘𝅥𝅮dJjoó]?\.?)\s*(?:=|:|z|-|≈)\s*(\d{2,3})(?!\d)/;
+    const mm = MM.exec(txt), bpm = mm && +mm[2] >= 30 && +mm[2] <= 240 ? +mm[2] : null;
     const tempoWord = TEMPO_RE.test(txt);
     if (b.above && (bpm || tempoWord)) {
-      const word = clean(txt.replace(/[♩♪J]?\s*=\s*\d{2,3}/, ''));
-      res.bars[best.i].tempo = { ...(res.bars[best.i].tempo || {}), ...(bpm ? { bpm: +bpm[1] } : {}), ...(word ? { text: word } : {}) };
+      const word = clean(mm && bpm ? txt.slice(0, mm.index) + txt.slice(mm.index + mm[0].length) : txt).replace(/[(\[]\s*[)\]]/g, '').trim();
+      const g = mm ? mm[1] : '';
+      const unit = b.beat ? { beat: b.beat, ...(b.dotted ? { dotted: true } : {}) } : bpm && g ? { beat: /^[d𝅗𝅥oó]/.test(g) ? 2 : /^[♪𝅘𝅥𝅮]/.test(g) ? 8 : 4, ...(g.endsWith('.') ? { dotted: true } : {}) } : null;
+      // (it belongs to the bar it starts over — a bar of rest too, the first bar of a part that
+      // starts with rests — not to the first note after it)
+      let ti = best.i;
+      if (globalThis.__tempoBar ?? 1) { const at = idx.find((i) => { const xs = res.bars[i].map((q) => q.x).filter((x) => x !== undefined); return xs.length && Math.max(...xs) >= b.x0; }); if (at !== undefined) ti = at; }
+      res.bars[ti].tempo = { ...(res.bars[ti].tempo || {}), ...(bpm ? { bpm } : {}), ...(bpm && unit ? unit : {}), ...(word ? { text: word } : {}) };
       return;
     }
     const n = res.bars[best.i][best.j];
@@ -3560,7 +3570,7 @@ function pasteCapture(st, m) {
     }
     if (hasAfter) { const end = M.clefEnd(st, m + n - 1); if (!(st.clefs && st.clefs[after] !== undefined) && end !== oldClef) st.clefs = { ...(st.clefs || {}), [after]: oldClef }; }
     // tempo marks read with the music
-    cap.bars.forEach((b, i) => { if (b.tempo && m + i < S.measures.length) { const t0 = M.tempoAt(S, m + i); S.measures[m + i].tempo = { bpm: b.tempo.bpm || t0.bpm || 96, beat: t0.beat || 4, text: b.tempo.text || '' }; } });
+    cap.bars.forEach((b, i) => { if (b.tempo && m + i < S.measures.length) { const t0 = M.tempoAt(S, m + i); S.measures[m + i].tempo = { bpm: b.tempo.bpm || t0.bpm || 96, beat: (b.tempo.bpm && b.tempo.beat) || t0.beat || 4, ...((b.tempo.bpm && b.tempo.beat ? b.tempo.dotted : t0.dotted) ? { dotted: true } : {}), text: b.tempo.text || '' }; } });
     // the slurs that were read, as lines over the notes (the old ones in these bars go)
     S.spans = (S.spans || []).filter((q) => !(q.kind === 'slur' && q.st === st.id && q.a.m >= m && q.b.m <= m + n - 1));
     let open = null;
