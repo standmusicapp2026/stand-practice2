@@ -9157,11 +9157,20 @@ window.addEventListener('pointercancel', pointerEnd);
 // iOS: stop the page itself from scrolling or zooming while we handle touches
 // (the column scrolled by the iPad: a finger on a page scrolls it, unless Stand took that touch — to
 // write, draw, move something, or a second finger to zoom; the Pencil and a resting hand never scroll)
+// (only what this very touch started counts: a gesture or a hand left over from an earlier touch —
+// one whose lifting was missed — once kept the column from scrolling at all until the notebook was
+// opened again)
+let PDGS = null;
+window.__dbgLink = () => ({ GS: GS && GS.kind, PT: [...PT.values()].map((p) => p.type + (p.palm ? ':palm' : '')), PD: PDGS && { k: PDGS.gs && PDGS.gs.kind, age: Math.round(performance.now() - PDGS.t) }, penDown, inking: V.inking, sel: !!Sel.entry, finger: INK.finger, tool: INK.tool });   // (tests)
+stage.addEventListener('pointerdown', (e) => { PDGS = { gs: GS, t: performance.now(), id: e.pointerId, palm: !!(PT.get(e.pointerId) || {}).palm }; });
 const nscKeep = (e) => {
   if (e.touches.length > 1) return true;
   for (const t of e.changedTouches) if (t.touchType === 'stylus') return true;
-  if (penDown || [...PT.values()].some((p) => p.type === 'touch' && p.palm)) return true;
-  return !!(GS && GS.kind !== 'nav');
+  if ([...PT.values()].some((p) => p.type === 'pen')) return true;   // (the Pencil is on the glass now)
+  const pd = PDGS && performance.now() - PDGS.t < 400 ? PDGS : null;
+  if (!pd) return false;
+  if (pd.palm) return true;
+  return !!(pd.gs && pd.gs === GS && GS.kind !== 'nav');
 };
 stage.addEventListener('touchstart', (e) => { if (nscOn() && scrollReady()) { if (nscKeep(e)) e.preventDefault(); return; } if (e.touches.length > 1 || V.inking) e.preventDefault(); }, { passive: false });
 stage.addEventListener('touchmove', (e) => { if (nscOn() && scrollReady() && !nscKeep(e)) return; if (e.cancelable) e.preventDefault(); }, { passive: false });
