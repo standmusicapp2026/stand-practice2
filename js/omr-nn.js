@@ -344,6 +344,9 @@ async function withNet(canvas, res, opts) {
     // a bar that only holds a note too many is not made of triplets)
     const sTup = (k) => S.length === L.nn.bars.length && S[k] && S[k].b.some((q) => q.tup);
     const nb = L.nn.bars.map((b, k) => { if (b.head && b.head.time) t = b.head.time; const m = mendBar(b, t, { triplets: tripletsPage || sTup(k) ? true : (globalThis.__nnTripOnBeat ?? 0) ? 'beat' : false }); m.head = b.head; m.time = t; return m; });
+    // (a bar Stand's reader saw as a whole bar's rest, where the network read notes: small cue notes of
+    // another instrument over the rest, which Stand's reader leaves out — the rest is the part's)
+    if ((globalThis.__nnStandRest ?? 1) && S.length === nb.length) nb.forEach((b, k) => { const sb = S[k].b; if (sb.length === 1 && sb[0].rest && (sb[0].full || sb[0].t === 1) && b.some((q) => !q.rest)) { const r = [{ rest: true, t: 1, dots: 0, full: true }]; r.head = b.head; r.time = b.time; nb[k] = r; } });
     const nFit = nb.length ? fitShare(nb, (i) => nb[i].time) : 0;
     const nNotes = nb.reduce((a, b) => a + b.filter((q) => !q.rest).length, 0), sNotes = S.reduce((a, q) => a + q.b.filter((x) => !x.rest).length, 0);
     const meanP = L.toks.length ? L.toks.reduce((a, q) => a + q[3], 0) / L.toks.length : 0;
