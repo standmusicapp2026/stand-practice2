@@ -549,7 +549,7 @@ final class StandNativeExtras: NSObject {
             StandLog.write("link: linked a new device")
             js("window.standPairEvent && window.standPairEvent('done', \(jsValue(["kind": k])))")
             reportLinked(); reportPeers()
-            fastStart()
+            fastFails.removeAll(); fastStart()
         case "ok":
             // the other device has the key (it proves it): now it is kept here too
             guard let p = pairing, p.peer == peer, p.shower, let key = p.pendingKey, let n = myNonce[peer], let d = peerDev[peer],
@@ -562,7 +562,7 @@ final class StandNativeExtras: NSObject {
             StandLog.write("link: linked a new device")
             js("window.standPairEvent && window.standPairEvent('done', \(jsValue(["kind": k])))")
             reportLinked(); reportPeers()
-            fastStart()
+            fastFails.removeAll(); fastStart()
         case "bad":
             let left = (m["left"] as? Int) ?? 0
             js("window.standPairEvent && window.standPairEvent('bad', \(jsValue(["left": left])))")
@@ -670,6 +670,7 @@ final class StandNativeExtras: NSObject {
             }
             fastResume = w
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
+            for d in fastSeen.keys { fastForgive(d) }
             fastDialDue()
         }
         guard session != nil, browser == nil else { return }
@@ -713,6 +714,9 @@ final class StandNativeExtras: NSObject {
     private var fastWaitFrom = [String: CFTimeInterval]()  // (for the device that dials second)
     private var fastFails = [String: (n: Int, until: CFTimeInterval)]()
     private var fastRot = [String: Int]()
+    private var fastVisible = Set<String>()
+    private static let proofFailed = 1000
+    private func fastForgive(_ d: String) { if let f = fastFails[d], f.n < Self.proofFailed { fastFails.removeValue(forKey: d) } }
     private var fastLastTick = CACurrentMediaTime()
     private var fastResume = DispatchWorkItem {}
     private static var fastKept: [AnyObject] = []
@@ -776,6 +780,7 @@ final class StandNativeExtras: NSObject {
     private func retireFastBrowser() {
         guard let b = fastBrowser else { return }
         fastBrowser = nil
+        fastVisible.removeAll()
         b.browseResultsChangedHandler = nil; b.stateUpdateHandler = nil; b.cancel(); keepFast(b)
     }
     // Stand is leaving the front: no more advertising or looking (open connections stay)
@@ -804,6 +809,9 @@ final class StandNativeExtras: NSObject {
         }
         let t = CACurrentMediaTime()
         for d in now.keys where fastSeen[d] == nil { fastWaitFrom[d] = t }
+        // (a device that comes into sight again is dialled at once, whatever failed before it went)
+        for d in now.keys where !fastVisible.contains(d) { fastForgive(d) }
+        fastVisible = Set(now.keys)
         // (a device no longer in sight is kept: dialled again when Stand comes back, before the new looking finds it)
         for (d, eps) in now { fastSeen[d] = eps }
         fastDialDue()
@@ -884,9 +892,9 @@ final class StandNativeExtras: NSObject {
                 // (not reached: the next way there, and a little longer each time; a key that does not
                 // match waits long, MultipeerConnectivity then says what is wrong)
                 fastRot[d, default: 0] += 1
-                let n = (fastFails[d]?.n ?? 0) + 1
-                let wait: CFTimeInterval = why.contains("proof") || why.contains("not linked") ? 30 : n <= 2 ? 0 : min(pow(2, Double(n - 2)), 10)
-                fastFails[d] = (n, t + wait)
+                let n = (fastFails[d].map { $0.n < Self.proofFailed ? $0.n : 0 } ?? 0) + 1
+                if why.contains("proof") || why.contains("not linked") { fastFails[d] = (Self.proofFailed, t + 30) }
+                else { fastFails[d] = (n, t + (n <= 2 ? 0 : min(pow(2, Double(n - 2)), 10))) }
             }
         }
         // dialled again at once (from the next turn, never from inside the closing)
