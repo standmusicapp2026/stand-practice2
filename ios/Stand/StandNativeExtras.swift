@@ -8,8 +8,14 @@
 // The web app checks window.standCaps.peer and falls back to its own internet route when it is missing.
 //
 // Setup: StandNativeExtras.shared.install(on: webView) right after the WKWebView is created, and
-// NSBonjourServices = ["_stand-link._tcp", "_stand-link._udp"] in Info.plist (NSLocalNetworkUsageDescription
-// is already there).
+// NSBonjourServices = ["_stand-link._tcp", "_stand-link._udp", "_stand-fast._tcp"] in Info.plist
+// (NSLocalNetworkUsageDescription is already there).
+//
+// Two lanes. Devices already linked also meet on a fast lane (StandFastLink.swift: Bonjour and one TCP
+// connection, proved with the same pair key and encrypted), which connects within a second and finds
+// each other again at once after a drop. Everything to a device goes over the fast lane when it is
+// there, else over MultipeerConnectivity, never both; a device reached either way counts once.
+// Linking with a code, and older builds, use MultipeerConnectivity only.
 
 import Foundation
 import UIKit
@@ -152,7 +158,7 @@ final class StandNativeExtras: NSObject {
             // a JPEG preview frame, base64
             guard let b64 = body["data"] as? String, let jpeg = Data(base64Encoded: b64) else { return }
             var data = Data([UInt8(ascii: "F")]); data.append(jpeg)
-            send(data, mode: .reliable)
+            send(data, mode: .reliable, frame: true)
         case "fileBegin":
             guard let id = body["id"] as? String else { return }
             let ext = ((body["ext"] as? String) ?? "bin").filter { $0.isLetter || $0.isNumber }
@@ -193,7 +199,21 @@ final class StandNativeExtras: NSObject {
             for g in gone { linked.removeValue(forKey: g) }
             saveLinked()
             if let s = session { for p in s.connectedPeers where peerDev[p].map({ gone.contains($0) }) ?? false { verified.remove(p); s.cancelConnectPeer(p) } }
+            for (dev, fc) in fastBy where gone.contains(dev) { fc.close("forgotten") }
+            if linked.isEmpty { fastStop() }
             reportLinked(); reportPeers()
+        case "fastSelfTest":
+            // (only in the simulator test: the fast lane end to end inside this app)
+            guard ProcessInfo.processInfo.arguments.contains("-standSelfTest") else { return }
+            FastSelfTest.run { [weak self] ok, detail in
+                StandLog.write("link: fast lane self-test " + (ok ? "ok " : "FAIL ") + detail)
+                self?.js("window.standFastSelfTest && window.standFastSelfTest(\(ok), \(self?.jsValue(detail) ?? "null"))")
+            }
+        case "fastSelfTestBonjour":
+            guard ProcessInfo.processInfo.arguments.contains("-standSelfTest") else { return }
+            FastSelfTest.bonjour { [weak self] ok, detail in
+                self?.js("window.standFastSelfTestBonjour && window.standFastSelfTestBonjour(\(ok), \(self?.jsValue(detail) ?? "null"))")
+            }
         default:
             break
         }
@@ -201,17 +221,39 @@ final class StandNativeExtras: NSObject {
 
     // (only to the devices that proved they are linked)
     private var linkedPeers: [MCPeerID] { (session?.connectedPeers ?? []).filter { verified.contains($0) } }
-    private func send(_ data: Data, mode: MCSessionSendDataMode) {
+    // Each linked device once: over its fast lane when there is one, else over MultipeerConnectivity.
+    // (a picture is let go when the fast lane still has a lot to hand on: the page sends the next one)
+    private func send(_ data: Data, mode: MCSessionSendDataMode, frame: Bool = false) {
+        var reached = Set<String>()
+        for (d, fc) in fastBy where !fc.closed && !fc.retired {
+            reached.insert(d)
+            if frame && fc.pendingBytes > 1_500_000 { continue }
+            fc.send(data)
+        }
         guard let s = session else { return }
-        let to = linkedPeers
+        let to = linkedPeers.filter { p in peerDev[p].map { !reached.contains($0) } ?? true }
         guard !to.isEmpty else { return }
         do { try s.send(data, toPeers: to, with: mode) } catch { }
     }
 
     private func sendFile(id: String, url: URL, meta: [String: Any]) {
-        guard let s = session, let peer = linkedPeers.first else { reportFile(id, error: "The iPad is not connected."); return }
         var m = meta; m["id"] = id; m["ext"] = url.pathExtension
         let name = jsValue(m)
+        if let fc = fastBy.values.first(where: { !$0.closed && !$0.retired }) {
+            var lastF = -1.0, lastT = 0.0
+            fc.sendFile(id: id, url: url, name: name, progress: { [weak self] f in
+                let t = CACurrentMediaTime()
+                if f < 1 && (f - lastF < 0.01 || t - lastT < 0.1) { return }
+                lastF = f; lastT = t
+                self?.js("window.standPeerProgress && window.standPeerProgress(\(self?.jsValue(id) ?? "null"), \(f), 'out')")
+            }, done: { [weak self] err in
+                try? FileManager.default.removeItem(at: url)
+                if let e = err { self?.reportFile(id, error: e) }
+                else { self?.js("window.standPeerSent && window.standPeerSent(\(self?.jsValue(id) ?? "null"), null)") }
+            })
+            return
+        }
+        guard let s = session, let peer = linkedPeers.first else { try? FileManager.default.removeItem(at: url); reportFile(id, error: "The iPad is not connected."); return }
         let progress = s.sendResource(at: url, withName: name, toPeer: peer) { [weak self] error in
             DispatchQueue.main.async {
                 self?.progressObservers.removeValue(forKey: id)
@@ -241,7 +283,7 @@ final class StandNativeExtras: NSObject {
         // (the device itself decides "iPhone" or "iPad": the two must never announce the same name)
         let kind = UIDevice.current.userInterfaceIdiom == .phone ? "iPhone" : "iPad"
         displayName = name.hasPrefix("Stand ") ? "Stand " + kind : String(name.prefix(50))
-        if session != nil { reportPeers(); restartDiscovery(); return }
+        if session != nil { reportPeers(); restartDiscovery(); fastStart(); fastDialDue(); return }
         // (just taken down: a new looking only after 3 s)
         let since = Date().timeIntervalSince(stoppedAt)
         if since < 3 { DispatchQueue.main.asyncAfter(deadline: .now() + (3 - since)) { [weak self] in if self?.session == nil { self?.startPeer(name: name) } }; return }
@@ -252,6 +294,7 @@ final class StandNativeExtras: NSObject {
         peerID = id
         session = s
         newLooking()
+        fastStart()
         scheduleRest(after: 120)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.checkLocalNetwork() }
         startWatch()
@@ -303,11 +346,13 @@ final class StandNativeExtras: NSObject {
     private var lastRenew = Date.distantPast
     private func startWatch() {
         if watch != nil { return }
-        watch = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        watch = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             guard let self = self, let s = self.session else { return }
-            if !s.connectedPeers.isEmpty { self.lastConnected = Date(); return }
+            // (connected on the fast lane counts too: the looking is never made anew for nothing,
+            // each new looking being a moment iOS's network code can trip on)
+            if !s.connectedPeers.isEmpty || !self.fastBy.isEmpty { self.lastConnected = Date(); return }
             guard UIApplication.shared.applicationState == .active, self.looking, !self.linked.isEmpty, self.pairing == nil, !self.pairMode,
-                  Date().timeIntervalSince(self.lastConnected) > 40, Date().timeIntervalSince(self.lastRenew) > 60 else { return }
+                  Date().timeIntervalSince(self.lastConnected) > 30, Date().timeIntervalSince(self.lastRenew) > 45 else { return }
             self.lastRenew = Date()
             StandLog.write("link: none found for a while, looking anew")
             self.retireLooking()
@@ -340,6 +385,7 @@ final class StandNativeExtras: NSObject {
         session?.delegate = nil; session?.disconnect(); session = nil
         invited.removeAll(); seen.removeAll()
         verified.removeAll(); myNonce.removeAll(); pairing = nil
+        fastStop()
         reportPeers()
     }
 
@@ -503,6 +549,7 @@ final class StandNativeExtras: NSObject {
             StandLog.write("link: linked a new device")
             js("window.standPairEvent && window.standPairEvent('done', \(jsValue(["kind": k])))")
             reportLinked(); reportPeers()
+            fastFails.removeAll(); fastStart()
         case "ok":
             // the other device has the key (it proves it): now it is kept here too
             guard let p = pairing, p.peer == peer, p.shower, let key = p.pendingKey, let n = myNonce[peer], let d = peerDev[peer],
@@ -515,6 +562,7 @@ final class StandNativeExtras: NSObject {
             StandLog.write("link: linked a new device")
             js("window.standPairEvent && window.standPairEvent('done', \(jsValue(["kind": k])))")
             reportLinked(); reportPeers()
+            fastFails.removeAll(); fastStart()
         case "bad":
             let left = (m["left"] as? Int) ?? 0
             js("window.standPairEvent && window.standPairEvent('bad', \(jsValue(["left": left])))")
@@ -536,12 +584,12 @@ final class StandNativeExtras: NSObject {
     private var lastRestart = Date.distantPast
     private func restartDiscovery() {
         DispatchQueue.main.async {
-            self.invited = self.invited.filter { Date().timeIntervalSince($0.value) < 22 }
+            self.invited = self.invited.filter { Date().timeIntervalSince($0.value) < Self.reinviteAfter }
             guard Date().timeIntervalSince(self.lastRestart) > 6 else { return }
             self.lastRestart = Date()
             guard !self.seen.isEmpty else { return }   // (none in sight: found again by itself when it comes)
             StandLog.write("link: asking again")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 guard self.looking, let br = self.browser, let s = self.session, s.connectedPeers.isEmpty, UIApplication.shared.applicationState == .active else { return }
                 for (peer, info) in self.seen { self.invited.removeValue(forKey: peer); self.found(br, peer, info) }
             }
@@ -549,8 +597,11 @@ final class StandNativeExtras: NSObject {
     }
     // (the looking now goes on while Stand is open; it stops only when Stand goes to the background)
     private var searching = false
-    // (an invitation is given 20 s, and not made again meanwhile: the encrypted handshake can take
-    // over 8 s, and cutting it at 8 s and starting again made linking take a minute or more)
+    // (an invitation is given 15 s, and not made again meanwhile: the encrypted handshake can take
+    // over 8 s, and cutting it at 8 s and starting again made linking take a minute or more; 20 s and
+    // 22 s before made a lost invitation cost almost half a minute)
+    private static let inviteTimeout: TimeInterval = 15
+    private static let reinviteAfter: TimeInterval = 16
     // (looking for the other device right now: never started twice, never asked to invite while stopped.
     // iOS calls "became active" also after Control Center, a notification or Face ID, without the app
     // having been in the background: starting the looking again while it was running crashed the
@@ -561,9 +612,14 @@ final class StandNativeExtras: NSObject {
 
     private func reportPeers() {
         if !Thread.isMainThread { DispatchQueue.main.async { self.reportPeers() }; return }
-        let ps = linkedPeers
-        let n = ps.count
-        let names = ps.map { $0.displayName }
+        // (a device reached both ways counts once)
+        var names: [String] = [], seenDev = Set<String>()
+        for (d, fc) in fastBy.sorted(by: { $0.key < $1.key }) where !fc.closed { seenDev.insert(d); names.append(fc.theirName) }
+        for p in linkedPeers {
+            if let d = peerDev[p] { if seenDev.contains(d) { continue }; seenDev.insert(d) }
+            names.append(p.displayName)
+        }
+        let n = names.count
         js("window.standPeerState && window.standPeerState(\(n), \(jsValue(names)))")
     }
 
@@ -602,8 +658,21 @@ final class StandNativeExtras: NSObject {
     @objc private func appLeaving() {
         guard session != nil else { return }
         retireLooking()
+        fastPause()
     }
     @objc private func appActive() {
+        if session != nil {
+            // the fast lane: dialled again at once to the devices it knew, and found anew a moment later
+            fastResume.cancel()
+            let w = DispatchWorkItem { [weak self] in
+                guard let self = self, self.session != nil, UIApplication.shared.applicationState == .active else { return }
+                self.fastStart()
+            }
+            fastResume = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
+            for d in fastSeen.keys { fastForgive(d) }
+            fastDialDue()
+        }
         guard session != nil, browser == nil else { return }
         lookAgain?.cancel()
         let w = DispatchWorkItem { [weak self] in
@@ -624,6 +693,219 @@ final class StandNativeExtras: NSObject {
             if UIApplication.shared.applicationState == .background { _ = self?.whenActive(f) } else { f() }
         }
         return true
+    }
+
+    // MARK: - The fast lane (linked devices only; StandFastLink.swift)
+    //
+    // Each device advertises itself (a hash of its id) and looks for the linked devices' services.
+    // The device with the smaller id dials as soon as it sees the other; the other dials too if no
+    // connection has come within a second (one of them may see the other first). Should both
+    // connections arrive, both devices keep the same one: the one dialled by the smaller id, else
+    // the newest. A connection that drops, or goes silent for 5 s, is dialled again at once.
+    // The listener and the browser are taken down by Stand itself the moment it stops being in front
+    // (as the MultipeerConnectivity looking is, see appLeaving), their objects kept, never freed, and
+    // made anew when Stand is in front again; connections already open are left as they are.
+    private var fastListener: NWListener?
+    private var fastBrowser: NWBrowser?
+    private var fastTimer: Timer?
+    private var fastConns: [FastConn] = []                 // all open ones, proving or proved
+    private var fastBy = [String: FastConn]()             // the one used for each linked device
+    private var fastSeen = [String: [NWEndpoint]]()       // linked devices in sight, and where
+    private var fastWaitFrom = [String: CFTimeInterval]()  // (for the device that dials second)
+    private var fastFails = [String: (n: Int, until: CFTimeInterval)]()
+    private var fastRot = [String: Int]()
+    private var fastVisible = Set<String>()
+    private static let proofFailed = 1000
+    private func fastForgive(_ d: String) { if let f = fastFails[d], f.n < Self.proofFailed { fastFails.removeValue(forKey: d) } }
+    private var fastLastTick = CACurrentMediaTime()
+    private var fastResume = DispatchWorkItem {}
+    private static var fastKept: [AnyObject] = []
+    private func keepFast(_ o: AnyObject) {
+        Self.fastKept.append(o)
+        if Self.fastKept.count > 64 { Self.fastKept.removeFirst(Self.fastKept.count - 64) }   // (long since cancelled)
+    }
+
+    private func fastStart() {
+        _ = deviceId   // (read first: it says whether the Keychain could be read)
+        guard session != nil, !linked.isEmpty, !keychainUnreadable else { return }
+        if fastTimer == nil {
+            fastLastTick = CACurrentMediaTime()
+            fastTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.fastTick() }
+        }
+        guard UIApplication.shared.applicationState == .active else { return }
+        if fastListener == nil {
+            do {
+                let l = try NWListener(using: FastConn.params())
+                l.service = NWListener.Service(name: FastConn.serviceName(deviceId), type: FastConn.serviceType)
+                l.newConnectionHandler = { [weak self] c in self?.fastAccept(c) }
+                l.stateUpdateHandler = { [weak self, weak l] st in
+                    guard let self = self, let l = l, self.fastListener === l else { return }
+                    if case .failed(let e) = st {
+                        StandLog.write("link: fast listener failed \(e)")
+                        self.retireFastListener()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fastStart() }
+                    }
+                }
+                l.start(queue: .main)
+                fastListener = l
+            } catch { StandLog.write("link: no fast listener \(error)") }
+        }
+        if fastBrowser == nil {
+            let bp = NWParameters(); bp.includePeerToPeer = true
+            let b = NWBrowser(for: .bonjour(type: FastConn.serviceType, domain: nil), using: bp)
+            b.browseResultsChangedHandler = { [weak self, weak b] results, _ in
+                guard let self = self, let b = b, self.fastBrowser === b else { return }
+                self.fastResults(results)
+            }
+            b.stateUpdateHandler = { [weak self, weak b] st in
+                guard let self = self, let b = b, self.fastBrowser === b else { return }
+                if case .failed(let e) = st {
+                    StandLog.write("link: fast browser failed \(e)")
+                    self.retireFastBrowser()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fastStart() }
+                }
+            }
+            b.start(queue: .main)
+            fastBrowser = b
+        } else if let b = fastBrowser {
+            // (a device just linked may already be in sight)
+            fastResults(b.browseResults)
+        }
+    }
+    private func retireFastListener() {
+        guard let l = fastListener else { return }
+        fastListener = nil
+        l.newConnectionHandler = nil; l.stateUpdateHandler = nil; l.cancel(); keepFast(l)
+    }
+    private func retireFastBrowser() {
+        guard let b = fastBrowser else { return }
+        fastBrowser = nil
+        fastVisible.removeAll()
+        b.browseResultsChangedHandler = nil; b.stateUpdateHandler = nil; b.cancel(); keepFast(b)
+    }
+    // Stand is leaving the front: no more advertising or looking (open connections stay)
+    private func fastPause() {
+        fastResume.cancel()
+        retireFastListener(); retireFastBrowser()
+    }
+    private func fastStop() {
+        fastPause()
+        fastTimer?.invalidate(); fastTimer = nil
+        for c in fastConns { c.close("link stopped") }
+        fastConns.removeAll(); fastBy.removeAll(); fastSeen.removeAll(); fastWaitFrom.removeAll()
+        reportPeers()
+    }
+
+    private func fastResults(_ results: Set<NWBrowser.Result>) {
+        var byName = [String: String]()
+        for d in linked.keys { byName[FastConn.serviceName(d)] = d }
+        var now = [String: [NWEndpoint]]()
+        for r in results {
+            guard case .service(let name, _, _, _) = r.endpoint else { continue }
+            // (a name made anew by Bonjour when two were the same for a moment: "name (2)")
+            let base = String(name.prefix(FastConn.serviceName(deviceId).count))
+            guard let d = byName[base], d != deviceId else { continue }
+            now[d, default: []].append(r.endpoint)
+        }
+        let t = CACurrentMediaTime()
+        for d in now.keys where fastSeen[d] == nil { fastWaitFrom[d] = t }
+        // (a device that comes into sight again is dialled at once, whatever failed before it went)
+        for d in now.keys where !fastVisible.contains(d) { fastForgive(d) }
+        fastVisible = Set(now.keys)
+        // (a device no longer in sight is kept: dialled again when Stand comes back, before the new looking finds it)
+        for (d, eps) in now { fastSeen[d] = eps }
+        fastDialDue()
+    }
+
+    private func fastBusy(_ d: String) -> Bool {
+        fastConns.contains { !$0.closed && ($0.target == d || $0.theirId == d) }
+    }
+    private func fastDialDue() {
+        guard session != nil, fastTimer != nil, UIApplication.shared.applicationState == .active else { return }
+        let t = CACurrentMediaTime()
+        for (d, eps) in fastSeen where !eps.isEmpty && linked[d] != nil && fastBy[d] == nil && !fastBusy(d) {
+            if let f = fastFails[d], f.until > t { continue }
+            if deviceId > d, t - (fastWaitFrom[d] ?? 0) < 1.0, (fastFails[d]?.n ?? 0) == 0 { continue }   // (the other one dials first)
+            let i = fastRot[d] ?? 0
+            fastDial(d, eps[i % eps.count])
+        }
+    }
+    private func makeFast(_ c: NWConnection, dialed: Bool) -> FastConn {
+        let fc = FastConn(c, dialed: dialed, myId: deviceId, myName: displayName, myKind: kind, inDir: incomingDir,
+                          keyFor: { [weak self] d in self?.linked[d]?.key })
+        fc.onVerified = { [weak self] fc in self?.fastVerified(fc) }
+        fc.onClosed = { [weak self] fc, why in self?.fastClosed(fc, why) }
+        fc.onMessage = { [weak self] fc, kind, payload in
+            guard let self = self, fc.verified else { return }
+            if kind == UInt8(ascii: "J") { if let str = String(data: payload, encoding: .utf8) { self.deliver(str) } }
+            else if kind == UInt8(ascii: "F") { self.gotFrame(payload) }
+        }
+        fc.onFileProgress = { [weak self] _, id, f in
+            self?.js("window.standPeerProgress && window.standPeerProgress(\(self?.jsValue(id) ?? "null"), \(f), 'in')")
+        }
+        fc.onFile = { [weak self] _, meta, url, err in
+            guard let self = self else { return }
+            if let url = url { self.js("window.standPeerFile && window.standPeerFile(\(self.jsValue(meta)), \(self.jsValue("/__incoming/" + url.lastPathComponent)), null)") }
+            else { self.js("window.standPeerFile && window.standPeerFile(\(self.jsValue(meta)), null, \(self.jsValue(err ?? "failed")))") }
+        }
+        fastConns.append(fc)
+        return fc
+    }
+    private func fastDial(_ d: String, _ ep: NWEndpoint) {
+        let fc = makeFast(NWConnection(to: ep, using: FastConn.params()), dialed: true)
+        fc.target = d
+        fc.start()
+    }
+    private func fastAccept(_ c: NWConnection) {
+        // (only so many at once that have not proved themselves: anything else on the network is turned away)
+        guard session != nil, fastConns.filter({ !$0.verified }).count < 8 else { c.cancel(); return }
+        makeFast(c, dialed: false).start()
+    }
+    private func fastVerified(_ fc: FastConn) {
+        guard let d = fc.theirId, linked[d] != nil else { fc.close("not linked"); return }
+        fastFails.removeValue(forKey: d)
+        if let old = fastBy[d], old !== fc, !old.closed {
+            // Two at once (both dialled): both devices keep the same one, the one the smaller id
+            // dialled. Otherwise the new one: the other device dialled again because, for it, the
+            // old one is gone (here it would be found silent only seconds later).
+            let pref = min(deviceId, d)
+            let oldPref = (old.dialed ? deviceId : d) == pref, newPref = (fc.dialed ? deviceId : d) == pref
+            if fc.verifiedAt - old.verifiedAt < 3 && oldPref && !newPref { fc.retire(); return }
+            old.retire()
+        }
+        fastBy[d] = fc
+        StandLog.write("link: fast lane to \(fc.theirKind) connected in \(Int((fc.verifiedAt - fc.created) * 1000)) ms")
+        reportPeers()
+    }
+    private func fastClosed(_ fc: FastConn, _ why: String) {
+        fastConns.removeAll { $0 === fc }
+        let d = fc.theirId ?? fc.target
+        if let d = d {
+            if fastBy[d] === fc {
+                fastBy.removeValue(forKey: d)
+                StandLog.write("link: fast lane to \(fc.theirKind) closed: " + why)
+                reportPeers()
+            }
+            let t = CACurrentMediaTime()
+            fastWaitFrom[d] = t
+            if !fc.verified && !fc.retired {
+                // (not reached: the next way there, and a little longer each time; a key that does not
+                // match waits long, MultipeerConnectivity then says what is wrong)
+                fastRot[d, default: 0] += 1
+                let n = (fastFails[d].map { $0.n < Self.proofFailed ? $0.n : 0 } ?? 0) + 1
+                if why.contains("proof") || why.contains("not linked") { fastFails[d] = (Self.proofFailed, t + 30) }
+                else { fastFails[d] = (n, t + (n <= 2 ? 0 : min(pow(2, Double(n - 2)), 10))) }
+            }
+        }
+        // dialled again at once (from the next turn, never from inside the closing)
+        DispatchQueue.main.async { [weak self] in self?.fastDialDue() }
+    }
+    private func fastTick() {
+        let now = CACurrentMediaTime()
+        let stalled = now - fastLastTick > 2.5
+        fastLastTick = now
+        for c in fastConns { c.tick(now, stalled: stalled) }
+        fastDialDue()
     }
 }
 
@@ -682,12 +964,13 @@ extension StandNativeExtras: MCSessionDelegate {
             DispatchQueue.main.async { guard self.verified.contains(peerID) else { return }; self.deliver(str) }
         } else if kind == UInt8(ascii: "F") {
             // (a picture still on its way to the page: this one is let go, never piled up)
-            DispatchQueue.main.async {
-                guard self.verified.contains(peerID), !self.framePending, let wv = self.webView else { return }
-                self.framePending = true
-                wv.callAsyncJavaScript("window.standPeerFrame && window.standPeerFrame(b)", arguments: ["b": data.dropFirst().base64EncodedString()], in: nil, in: .page) { [weak self] _ in self?.framePending = false }
-            }
+            DispatchQueue.main.async { guard self.verified.contains(peerID) else { return }; self.gotFrame(data.dropFirst()) }
         }
+    }
+    private func gotFrame(_ jpeg: Data) {
+        guard !framePending, let wv = webView else { return }
+        framePending = true
+        wv.callAsyncJavaScript("window.standPeerFrame && window.standPeerFrame(b)", arguments: ["b": jpeg.base64EncodedString()], in: nil, in: .page) { [weak self] _ in self?.framePending = false }
     }
     // Messages to the page one after the other, each handed over as it is (a page of a score is a few
     // megabytes: written into a script, escaped, several at once, they took the memory of the iPad
@@ -795,23 +1078,23 @@ extension StandNativeExtras: MCNearbyServiceBrowserDelegate {
         // after a few seconds instead
         guard let theirs = info?["t"] else { return }
         if token > theirs {
-            // (2 s: long enough for the other one's own invitation to arrive first, short enough not to be felt)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            // (1.2 s: long enough for the other one's own invitation to arrive first, short enough not to be felt)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
                 guard let self = self, self.looking, browser === self.browser, let s2 = self.session, s2 === s else { return }
                 if s2.connectedPeers.contains(peerID) { self.checkGhost(peerID); return }
-                if Date().timeIntervalSince(self.lastInvitation) < 4 { return }
-                if let at = self.invited[peerID], Date().timeIntervalSince(at) < 22 { return }
+                if Date().timeIntervalSince(self.lastInvitation) < 3 { return }
+                if let at = self.invited[peerID], Date().timeIntervalSince(at) < Self.reinviteAfter { return }
                 self.invited[peerID] = Date()
-                browser.invitePeer(peerID, to: s2, withContext: ("stand2|" + self.deviceId).data(using: .utf8), timeout: 20)
+                browser.invitePeer(peerID, to: s2, withContext: ("stand2|" + self.deviceId).data(using: .utf8), timeout: Self.inviteTimeout)
             }
             return
         }
         DispatchQueue.main.async {
             guard self.looking, browser === self.browser, s === self.session else { return }
-            if let at = self.invited[peerID], Date().timeIntervalSince(at) < 22 { return }
+            if let at = self.invited[peerID], Date().timeIntervalSince(at) < Self.reinviteAfter { return }
             guard !s.connectedPeers.contains(peerID) else { self.checkGhost(peerID); return }
             self.invited[peerID] = Date()
-            browser.invitePeer(peerID, to: s, withContext: ("stand2|" + self.deviceId).data(using: .utf8), timeout: 20)
+            browser.invitePeer(peerID, to: s, withContext: ("stand2|" + self.deviceId).data(using: .utf8), timeout: Self.inviteTimeout)
         }
     }
     func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {

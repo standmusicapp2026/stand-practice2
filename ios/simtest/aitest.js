@@ -14,6 +14,16 @@ async function step(name, fn, ms = 120000) {
 }
 (async () => {
   await sleep(4000);
+  // the iPad–iPhone fast lane, both ends inside this app: proving the pair key, encrypted messages,
+  // a picture and a file, keepalive while idle, a wrong key turned away; then Bonjour finds it
+  const native = (op, cb) => new Promise((res, rej) => {
+    const H = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPeer;
+    if (!H) { rej(new Error('no native link')); return; }
+    window[cb] = (ok, detail) => { if (ok) res(detail); else rej(new Error(detail)); };
+    H.postMessage({ op });
+  });
+  await step('Link: the fast lane, end to end', () => native('fastSelfTest', 'standFastSelfTest'), 40000);
+  await step('Link: the fast lane is found with Bonjour', () => native('fastSelfTestBonjour', 'standFastSelfTestBonjour'), 20000);
   // every picture the page shows is inside the app (the welcome's pictures were once left out of it)
   await step('Pictures: every one on the page is in the app', async () => {
     const srcs = [...new Set([...document.querySelectorAll('img[src]')].map((i) => i.getAttribute('src')).filter((u) => u && !/^(data|blob|https?):/.test(u)))];
