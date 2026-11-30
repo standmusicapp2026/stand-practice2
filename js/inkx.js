@@ -1165,10 +1165,10 @@ export const SHAPES = [
   ['glass', 'Glass'], ['bars', 'Stripes'], ['burst', 'Burst'], ['torn', 'Torn paper'],
   ['star4', '4-point star'], ['star6', '6-point star'], ['star8', '8-point star'], ['sparkle', 'Sparkle'], ['seal', 'Seal'],
   ['pentagon', 'Pentagon'], ['octagon', 'Octagon'], ['parallelogram', 'Parallelogram'], ['trapezoid', 'Trapezoid'], ['cross', 'Cross'],
-  ['ring', 'Ring'], ['semicircle', 'Half circle'], ['moon', 'Moon'], ['drop', 'Drop'], ['bolt', 'Lightning'], ['shield', 'Shield'], ['frame', 'Frame'],
+  ['ring', 'Ring'], ['semicircle', 'Half circle'], ['moon', 'Moon'], ['drop', 'Teardrop'], ['bolt', 'Lightning'], ['shield', 'Shield'], ['frame', 'Frame'],
   ['arrow2', 'Double arrow'], ['arrowup', 'Arrow up'], ['chevron', 'Chevron'], ['curvearrow', 'Curved arrow'],
   ['oval', 'Oval speech'], ['callout', 'Callout'], ['shout', 'Shout'],
-  ['ribbon', 'Folded ribbon'], ['scroll', 'Scroll'], ['tag', 'Tag'], ['flag', 'Flag'],
+  ['ribbon', 'Folded ribbon'], ['scroll', 'Paper scroll'], ['tag', 'Tag'], ['flag', 'Flag'],
 ];
 // the shapes in groups, as a design app shows them
 export const SHAPE_GROUPS = [

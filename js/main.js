@@ -4902,7 +4902,7 @@ function openPosPop() {
   // turning in quarter turns, or back to straight
   if (one && (one.t === 'img' || one.t === 'tb' || (one.t === 'shape' && one.k !== 'mus'))) {
     const turn = (f) => editSelection((s) => ({ ...s, rot: +f(s.rot || 0).toFixed(4) }), true);
-    sec('Turn', btn('Turn left', 'rotl', () => turn((r) => r - Math.PI / 2)), btn('Turn right', 'rotr', () => turn((r) => r + Math.PI / 2)), btn('Straighten', 'straight', () => turn(() => 0)));
+    sec('Rotate', btn('Turn left', 'rotl', () => turn((r) => r - Math.PI / 2)), btn('Turn right', 'rotr', () => turn((r) => r + Math.PI / 2)), btn('Straighten', 'straight', () => turn(() => 0)));
   }
   sec('Lock', btn('Lock', 'lock', () => { lockSelection(true); $('#posPop').hidden = true; }), btn('Copy', 'copy', () => copySelection()), ...(many ? [Sel.idx.every((i) => Sel.entry.layer.items[i].grp && Sel.entry.layer.items[i].grp === Sel.entry.layer.items[Sel.idx[0]].grp) ? btn('Ungroup', 'ungroup', () => groupSelection(false)) : btn('Group', 'group', () => groupSelection(true))] : []));
   // a shape's corners: keeping its proportions, or free (as Shift does with a keyboard)
@@ -9319,7 +9319,7 @@ async function resizePage(key, entry = centreEntry()) {
   V.base = await openDocument(file); PG.thumbs.clear();
   await reopenDoc(); layout();
   pushUndo(ik, before, after.slice());
-  const S = sizeInfo(key); inkHint(tr('This page is now') + ' ' + tr(S.label) + (S.land && !S.social ? ' · ' + tr('sideways') : '') + '.', 2200);
+  const S = sizeInfo(key); inkHint(tr((S.land && !S.social ? 'This page is now {0}, sideways.' : 'This page is now {0}.').replace('{0}', S.label)), 2200);
   return true;
 }
 window.__resizePage = (k) => resizePage(k);   // (tests)

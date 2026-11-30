@@ -23,8 +23,8 @@ export async function loadTpl(lang = tplLang()) {
 }
 export const tplReady = (lang = tplLang()) => lang === 'en' || DICTS.get(lang) instanceof Map;
 
-// (a question's letter or number in front of it: "(a) ", "3  ", "• ")
-const PRE = /^(\(?[a-z]\)\s+|\(?[ivx]{1,4}\)\s+|\d{1,2}[.)]?\s{1,3}|[•–]\s+)(?=\S)/;
+// (a question's letter or number in front of it: "(a) ", "3  ", "B  " (a section), "• ")
+const PRE = /^(\(?[a-z]\)\s+|\(?[ivx]{1,4}\)\s+|\d{1,2}[.)]?\s{1,3}|[A-F]\s{2,3}|[•–]\s+)(?=\S)/;
 const NUM = /\d+(?:[.,:]\d+)*/g;
 function seg(D, s) {
   if (!s || !/[A-Za-z]{2}/.test(s)) return s;
