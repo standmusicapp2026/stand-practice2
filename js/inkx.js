@@ -1282,7 +1282,7 @@ export function shapePath(ctx, k, w, h, P = null) {
 function fillStyleOf(ctx, s, w, h) {
   if (s.metal) return metalGradient(ctx, s.metal, -w / 2, -h / 2, w / 2, h / 2);
   // (a gradient across, or with gv straight down: a shade over a photo)
-  if (s.g && s.g2) { const g = s.gv ? ctx.createLinearGradient(0, -h / 2, 0, h / 2) : s.gh ? ctx.createLinearGradient(-w / 2, 0, w / 2, 0) : ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2); g.addColorStop(0, s.f || '#ffffff'); g.addColorStop(1, s.g2); return g; }
+  if (s.g && s.g2 && isFinite(w) && isFinite(h)) { const g = s.gv ? ctx.createLinearGradient(0, -h / 2, 0, h / 2) : s.gh ? ctx.createLinearGradient(-w / 2, 0, w / 2, 0) : ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2); g.addColorStop(0, s.f || '#ffffff'); g.addColorStop(1, s.g2); return g; }
   return s.f;
 }
 let musWait = null;

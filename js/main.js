@@ -5422,7 +5422,8 @@ function startPenShape(edit = null) {
     }
   };
   ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
-  function close() { ov.remove(); bar.remove(); PENS.on = null; entry.layer.redraw(); }
+  // (the page may have been drawn anew meanwhile, at another size: then there is nothing to redraw)
+  function close() { ov.remove(); bar.remove(); PENS.on = null; if (entry.layer && entry.inner && entry.inner.isConnected) entry.layer.redraw(); }
   function cancel() { close(); }
   function finish() {
     const PS = pageSize(rect());
@@ -8001,7 +8002,7 @@ function startLassoCut() {
   const pts = []; let down = false;
   const k = 1000 / r0.width;
   const draw = () => { svg.innerHTML = `<path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="rgba(43,111,214,.12)" stroke="#fff" stroke-width="${4.5 * k}" stroke-linejoin="round"/><path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="none" stroke="#2b6fd6" stroke-width="${2.2 * k}" stroke-linejoin="round" stroke-dasharray="${7 * k} ${5 * k}"/>`; };
-  const done = () => { ov.remove(); removeEventListener('keydown', esc); clearLive(); entry.layer.redraw(); };
+  const done = () => { ov.remove(); removeEventListener('keydown', esc); clearLive(); if (entry.inner && entry.inner.isConnected) entry.layer.redraw(); };
   const esc = (e) => { if (e.key === 'Escape') { done(); makeSelection(entry, [i]); } };
   addEventListener('keydown', esc);
   ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); try { ov.setPointerCapture(e.pointerId); } catch {} down = true; pts.length = 0; pts.push(fracOf(e.clientX, e.clientY, inner.getBoundingClientRect())); draw(); });
@@ -9303,17 +9304,22 @@ $('#pgTurn').addEventListener('click', async () => {
 // A notebook page given another size (A5, Letter, a slide…): what is on it is fitted to the new shape
 // (nothing stretched), one undo step for the things; the other pages keep theirs.
 const pageKeyOf = (file, k) => shapeOf(file, k) || (file.pagesLand && file.pagesLand[k] ? 'a4~' : 'a4');
+const RESIZED = new Map();   // page → the items and size it was fitted from, and what came out
 async function resizePage(key, entry = centreEntry()) {
   const file = V.file; if (!file || file.kind !== 'paper' || !entry || !entry.layer) return false;
   const o = entry.orig, k = o - (file.cover ? 1 : 0); if (k < 0) { toast('The cover stays as it is.'); return false; }
   const cur = pageKeyOf(file, k); if (cur === key || !sizeInfo(key)) return false;
-  clearSelection(); finishTextBox();
+  clearSelection(); finishTextBox(); if (PENS.on) PENS.on.cancel();
   await entry.layer.loaded; await flushInk();
-  const before = entry.layer.items.slice(), after = fitItems(before, sizeDims(cur), sizeDims(key), (it, W, H) => measureTextBox(it, W, H));
+  const ik = V.score.id + ':' + o, before = entry.layer.items.slice();
+  // (sizes tried one after another fit from the page as it was before the first, while it is not
+  // changed in between: A4 → slide → A4 gives the A4 page back, not one shrunk twice)
+  const m = RESIZED.get(ik), src = m && m.out === JSON.stringify(before) ? m : { items: before, dims: sizeDims(cur) };
+  const after = fitItems(src.items, src.dims, sizeDims(key), (it, W, H) => measureTextBox(it, W, H));
+  RESIZED.set(ik, { items: src.items, dims: src.dims, out: JSON.stringify(after) });
   const land = { ...(file.pagesLand || {}) }; delete land[k]; file.pagesLand = land;
   if (key === 'a4~') { file.pagesLand = { ...land, [k]: 1 }; file.pagesShape = { ...(file.pagesShape || {}), [k]: 'a4' }; }
   else file.pagesShape = { ...(file.pagesShape || {}), [k]: key };
-  const ik = V.score.id + ':' + o;
   await saveItems(ik, after); await db.put('files', file);
   try { V.base.destroy(); } catch {}
   V.base = await openDocument(file); PG.thumbs.clear();
