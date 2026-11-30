@@ -1469,7 +1469,31 @@ function readWords(read, ctx, comps, taken, hairpins) {
         }
         found = out;
       }
-      (ctx.texts = ctx.texts || read.map(() => []))[si] = found.map((l) => ({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, above: l.y1 < s.top }));
+      // (a metronome mark in a line above: a small note, '=', a number. The note's value is read off
+      // its shape — a text reader makes a half note a 'd' and a quarter a 'J' — hollow head a half,
+      // filled a quarter, a dot after it dotted)
+      if (globalThis.__metroNote ?? 1) for (const l of found) {
+        if (!(l.y1 < s.top)) continue;
+        const inL = mine.filter((g) => g.x0 >= l.x0 - sp * 0.3 && g.x1 <= l.x1 + sp * 0.3 && g.y0 >= l.y0 - sp * 0.6 && g.y1 <= l.y1 + sp * 0.6).sort((a, b) => a.x0 - b.x0);
+        const flat = inL.filter((g) => g.w >= g.h * 2.2 && g.h <= sp * 0.4 && g.w <= sp * 1.3 && g.w >= sp * 0.3);
+        let eq = null;
+        for (const a of flat) for (const b of flat) if (a !== b && b.y0 > a.y1 && b.y0 - a.y1 < sp * 0.6 && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > Math.min(a.w, b.w) * 0.6) { eq = { x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), y0: a.y0, y1: b.y1 }; break; }
+        if (!eq) continue;
+        // (digits after it)
+        if (!inL.some((g) => g.x0 > eq.x1 && g.x0 - eq.x1 < sp * 1.5 && g.h >= sp * 0.5)) continue;
+        const before = inL.filter((g) => g.x1 < eq.x0 + 1 && eq.x0 - g.x1 < sp * 1.6);
+        const note = before.filter((g) => g.h >= sp * 1.1 && g.h <= sp * 3.2 && g.w <= sp * 1.6).sort((a, b) => b.x1 - a.x1)[0];
+        if (!note) continue;
+        const dot = before.some((g) => g !== note && g.x0 > note.x1 - 1 && g.w <= sp * 0.4 && g.h <= sp * 0.4 && g.w >= sp * 0.08 && g.y0 > note.y0 + note.h * 0.5);
+        // (the head at the stem's foot, its rows the widest: hollow when white is closed inside it)
+        const hollow = holesIn(ctx.C, w, ctx.h, note) >= 1;
+        // (a quaver's flag: ink well out to the right of the stem, at its top)
+        let flag = false;
+        if (!hollow) { const C = ctx.C; let n = 0; for (let y = note.y0; y < note.y0 + note.h * 0.4; y++) for (let x = Math.round(note.x0 + note.w * 0.6); x <= note.x1; x++) if (C[y * w + x]) n++; flag = note.w > sp * 0.95 && n > note.h * 0.4 * note.w * 0.4 * 0.25; }
+        l.beat = hollow ? 2 : flag ? 8 : 4; if (dot) l.dotted = true;
+        if (globalThis.__wordDbg) globalThis.__wordDbg.push({ metro: l.beat, dotted: !!dot, note: [note.x0, note.y0, note.w, note.h] });
+      }
+      (ctx.texts = ctx.texts || read.map(() => []))[si] = found.map((l) => ({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, above: l.y1 < s.top, ...(l.beat ? { beat: l.beat, ...(l.dotted ? { dotted: true } : {}) } : {}) }));
     }
   }
 }
