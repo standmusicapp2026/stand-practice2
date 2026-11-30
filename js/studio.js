@@ -1894,6 +1894,11 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
   // (the playing may also pass three steps at a moment anywhere, at a price: a pace that jumps — a
   // slow opening, then quick — more than the steps held to the pace allow. Only when every pace is
   // tried: at the one pace the key is first looked for, a slow piece would rush through its page)
+  // (the playing may end before the page does — a take of the first lines with the whole page chosen,
+  // or a recording cut while the music plays: the page's steps not played are left, at a price each,
+  // instead of the whole page squeezed into what was recorded. Only when every pace is tried)
+  const cutNow = cutTail != null && fr0[fr0.length - 1].t >= cutTail - 0.05;
+  const CS = !fast3 ? 0 : cutNow ? (globalThis.__cutStop ?? 0.5) : (globalThis.__stopAll ?? 0.5), E = CS > 0 ? new Float32Array(n + 1).fill(1e9) : null, EJ = E ? new Int32Array(n + 1) : null;
   const F3 = fast3 && (globalThis.__fast3 ?? 1), F3P = globalThis.__fast3P ?? 0.1, SP2 = globalThis.__stepP2 ?? 0, SP3 = globalThis.__stepP3 ?? 0;
   for (let j = 0; j <= m; j++) D1[j] = j * SKIP * 0.5;   // (the music may begin later)
   const pk = sn.pick || 0;   // (a pickup: the playing may begin at its notes, the bar's start unplayed)
@@ -1917,13 +1922,26 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
       D0[j] = v; P[i * W + j] = how;
     }
     const t = D3; D3 = D2; D2 = D1; D1 = D0; D0 = t;
+    if (E) {
+      if (cutNow) { E[i] = D1[m]; EJ[i] = m; }
+      else { let bv = 1e9, bjj = m; for (let j2 = 1; j2 <= m; j2++) { const v = D1[j2] + (m - j2) * SKIP * 0.5; if (v < bv) { bv = v; bjj = j2; } } E[i] = bv; EJ[i] = bjj; }
+    }
   }
   // (a recording cut while the music plays: what sounds after the page's end is the music going on, so
   // leaving it out costs less — else the last bars are drawn out over it)
   const TK = cutTail != null && fr0[fr0.length - 1].t >= cutTail - 0.05 ? (globalThis.__cutSkip ?? 1) : 1;
   let bj = m, bc = 1e9; for (let j = 1; j <= m; j++) { const v = D1[j] + (m - j) * SKIP * 0.5 * TK; if (v < bc) { bc = v; bj = j; } }
+  let iE = n;
+  // (only where what was played fits clearly better than the whole page does at this pace: a page squeezed
+  // into a recording that stopped early fits badly all along; a key or a pace that is wrong fits
+  // badly anyway, and is never made to look better by playing less of the page)
+  if (E) { const full = bc / n, Q = globalThis.__stopQ ?? 0.75;
+    for (let i2 = Math.max(PSTEPS * 2, Math.ceil(n * (globalThis.__stopMin ?? 0.35))); i2 <= n - Math.max((globalThis.__stopBars ?? 2) * PSTEPS, n * (globalThis.__stopLeft ?? 0.2)); i2++) {
+      if (E[i2] / i2 > Q * full) continue;
+      const v = E[i2] + (n - i2) * CS; if (v < bc) { bc = v; iE = i2; bj = EJ[i2]; }
+    } }
   const at = new Float64Array(n).fill(-1), sc = new Float32Array(n);
-  let i = n, j = bj, cells = 0;
+  let i = iE, j = bj, cells = 0;
   while (i > 0 && j > 0) {
     at[i - 1] = fr[j - 1].t; sc[i - 1] = rows[i - 1][j - 1];
     const h = P[i * W + j];
@@ -1946,7 +1964,12 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
   if (anch) for (const a of anch) if (a.k >= 0 && a.k <= nb) pts.push({ k: a.k, f: 0, t: a.t, w: 40 });
   const T = smoothFit(pts, nb, globalThis.__sfLam ?? 0.08);
   if (T && anch) fixAnchors(T, anch, nb);
-  return T ? { T, at, sc, cost: per, costN: bc / n, heard: heard / Math.max(1, notes) } : null;
+  // (the page left unfinished: the bars not played go on at the pace of those played)
+  if (T && iE < n) {
+    const kP = Math.max(1, Math.floor(iE / PSTEPS)), d = []; for (let k = 0; k < kP; k++) d.push(T[k + 1] - T[k]); d.sort((a, b) => a - b);
+    const md = Math.max(0.12, d[d.length >> 1] || 1); for (let k = kP + 1; k <= nb; k++) T[k] = T[k - 1] + md;
+  }
+  return T ? { T, at, sc, cost: per, costN: bc / n, heard: heard / Math.max(1, notes), stop: iE <= n - PSTEPS } : null;
 }
 // Following the playing by what sounds at each pitch: the clef and the key the instrument sounds in
 // tried (as written, an octave either way, a B-flat or E-flat instrument...), and the pace; the best
@@ -4911,10 +4934,9 @@ async function exportNative({ share = true, noOver = false } = {}) {
     if (isVideo) {
       const vf = await db.get('files', 'video:' + ST.take.id);
       if (vf && vf.path) { post({ op: 'src', part: 'path', path: vf.path }); srcInfo = await outNext(id, ['src']); }
-      else if (vf && vf.data) {
-        srcInfo = await outUpload(id, 'src', vf.data, ST.take.mime && /mp4/.test(ST.take.mime) ? 'v.mp4' : 'v.mov');
-        if (srcInfo.fps > 1) fps = Math.max(24, Math.min(60, Math.round(srcInfo.fps)));
-      }
+      else if (vf && vf.data) srcInfo = await outUpload(id, 'src', vf.data, ST.take.mime && /mp4/.test(ST.take.mime) ? 'v.mp4' : 'v.mov');
+      // (the video's own frame rate, wherever it is kept: a video kept as a file of the app was made at 30)
+      if (srcInfo && srcInfo.fps > 1) fps = Math.max(24, Math.min(60, Math.round(srcInfo.fps)));
     }
     if (cancelled) return false;
     // (the film at the video's own frame rate)
