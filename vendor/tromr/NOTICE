@@ -1,0 +1,8 @@
+Polyphonic-TrOMR — Transformer-based Polyphonic Optical Music Recognition
+Copyright NetEase, Inc. — https://github.com/NetEase/Polyphonic-TrOMR
+Licensed under the Apache License, Version 2.0 (see LICENSE in this folder).
+
+The files enc.onnx and step.onnx are the published TrOMR weights (img2score_epoch47.pth),
+converted to ONNX for Stand: the encoder returns the decoder's cross-attention keys and values,
+the decoder is run one symbol at a time with a cache of its past keys and values, and the
+weights are stored in reduced precision. vocab.json lists the published tokenizers' symbols.
