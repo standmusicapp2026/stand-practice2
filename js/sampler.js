@@ -409,6 +409,8 @@ export class Sampler {
   // One mixer channel per instrument (or per staff).
   channel(id, sid, mix) {
     let ch = this.channels.get(id);
+    // (the part became another instrument: its channel is made again, with that instrument's body)
+    if (ch && ch.sid !== sid) { for (const n of [ch.gain, ch.pan, ch.send]) { try { n && n.disconnect(); } catch {} } this.channels.delete(id); ch = null; }
     if (!ch) {
       const ctx = this.ctx;
       ch = { id, sid };

@@ -521,6 +521,35 @@ export function addPart(score, instId) {
   if (same.length > 1 && !INST[instId].section) same.forEach((p, i) => { p.name = INST[instId].name + ' ' + (i + 1); p.abbr = INST[instId].abbr + ' ' + (i + 1); });
   return part;
 }
+// Another instrument for a part (a bass trombone becomes a euphonium): its music stays as it is (the
+// notes are kept as they sound), its clefs, its name, its transposition and its sound become the new
+// instrument's. A staff the new instrument does not have may only go if it holds no music.
+export function changePartInst(score, partId, instId) {
+  const part = score.parts.find((p) => p.id === partId), inst = INST[instId];
+  if (!part || !inst) return 'missing';
+  const old = INST[part.inst] || INST.piano;
+  const want = inst.clefs || ['treble'];
+  if (want.length < part.staves.length) {
+    const extra = part.staves.slice(want.length);
+    const used = extra.some((st) => voiceBarsOf(st).some(([, bars]) => bars.some((b) => b.some((e) => !e.rest))));
+    if (used) return 'staves';
+    const ids = new Set(extra.map((st) => st.id));
+    part.staves = part.staves.slice(0, want.length);
+    if (score.spans) score.spans = score.spans.filter((sp) => !ids.has(sp.st) && !(sp.a && ids.has(sp.a.st)));
+  }
+  part.staves.forEach((st, i) => { st.clef = want[i]; });
+  for (let i = part.staves.length; i < want.length; i++) {
+    const st = { id: newId(), clef: want[i], bars: [] };
+    for (let m = 0; m < score.measures.length; m++) st.bars.push(restBar(timeAt(score, m)));
+    part.staves.push(st);
+  }
+  const T = (x) => (x && globalThis.__tr ? globalThis.__tr(x) : x);
+  // (its name follows, unless it was given a name of its own: "Violin 2" stays numbered)
+  const swap = (cur, from, to) => { if (!cur) return to; for (const f of [T(from), from]) if (f && cur.startsWith(f)) return to + cur.slice(f.length); return cur; };
+  part.name = swap(part.name, old.name, T(inst.name)); part.abbr = swap(part.abbr, old.abbr, T(inst.abbr));
+  part.inst = inst.id; delete part.tr; delete part.sound;
+  return null;
+}
 export function removePart(score, partId) {
   if (score.parts.length <= 1) return false;
   const gone = score.parts.find((p) => p.id === partId);
