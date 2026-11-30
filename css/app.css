@@ -1787,7 +1787,7 @@ body.performing .mini-tuner .mt-more { display: none; }
 /* Recordings: a chosen recording fills the panel; "All recordings" goes back to the list */
 .player-back { align-self: flex-start; margin: -4px 0 6px -6px; }
 #panel-takes.viewing .take-list, #panel-takes.viewing .take-import, #panel-takes.viewing #takesEmpty { display: none; }
-.vfloat.big { width: min(92vw, 860px) !important; }
+.vfloat.big { width: min(92vw, 860px, calc(86vh * var(--ar, 1.7778))) !important; }
 
 .pc-resend { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + 10px); background: rgba(255,255,255,.92); color: #111; }
 

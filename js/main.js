@@ -13201,6 +13201,7 @@ function openVideoFloat(at) {
   $('#vfStage').append(wrap);
   VF.on = true; VF.z = 1; VF.x = 0; VF.y = 0;
   vfEl.hidden = false;
+  vfShape();
   if (at) {
     const r = vfEl.getBoundingClientRect();
     vfEl.style.left = clamp(at[0] - r.width / 2, 8, innerWidth - r.width - 8) + 'px';
@@ -13208,6 +13209,19 @@ function openVideoFloat(at) {
   }
   hidePanel();
   requestAnimationFrame(vfApply); vfSync();
+}
+// the window takes the video's own shape (an upright video stands upright, with no black sides)
+function vfShape() {
+  const v = $('#takeVideo'), st = $('#vfStage');
+  const fit = () => {
+    if (!v.videoWidth || !v.videoHeight) return;
+    const ar = v.videoWidth / v.videoHeight;
+    st.style.aspectRatio = ar.toFixed(4); vfEl.style.setProperty('--ar', ar.toFixed(4));
+    // (an upright one: as tall as a landscape one would be wide, never taller than most of the screen)
+    if (ar < 1 && !vfEl.classList.contains('big')) { const w = Math.round(Math.min(340, innerHeight * 0.62 * ar) / 1); vfEl.style.width = Math.max(160, w) + 'px'; }
+    requestAnimationFrame(vfApply);
+  };
+  if (v.videoWidth) fit(); else v.addEventListener('loadedmetadata', fit, { once: true });
 }
 function closeVideoFloat(back) {
   if (!VF.on) return;
@@ -13245,9 +13259,10 @@ for (const b of vfEl.querySelectorAll('.vf-btn')) b.addEventListener('pointerdow
   st.addEventListener('pointerdown', (e) => {
     e.preventDefault(); try { st.setPointerCapture(e.pointerId); } catch {}
     pts.set(e.pointerId, [e.clientX, e.clientY]);
-    vfEl.classList.remove('quiet'); clearTimeout(VF.quietT);
+    // (whether the controls were showing when the finger came down: a quick tap shows them, or hides them)
+    const wasQuiet = vfEl.classList.contains('quiet'); clearTimeout(VF.quietT);
     const r = vfEl.getBoundingClientRect();
-    if (pts.size === 1) g = { kind: 'one', x0: e.clientX, y0: e.clientY, left: r.left, top: r.top, px: VF.x, py: VF.y, moved: false, t0: performance.now() };
+    if (pts.size === 1) g = { wasQuiet, kind: 'one', x0: e.clientX, y0: e.clientY, left: r.left, top: r.top, px: VF.x, py: VF.y, moved: false, t0: performance.now() };
     else if (pts.size === 2) {
       // two fingers: the window itself bigger or smaller (as the YouTube video), about the point between them
       const [a, b] = [...pts.values()], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
@@ -13286,7 +13301,16 @@ for (const b of vfEl.querySelectorAll('.vf-btn')) b.addEventListener('pointerdow
         const sr = st.getBoundingClientRect(), cx = g.x0 - sr.left, cy = g.y0 - sr.top;
         if (VF.z > 1.05) { VF.z = 1; VF.x = 0; VF.y = 0; } else { VF.z = 2; VF.x = cx - (cx - VF.x) * 2; VF.y = cy - (cy - VF.y) * 2; }
         vfApply(); lastTap = 0;
-      } else { lastTap = now; if (player.playing) { vfEl.classList.toggle('quiet'); clearTimeout(VF.quietT); } }
+      } else {
+        // one quick tap: the pause button and the line come (and go again by themselves a moment
+        // later while it plays); a tap while they show puts them away
+        lastTap = now; clearTimeout(VF.quietT);
+        if (g.wasQuiet) { vfEl.classList.remove('quiet'); if (player.playing) VF.quietT = setTimeout(() => vfEl.classList.add('quiet'), 3500); }
+        else if (player.playing) vfEl.classList.add('quiet');
+      }
+    } else if (g && g.kind === 'one' && g.moved && player.playing) {
+      // (moved or held: the controls stay a moment, then go while it plays)
+      vfEl.classList.remove('quiet'); clearTimeout(VF.quietT); VF.quietT = setTimeout(() => vfEl.classList.add('quiet'), 3500);
     }
     if (!pts.size) g = null; else if (pts.size === 1) { const [p] = [...pts.values()]; const r = vfEl.getBoundingClientRect(); g = { kind: 'one', x0: p[0], y0: p[1], left: r.left, top: r.top, px: VF.x, py: VF.y, moved: true, t0: 0 }; }
   };

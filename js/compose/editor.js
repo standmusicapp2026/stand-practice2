@@ -2172,7 +2172,7 @@ function renderTabBody() {
     const ct = M.timeAt(C.score, m), compound = ct[1] === 8 && ct[0] % 3 === 0 && ct[0] > 3;
     const beatNow = C.score.measures[m].tempo || tempo.beat ? (tempo.beat || 4) + (tempo.dotted ? '.' : '') : compound ? '4.' : ct[1] === 2 ? '2' : '4';
     const unit = el('select', 'cp-select cp-beat'); unit.setAttribute('aria-label', 'Beat');
-    for (const [v, l] of [['4', '♩ ='], ['4.', '♩. ='], ['2', 'Half ='], ['2.', 'Dotted half ='], ['8', '♪ ='], ['8.', '♪. =']]) { const o = el('option', '', l); o.value = v; if (v === beatNow) o.selected = true; unit.append(o); }
+    for (const [v, l] of [['4', '♩ ='], ['4.', '♩. ='], ['2', '\u{1D15E} ='], ['2.', '\u{1D15E}. ='], ['8', '♪ ='], ['8.', '♪. =']]) { const o = el('option', '', l); o.value = v; if (v === beatNow) o.selected = true; unit.append(o); }
     const beatOf = () => ({ beat: parseInt(unit.value, 10), dotted: unit.value.endsWith('.') });
     const setT = el('button', 'btn small primary', 'Set');
     setT.addEventListener('click', () => edit(() => { C.score.measures[m].tempo = { bpm: clamp(+bpm.value || 96, 20, 300), ...beatOf(), text: word.value.trim() }; }, { keepSel: true }));
