@@ -524,13 +524,21 @@
     </div>
     <div id="picCutP" hidden>
       <p class="hint" id="picPopHint">Part of the photo comes out of its frame. Paint in front or behind to choose which parts.</p>
+      <div class="cut-ways" id="picCutWays">
+        <button class="cut-way" id="picCut" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.6 4.1 4.4.4-3.4 2.8 1.1 4.3L12 12.8l-3.7 2.3 1.1-4.3L6 8l4.4-.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4 20h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><b>Find the subject</b><small>The person, the instrument: found for you</small></button>
+        <button class="cut-way" id="picLasso" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c5 0 8.5 2.6 8.5 6s-3.5 6-8.5 6c-1.4 0-2.7-.2-3.8-.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="2.6 2.4"/><path d="M8.2 15.4C5.2 14.3 3.5 12.3 3.5 10 3.5 6.6 7 4 12 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M8 15.5c-1.5 1-1.8 3-.4 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><b>Draw round it</b><small>A loose line round what to keep</small></button>
+      </div>
       <div class="ctl-head"><span id="picPopHead">Comes out of the frame</span></div>
       <div class="seg full" id="picPopOn"><button data-v="">Off</button><button data-v="on">On</button></div>
       <div id="picPopRow" hidden>
+        <div id="picHalfRow" hidden>
+          <div class="ctl-head"><span>In front of the letters</span></div>
+          <div class="seg full" id="picHalf"><button data-v="">All of it</button><button data-v="0.45">Head and shoulders</button><button data-v="0.6">Top half</button></div>
+          <div class="ctl" id="picHalfY"><div class="ctl-head"><span>Where it comes out</span></div><input type="range" id="picHy" min="5" max="100" value="100"></div>
+        </div>
         <div class="ctl-head"><span>Brush</span></div>
         <div class="seg full" id="picBrush"><button data-v="front">Paint in front</button><button data-v="behind">Paint behind</button></div>
-        <button class="btn pic-cut" id="picCut" hidden>Find the subject again</button>
-        <div class="ctl" id="picPopTRow"><div class="ctl-head"><span>Room above the frame</span></div><input type="range" id="picPopT" min="5" max="50" value="22"></div>
+        <div class="ctl" id="picPopTRow"><div class="ctl-head"><span>Room above the frame</span></div><input type="range" id="picPopT" min="0" max="50" value="22"></div>
         <div class="ctl-head"><span id="picPopBgHead">Inside the frame</span></div><div class="tp-cols" id="picPopBg"></div>
       </div>
     </div>

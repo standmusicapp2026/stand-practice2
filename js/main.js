@@ -7933,10 +7933,16 @@ function syncPicFx(s) {
   const canPop = !!s.id, isWord = s.mask === 'word' || s.mask === 'bloom', on = !!(s.pop || s.cut);
   $('#picPopHead').textContent = tr(isWord ? 'Subject in front of the letters' : 'Comes out of the frame');
   $('#picPopHint').textContent = tr(isWord ? 'The person stands in front of the word, as on a magazine cover. Paint in front or behind to choose which parts. To move or zoom the photo inside the letters, use Crop.' : 'Part of the photo comes out of its frame, over the top. Paint in front or behind to choose which parts. To move or zoom the photo, use Crop.');
-  $('#picCut').hidden = !canPop || !canCutout() || !on; $('#picCut').textContent = tr(CUT.busy ? 'Finding the subject…' : s.cut ? 'Find the subject again' : 'Find the subject'); $('#picCut').disabled = CUT.busy;
+  // the two ways to cut out: found by the system (where it can), or drawn round by hand (always)
+  $('#picCutWays').hidden = !canPop; $('#picCut').hidden = !canCutout(); $('#picCut').disabled = $('#picLasso').disabled = CUT.busy;
+  $('#picCut').querySelector('b').textContent = tr(CUT.busy ? 'Finding the subject…' : s.cut ? 'Find the subject again' : 'Find the subject');
+  $('#picLasso').querySelector('b').textContent = tr(s.cut ? 'Draw round it again' : 'Draw round it');
   $('#picPopOn').hidden = !canPop; $$('#picPopOn button').forEach((b) => b.classList.toggle('on', b.dataset.v === (on ? 'on' : '')));
   $('#picPopRow').hidden = !on || !canPop;
   $('#picPopTRow').hidden = isWord;
+  // (a person half in the letters, half out of them: the line above which the subject stands in front)
+  $('#picHalfRow').hidden = !isWord || !s.cut;
+  if (isWord && s.cut) { const hy = s.pop && s.pop.hy; $$('#picHalf button').forEach((b) => b.classList.toggle('on', (b.dataset.v || '') === (hy == null ? '' : String(hy)))); $('#picHy').value = Math.round((hy ?? 1) * 100); }
   $$('#picBrush button').forEach((b) => b.classList.remove('on'));
   $('#picPopBgHead').textContent = tr(isWord ? 'The letters show' : 'Inside the frame');
   if (on) {
@@ -7971,14 +7977,44 @@ window.standCutoutDone = (msg) => {
   if (!msg.png) { r(null); return; }
   try { const bin = atob(msg.png), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); r(new Blob([u], { type: 'image/png' })); } catch { r(null); }
 };
-async function cutOutSubject() {
+// a loop drawn round the subject, by hand: then the subject inside it (lasso.js), with the system's help where it can
+function startLassoCut() {
+  const entry = Sel.entry, s0 = selPic(); if (!entry || !s0 || !s0.id || CUT.busy) return;
+  const i = Sel.idx[0]; closeInkPops(); clearSelection();
+  const inner = entry.inner, ov = el('div', 'pen-ov path-ov lasso-ov'); const NS = 'http://www.w3.org/2000/svg';
+  const r0 = inner.getBoundingClientRect(), PS0 = pageSize(r0), HS = (1000 * PS0[1]) / PS0[0];
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none'); ov.append(svg); inner.append(ov);
+  // (the whole photo shows while drawing, even what its frame or letters hide)
+  entry.layer.redraw(new Set([i])); drawLiveItem(entry, { ...s0, mask: undefined, pop: undefined, cut: undefined, word: undefined, ol: undefined, shd: undefined, ds: undefined, fr: '' }, null, false);
+  inkHint(tr('Draw a loose line round what you want to keep. Lift to finish.'), 5000);
+  const pts = []; let down = false;
+  const k = 1000 / r0.width;
+  const draw = () => { svg.innerHTML = `<path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="rgba(43,111,214,.12)" stroke="#fff" stroke-width="${4.5 * k}" stroke-linejoin="round"/><path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="none" stroke="#2b6fd6" stroke-width="${2.2 * k}" stroke-linejoin="round" stroke-dasharray="${7 * k} ${5 * k}"/>`; };
+  const done = () => { ov.remove(); removeEventListener('keydown', esc); clearLive(); entry.layer.redraw(); };
+  const esc = (e) => { if (e.key === 'Escape') { done(); makeSelection(entry, [i]); } };
+  addEventListener('keydown', esc);
+  ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); try { ov.setPointerCapture(e.pointerId); } catch {} down = true; pts.length = 0; pts.push(fracOf(e.clientX, e.clientY, inner.getBoundingClientRect())); draw(); });
+  ov.addEventListener('pointermove', (e) => { if (!down) return; const p = fracOf(e.clientX, e.clientY, inner.getBoundingClientRect()), l = pts[pts.length - 1]; if (Math.hypot((p[0] - l[0]) * PS0[0], (p[1] - l[1]) * PS0[1]) > 3) { pts.push(p); draw(); } });
+  ov.addEventListener('pointerup', async () => {
+    if (!down) return; down = false; done();
+    const PS = pageSize(inner.getBoundingClientRect());
+    makeSelection(entry, [i]);
+    if (pts.length < 6) { inkHint(tr('Draw all the way round what you want to keep.'), 2600); openPicPop('cut'); return; }
+    const s1 = entry.layer.items[i];
+    // (the loop in the photo's own terms: fractions of the whole photo, its crop, turn and mirror taken in)
+    const poly = pts.map((q) => photoPoint(s1, [q[0] * PS[0], q[1] * PS[1]], PS));
+    await cutOutSubject((blob) => lassoMask(blob, poly, canCutout() ? findSubject : null), true);
+  });
+}
+window.__lassoCut = startLassoCut;   // (tests)
+async function cutOutSubject(maskOf = null, drawn = false) {
   const entry = Sel.entry, s0 = selPic(); if (!entry || !s0 || !s0.id || CUT.busy) return;
   // (a change just made in the panel is its own undo step, before the cut-out)
   clearTimeout(PICX.t); if (PICX.before) { pushUndo(entry.layer.key, PICX.before, entry.layer.items.slice()); PICX.before = null; }
   CUT.busy = true; syncPicFx(s0); inkHint(tr('Finding the subject…'), 20000);
   let ok = false;
   try {
-    const blob = await pictureBlob(s0.id), mask = blob ? await findSubject(blob) : null;
+    const blob = await pictureBlob(s0.id), mask = blob ? await (maskOf ? maskOf(blob) : findSubject(blob)) : null;
     if (!mask) return;
     // (the edge made clean: snapped to the photo, no light halo, the colours at the edge the subject's own)
     let clean = null; try { clean = await refineCutout(blob, mask); } catch (e) { nlog && nlog('cutout edge: ' + (e && e.message)); }
@@ -7988,20 +8024,25 @@ async function cutOutSubject() {
     let pop = s.pop;
     if (!pop) {
       if (word) pop = { st: [] };
+      // (drawn round a plain photo: the subject alone, its background gone; Inside the frame brings it back)
+      else if (drawn && !s.mask) pop = { t: 0, st: [], bg: 'none' };
       else { const PS = pageSize(entry.inner.getBoundingClientRect()); pop = { t: +clamp(1 - (s.w * PS[0]) / (s.h * PS[1]), 0.15, 0.45).toFixed(3), st: [] }; }
-    }
-    after[i] = { ...s, cut: mid, pop, ...(clean ? { cutc: 1 } : {}), ...(word ? {} : { mask: s.mask || 'circle' }) };
+    } else if (drawn) pop = { ...pop, st: [] };   // (a new loop: the old painting no longer fits)
+    after[i] = { ...s, cut: mid, pop, ...(clean ? { cutc: 1 } : {}), ...(word || (drawn && !s.mask) ? {} : { mask: s.mask || 'circle' }) };
     if (!clean) delete after[i].cutc;
     entry.layer.setItems(after); pushUndo(entry.layer.key, before, after.slice());
     ok = true;
     if (Sel.entry === entry && Sel.idx.length === 1 && Sel.idx[0] === i) { makeSelection(entry, [i]); openPicPop('cut'); }
-    inkHint(tr(word ? 'The subject stands in front of the letters. Paint in front or behind to adjust it.' : 'The subject comes out of the frame. Paint in front or behind to adjust it.'), 3600);
+    inkHint(tr(word ? 'The subject stands in front of the letters. Paint in front or behind to adjust it.' : drawn && !s.mask ? 'The subject is cut out. Paint in front or behind to adjust it.' : 'The subject comes out of the frame. Paint in front or behind to adjust it.'), 3600);
   } catch (e) { nlog && nlog('cutout: ' + (e && e.message)); } finally {
     CUT.busy = false; const s1 = selPic(); if (s1 && !$('#picPop').hidden) syncPicFx(s1);
     if (!ok) inkHint(tr('No clear subject was found in this photo. Paint in front instead.'), 3600);
   }
 }
 $('#picCut').addEventListener('click', () => cutOutSubject());
+$('#picLasso').addEventListener('click', () => startLassoCut());
+$$('#picHalf button').forEach((b) => b.addEventListener('click', () => { const v = b.dataset.v; picEdit((s) => ({ ...s, pop: { st: [], ...s.pop, hy: v ? +v : undefined } })); syncPicFx(selPic()); }));
+$('#picHy').addEventListener('input', (e) => picEdit((s) => ({ ...s, pop: { st: [], ...s.pop, hy: +e.target.value >= 100 ? undefined : +e.target.value / 100 } })));
 // Pop out: on, the photo gets room above its frame (a circle unless it has a shape) and the brush
 // opens at once, so what to do next is plain; off, the photo is as it was
 $$('#picPopOn button').forEach((b) => b.addEventListener('click', () => {

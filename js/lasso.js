@@ -120,9 +120,28 @@ export function segmentLasso(rgba, w, h, poly) {
   // the mean of its pixels (a face of one colour is never cut across), and a piece mostly outside the loop
   // is background
   const seg = pieces(px, w, h, 900), S = new Map();
-  for (let i = 0; i < n; i++) { const r = seg[i]; let e = S.get(r); if (!e) S.set(r, (e = [0, 0, 0])); e[0] += q[i]; e[1] += inside[i]; e[2]++; }
+  // (a piece lying along the loop, in the band just inside it, is background unless its colours say plainly otherwise)
+  const band = Math.max(2, maxD * 0.12);
+  for (let i = 0; i < n; i++) { const r = seg[i]; let e = S.get(r); if (!e) S.set(r, (e = [0, 0, 0, 0])); e[0] += q[i]; e[1] += inside[i]; e[2]++; if (inside[i] && dIn[i] < band) e[3]++; }
   const on = new Uint8Array(n);
-  for (let i = 0; i < n; i++) { const e = S.get(seg[i]); on[i] = inside[i] && e[0] / e[2] > 0.5 && e[1] / e[2] > 0.55 ? 1 : 0; }
+  for (let i = 0; i < n; i++) { const e = S.get(seg[i]), mq = e[0] / e[2]; on[i] = inside[i] && mq > 0.5 && e[1] / e[2] > 0.55 && (e[3] / e[2] < 0.3 || mq > 0.85) ? 1 : 0; }
+  // (a subject stands out from what is behind it: a piece that melts softly into the background round
+  // it, with no edge between them — a blurred patch of the room — is background too; a few rounds,
+  // as each piece let go of lays bare the next)
+  for (let round = 0; round < 3; round++) {
+    const E = new Map(); let changed = false;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; if (!on[i]) continue;
+      for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y ? i - w : -1, y < h - 1 ? i + w : -1]) {
+        if (j < 0 || on[j]) continue;
+        const d = Math.sqrt((px[i * 3] - px[j * 3]) ** 2 + (px[i * 3 + 1] - px[j * 3 + 1]) ** 2 + (px[i * 3 + 2] - px[j * 3 + 2]) ** 2);
+        let e = E.get(seg[i]); if (!e) E.set(seg[i], (e = [0, 0])); e[0] += Math.min(d, 60); e[1]++;
+      }
+    }
+    for (const [r, e] of E) { const S0 = S.get(r); if (e[1] >= 6 && e[0] / e[1] < 9 && e[1] > Math.sqrt(S0[2]) * 0.8) { S0.off = 1; changed = true; } }
+    if (!changed) break;
+    for (let i = 0; i < n; i++) if (on[i] && S.get(seg[i]).off) on[i] = 0;
+  }
   // the biggest piece inside the loop, with its holes filled
   const comp = new Int32Array(n).fill(-1), sizes = []; const stack = [];
   for (let i = 0; i < n; i++) {
@@ -179,7 +198,7 @@ export async function lassoMask(photo, poly, system = null) {
   }
   // the photo's own colours and edges: worked out on a small copy of the part round the loop
   const mx = 0.06 * span, x0 = clamp(Math.min(...xs) - mx, 0, 1), x1 = clamp(Math.max(...xs) + mx, 0, 1), y0 = clamp(Math.min(...ys) - mx * (W / H), 0, 1), y1 = clamp(Math.max(...ys) + mx * (W / H), 0, 1);
-  const rw = (x1 - x0) * W, rh = (y1 - y0) * H, k = Math.min(1, 300 / Math.max(rw, rh)), w = Math.max(8, Math.round(rw * k)), h = Math.max(8, Math.round(rh * k));
+  const rw = (x1 - x0) * W, rh = (y1 - y0) * H, k = Math.min(1, 420 / Math.max(rw, rh)), w = Math.max(8, Math.round(rw * k)), h = Math.max(8, Math.round(rh * k));
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingQuality = 'high'; g.drawImage(im, x0 * W, y0 * H, rw, rh, 0, 0, w, h);
@@ -189,7 +208,13 @@ export async function lassoMask(photo, poly, system = null) {
   const md = g.createImageData(w, h);
   for (let i = 0; i < w * h; i++) { md.data[i * 4 + 3] = Math.round(A[i] * 255); }
   g.putImageData(md, 0, 0);
-  og.imageSmoothingQuality = 'high'; og.drawImage(c, 0, 0, w, h, x0 * W, y0 * H, rw, rh);
+  // (made large again, softened by about the size of one small pixel so the steps go, then kept to the
+  // loop drawn at the photo's own size, so where the loop cut through the subject its edge is smooth)
+  og.imageSmoothingQuality = 'high'; try { og.filter = `blur(${Math.max(0.6, (rw / w) * 0.6).toFixed(2)}px)`; } catch {}
+  og.drawImage(c, 0, 0, w, h, x0 * W, y0 * H, rw, rh); og.filter = 'none';
+  const lp = document.createElement('canvas'); lp.width = W; lp.height = H; const lg = lp.getContext('2d');
+  lg.fillStyle = '#000'; lg.beginPath(); poly.forEach(([u, v], i) => lg[i ? 'lineTo' : 'moveTo'](u * W, v * H)); lg.closePath(); lg.fill();
+  og.globalCompositeOperation = 'destination-in'; og.drawImage(lp, 0, 0); og.globalCompositeOperation = 'source-over'; lp.width = lp.height = 0;
   c.width = c.height = 0;
   const blob = await toBlob(out); out.width = out.height = 0;
   return blob;

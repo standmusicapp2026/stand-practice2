@@ -631,12 +631,22 @@ function drawPopOut(ctx, s, p, w, h, rr, shd, W) {
 // what was painted, cut out of the photo (with a soft edge), at the size it is drawn; kept while the
 // same (each change makes a new pop object)
 const pops = new WeakMap();
+// (half in, half out: below the line hy, a part of the box's height, the subject is not in front — it
+// shows only through the letters; the line is softened a little)
+function belowLine(c, s) {
+  const hy = s.pop && s.pop.hy; if (hy == null || hy >= 1) return c;
+  const g = c.getContext('2d'), y0 = hy * c.height, f = Math.max(2, c.height * 0.025);
+  g.save(); g.globalCompositeOperation = 'destination-out';
+  const gr = g.createLinearGradient(0, y0 - f, 0, y0 + f); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = gr; g.fillRect(0, y0 - f, c.width, c.height); g.restore();
+  return c;
+}
 function popCanvas(s, p, w, h, k) {
   const sc = Math.min(k, 1600 / Math.max(w, h, 1)), Wc = Math.max(8, Math.round(w * sc)), Hc = Math.max(8, Math.round(h * sc));
   const f = s.f || LOOK_DEFAULT, cr = s.cr || [0, 0, 1, 1];
   // (the subject's cut-out first, when there is one: the painted strokes then add to it or rub out)
   const cm = s.cut ? picture(s.cut) : null, cmOk = !!(cm && cm.ready && cm.img.naturalWidth);
-  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw, f.bl || 0, s.cut || '', cmOk ? 1 : 0, s.cutc ? 1 : 0].join('|');
+  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw, f.bl || 0, s.cut || '', cmOk ? 1 : 0, s.cutc ? 1 : 0, (s.pop && s.pop.hy) ?? ''].join('|');
   const st0 = (s.pop && s.pop.st) || [], holder = s.pop || s;
   const had = pops.get(holder); if (had && had.key === key) return had.c;
   const cw = Math.max(1e-6, cr[2] - cr[0]), ch = Math.max(1e-6, cr[3] - cr[1]);
@@ -670,6 +680,7 @@ function popCanvas(s, p, w, h, k) {
       g3.globalCompositeOperation = 'source-over'; g3.drawImage(a2, 0, 0);
       keep.width = add.width = a2.width = 0;
     }
+    belowLine(c, s);
     if (had && had.c) { had.c.width = 0; had.c.height = 0; }
     pops.set(holder, { key, c });
     return c;
@@ -693,6 +704,7 @@ function popCanvas(s, p, w, h, k) {
   g2.drawImage(m, 0, 0); g2.filter = 'none';
   g2.globalCompositeOperation = 'source-in'; g2.imageSmoothingQuality = 'high'; g2.drawImage(lookCanvas(s, p), 0, 0, Wc, Hc);
   m.width = m.height = 0;
+  belowLine(c, s);
   if (had && had.c) { had.c.width = 0; had.c.height = 0; }
   pops.set(holder, { key, c });
   return c;
