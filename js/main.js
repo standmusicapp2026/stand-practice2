@@ -12933,6 +12933,27 @@ async function finishNativeVideo(st, name, given) {
   NV.saving = false;
   sendFace();
   if (ev.type !== 'done' || !ev.video) { toast(ev.type === 'error' ? 'The video could not be saved.' : 'That was too short to keep.'); return null; }
+  // (kept as a file by the app, played from there in parts: a video of a few minutes was copied whole
+  // into the page and played from memory, and the video stopped)
+  if (ev.media && /^\/__media\//.test(ev.video)) {
+    try {
+      const type = /\.(mp4|m4v)$/i.test(ev.video) ? 'video/mp4' : 'video/quicktime';
+      let audio = null;
+      if (ev.audio) { try { const ar = await fetch(ev.audio); if (ar.ok) audio = await decodeVideoAudio(await ar.blob()); } catch {} }
+      let thumb = null; if (ev.thumb) { try { const r2 = await fetch(ev.thumb); if (r2.ok) thumb = await r2.blob(); } catch {} }
+      for (const p of [ev.audio, ev.thumb]) if (p) try { NATIVE.standDone.postMessage({ path: p }); } catch {}
+      const dur = audio ? audio.data.length / audio.sr : (ev.dur || (performance.now() - st.t0) / 1000);
+      if (dur < 0.4) { try { NATIVE.standVideoIn.postMessage({ cmd: 'forget', path: ev.video }); } catch {} toast('That was too short to keep.'); return null; }
+      const take = { id: uid(), kind: 'video', mime: type, scoreId: st.scoreId, page: st.page, name, created: Date.now(), mirror: !!ev.mirror, thumb, fav: false };
+      await db.put('files', { id: 'video:' + take.id, path: ev.video, type, size: ev.size || 0 });
+      if (audio && audio.data.length > audio.sr * 0.3) {
+        take.sr = audio.sr; take.dur = audio.data.length / audio.sr; take.peaks = computePeaks(audio.data); take.peak = peakOf(audio.data); take.pcm = true;
+        await db.put('files', { id: 'audio:' + take.id, data: audio.data });
+      } else { take.pcm = false; take.dur = ev.dur || dur; }
+      $('#toast').hidden = true;
+      return take;
+    } catch (e) { console.error(e); toast('The video could not be saved.'); return null; }
+  }
   try {
     const res = await fetch(ev.video); if (!res.ok) throw new Error('missing video');
     const blob = new Blob([await res.blob()], { type: 'video/quicktime' });
@@ -13251,7 +13272,7 @@ $('#takeImportFile').addEventListener('change', async (e) => {
 // =====================================================================
 // Recordings & player
 // =====================================================================
-const player = new Player();
+const player = new Player(); window.__player = player;   // (tests)
 // Away from Stand (the lock screen, Control Center, the headphones' button): what plays, by name,
 // with a play/pause that stops the metronome and drone and starts them again where they were
 // (see nowplaying.js); a scale, a take or a piece playing is stopped by it too.

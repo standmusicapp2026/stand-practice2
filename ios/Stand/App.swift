@@ -234,7 +234,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         for name in ["standShare", "standOpen", "standDone", "standFace", "standTap", "standScan", "standVideo", "standAudio", "standRecognize", "standOrientation", "standSave", "standBusy", "standDiag", "standAwake", "standPickFolder", "standMotion", "standVideoIn", "standVideoOut", "standMedia", "standCutout"] {
             config.userContentController.add(self, name: name)
         }
-        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, pickAny: 1, pickStart: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', build: '\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
+        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, pickAny: 1, pickStart: 1, recMedia: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', build: '\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
         config.userContentController.addUserScript(WKUserScript(source: caps, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.websiteDataStore = .default()
 
@@ -1492,14 +1492,37 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         let audioURL = url.deletingPathExtension().appendingPathExtension("m4a")
         let asset = AVURLAsset(url: url)
         guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
-            emit(["type": "done", "video": videoPath, "mirror": mirror]); return
+            var msg: [String: Any] = ["type": "done", "video": videoPath, "mirror": mirror]
+            Self.keep(url, asset: asset, into: &msg)
+            emit(msg); return
         }
         export.outputURL = audioURL
         export.outputFileType = .m4a
         export.exportAsynchronously {
             var msg: [String: Any] = ["type": "done", "video": videoPath, "mirror": mirror]
             if export.status == .completed { msg["audio"] = "/__incoming/" + audioURL.lastPathComponent }
+            Self.keep(url, asset: asset, into: &msg)
             self.emit(msg)
+        }
+    }
+    // The video recorded is kept where Recordings keep their videos (/__media/…), as a file played
+    // from there in parts — never copied whole into the page's storage, where a few minutes of video
+    // used all the memory and the video stopped. With a small picture of it for the list, and its length.
+    static func keep(_ url: URL, asset: AVURLAsset, into msg: inout [String: Any]) {
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 480, height: 480)
+        let at = CMTime(seconds: min(0.5, max(0, CMTimeGetSeconds(asset.duration) / 2)), preferredTimescale: 600)
+        if let cg = try? gen.copyCGImage(at: at, actualTime: nil), let jpg = UIImage(cgImage: cg).jpegData(compressionQuality: 0.75) {
+            let t = incomingDir.appendingPathComponent("thumb-" + UUID().uuidString + ".jpg")
+            if (try? jpg.write(to: t)) != nil { msg["thumb"] = "/__incoming/" + t.lastPathComponent }
+        }
+        let dur = CMTimeGetSeconds(asset.duration); if dur.isFinite { msg["dur"] = dur }
+        let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension.lowercased()
+        let kept = mediaDir.appendingPathComponent("v-" + UUID().uuidString + "." + ext)
+        if (try? FileManager.default.moveItem(at: url, to: kept)) != nil {
+            msg["video"] = "/__media/" + kept.lastPathComponent; msg["media"] = 1
+            if let sz = (try? FileManager.default.attributesOfItem(atPath: kept.path))?[.size] as? NSNumber { msg["size"] = sz.int64Value }
         }
     }
 

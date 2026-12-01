@@ -610,6 +610,7 @@ export class Player {
     const when = ctx.currentTime + 0.01;
     src.start(when, from / rate);
     this.src = src; this.startTime = when; this.startOffset = from / rate; this.startPerf = performance.now() + 20; this.ctxPlaying = ctx;
+    this._vt = this.video ? this.video.currentTime : null; this._vmoved = performance.now(); this._vnudge = 0; this._vsnd = 0;
     this.playing = true; wantAudio(true, 'player');
     src.onended = () => { if (this.src === src) { this.playing = false; wantAudio(false, 'player'); this.pos = this.loop ? this.a : 0; this._videoTo(this.pos, true); this._emit(); } };
     this._emit();
@@ -633,17 +634,30 @@ export class Player {
     }
     const t = this.currentPos();
     if (v.paused) { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); }
+    // (is the picture moving? A picture that has not moved for a moment is standing still: the sound
+    // is never sent back to it — sent back again and again, the first second repeated over and over
+    // until the recording was dragged on — the picture is sent once to where the sound is instead)
+    const now = performance.now();
+    if (this._vt == null || Math.abs(v.currentTime - this._vt) > 0.04) { this._vt = v.currentTime; this._vmoved = now; }
+    const still = now - (this._vmoved || now) > 400 && !v.seeking;
     // A small drift is corrected by speeding up or slowing down the picture a little: jumping the
     // time (setting currentTime) is what makes the picture stutter. Only a big gap is jumped over.
     const d = t - v.currentTime;
+    if (still) {
+      if (Math.abs(d) > 0.25 && now - (this._vnudge || 0) > 1500) { this._vnudge = now; try { v.currentTime = Math.max(0, Math.min(this.duration - 0.1, t)); const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } catch {} }
+      return;
+    }
     if (Math.abs(d) > 0.6) {
       if (v.seeking) return;
       // (the sound went round its loop: the picture follows it back)
       if (this.loop && this.b > this.a && d < 0) { v.currentTime = t; return; }
-      // (the picture fell behind or ran ahead: the sound moves to it; jumping the picture is what
-      // made it stand still. A picture still waiting for its data is let be until it moves again)
+      // (the sound is never sent back — heard again, it sounds like a fault: a picture behind is sent
+      // on to the sound, once in a while; a picture ahead brings the sound on to it. A picture still
+      // waiting for its data is let be until it moves again)
       if (v.readyState < 3) return;
-      this._soundTo(v.currentTime); return;
+      if (d > 0) { if (now - (this._vnudge || 0) > 1500) { this._vnudge = now; try { v.currentTime = Math.min(this.duration - 0.1, t); } catch {} } return; }
+      if (now - (this._vsnd || 0) < 2000) return;
+      this._vsnd = now; this._soundTo(v.currentTime); return;
     }
     // Changing the speed itself costs a frame on iPad, so it changes rarely: nothing while the
     // picture is within 60 ms, then a fixed 2% (or 5% for a bigger gap) until it is back in step.
