@@ -260,8 +260,8 @@
         <h2>Your stand is empty</h2>
         <p>Bring your scores, find new ones, or just look around. Everything stays on this iPad and works offline.</p>
         <div class="start-cards">
-          <button class="start-card main" id="bringBtn"><svg><use href="#i-folder"/></svg><b>Bring your scores</b><span>From forScore or any other app, folders and all</span></button>
-          <button class="start-card" data-goto="find"><svg><use href="#i-search"/></svg><b>Find a piece</b><span>Free scores from the IMSLP library</span></button>
+          <button class="start-card main" id="bringBtn"><svg><use href="#i-folder"/></svg><b>Bring your scores</b><span>From another app, folders and all</span></button>
+          <button class="start-card" data-goto="find"><svg><use href="#i-search"/></svg><b>Find a piece</b><span>Free public-domain scores</span></button>
           <label class="start-card" for="importInput"><svg><use href="#i-plus"/></svg><b>Import a file</b><span>A PDF or a photo of your part</span></label>
         </div>
         <div class="start-try">
@@ -355,6 +355,7 @@
       <button class="tb-btn rec" id="recBtn"><span class="rec-dot"></span><span id="recBtnLabel">Record</span></button>
       <button class="tb-btn" id="performBtn"><svg><use href="#i-perform"/></svg><span>Perform</span></button>
       <button class="tb-btn nbbar" id="nbLayoutsBtn" aria-label="Designs" title="Designs"><svg><use href="#i-palette"/></svg><span>Designs</span></button>
+      <button class="tb-btn nbbar" id="nbTextBtn" aria-label="Text box" title="Text box"><svg><use href="#i-text"/></svg><span>Text</span></button>
       <button class="tb-btn nbbar" id="nbPhotoBtn" aria-label="Photo" title="Photo"><svg><use href="#i-image"/></svg><span>Photo</span></button>
       <button class="tb-btn nbbar" id="nbAddBtn" aria-label="Add page" title="Add page"><svg><use href="#i-plus"/></svg><span>Add page</span></button>
       <button class="tb-btn nbbar" id="nbPagesBtn" aria-label="Pages" title="Pages"><svg><use href="#i-pages"/></svg><span>Pages</span></button>
@@ -473,6 +474,7 @@
   </div>
   <div class="ink-pop add-page-pop" id="addPagePop" hidden>
     <div class="ctl-head"><span>Add a page</span></div>
+    <div id="apDesign" hidden></div>
     <div class="ctl-head sub"><span>Page size</span></div><div id="apSize"></div>
     <button class="btn small primary" id="apSame">Same paper as the last page</button>
     <div class="ctl-head"><span>For sharing</span></div>
@@ -1411,6 +1413,7 @@
   <div class="panel-head"><h2>Listen</h2><button class="icon-btn small" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
   <div class="panel-body">
     <label class="field"><span>Piece</span><input id="lsQuery" autocomplete="off" placeholder="Composer and piece"></label>
+    <div class="seg full" id="lsKind"><button data-v="" class="on">Performances</button><button data-v="mc">Masterclasses</button></div>
     <div class="ctl-head"><span>Performed by</span></div>
     <div class="chips who" id="lsWho"></div>
     <input class="plain-input" id="lsCustom" placeholder="Someone else: a performer, orchestra or conductor" autocomplete="off">
@@ -1900,7 +1903,7 @@
         <div class="ctl" id="nbTsBox"><div class="ctl-head"><span>Title size</span><span class="num" id="nbTsVal">100%</span></div><input type="range" id="nbTs" min="60" max="180" step="5" value="100"></div>
         <div class="seg full" id="nbDir" hidden><button data-v="down" class="on">Title down the tear</button><button data-v="across">Across</button></div>
       </div>
-      <div class="nb-sec"><div class="ctl-head"><span>Page size</span></div><div id="nbSize"></div></div>
+      <div class="nb-sec" hidden><div class="ctl-head"><span>Page size</span></div><div id="nbSize"></div></div>
       <div class="nb-sec"><div class="ctl-head"><span>Paper</span></div>
         <div class="nb-papers" id="nbPapers"></div>
       </div>
@@ -1954,7 +1957,7 @@
     <div class="wel-page wel-what" data-p="1">
       <h2 class="ww-h">Made for the practice room</h2>
       <div class="ww-cards">
-        <div class="ww-card c1"><div class="ww-pic" aria-hidden="true"><img class="p3" src="img/welcome/faure.jpg" alt=""><img class="p2" src="img/welcome/schubert.jpg" alt=""></div><p><b>Every score</b> on one stand</p><span>PDFs, photos of your parts, or free editions from IMSLP. Write on them with the Pencil, like on paper.</span></div>
+        <div class="ww-card c1"><div class="ww-pic" aria-hidden="true"><img class="p3" src="img/welcome/faure.jpg" alt=""><img class="p2" src="img/welcome/schubert.jpg" alt=""></div><p><b>Every score</b> on one stand</p><span>PDFs, photos of your parts, or free public-domain editions. Write on them with the Pencil, like on paper.</span></div>
         <div class="ww-card c2"><div class="ww-pic white" aria-hidden="true"><img class="crop" src="img/welcome/passage.jpg" alt=""><i class="ww-box"></i><span class="ww-tag">The run · 72 → 96</span><svg class="ww-spark" viewBox="0 0 120 44"><rect width="120" height="44" rx="10"/><path d="M12 32l18-4 18-6 18 1 18-9 18-6"/></svg></div><p><b>Practise</b> with a plan</p><span>Mark the hard passages, work them up with the metronome, and watch each one get faster, day by day.</span></div>
         <div class="ww-card c3"><div class="ww-pic white" aria-hidden="true"><img class="crop" src="img/welcome/passage.jpg" alt=""><div class="wh-rec small"><i class="rec-dot live"></i><b class="num">1:08</b><span class="wh-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div></div><p><b>Record yourself</b>, then listen</p><span>One tap, sound or video, right on the page. Listen back and hear what your audience hears.</span></div>
         <div class="ww-card c4"><div class="ww-pic" aria-hidden="true"><img class="l" src="img/welcome/schubert.jpg" alt=""><svg class="ww-turn" viewBox="0 0 64 40"><path d="M6 30C18 6 44 6 56 24"/><path d="M48 24h9v-9"/></svg><img class="r" src="img/welcome/faure.jpg" alt=""><span class="ww-chips"><i>Listening</i><i>A wink</i><i>A pedal</i></span></div><p><b>Pages that turn</b> themselves</p><span>Stand listens as you play and turns at the right moment. Your hands stay on your instrument.</span></div>
@@ -1967,8 +1970,8 @@
       <div class="wf-cards">
         <label class="wf-card c1" for="importInput" id="welFiles"><svg><use href="#i-plus"/></svg><b>From Files or Photos</b><span>A PDF, or pictures of your part</span></label>
         <button class="wf-card c3" id="welScan"><svg><use href="#i-scan"/></svg><b>Scan with the camera</b><span>Paper music, straightened and clean</span></button>
-        <button class="wf-card c4" id="welFind"><svg><use href="#i-search"/></svg><b>Find a free score</b><span>Public-domain editions from IMSLP</span></button>
-        <button class="wf-card c5" id="welBring"><svg><use href="#i-folder"/></svg><b>Bring your library</b><span>From forScore or another app, folders and all</span></button>
+        <button class="wf-card c4" id="welFind"><svg><use href="#i-search"/></svg><b>Find a free score</b><span>Free public-domain editions</span></button>
+        <button class="wf-card c5" id="welBring"><svg><use href="#i-folder"/></svg><b>Bring your library</b><span>From another app, folders and all</span></button>
       </div>
       <div class="wf-play">
         <label class="wel-pick"><span>I play</span><select id="welInst"></select><svg aria-hidden="true"><use href="#i-down"/></svg></label>

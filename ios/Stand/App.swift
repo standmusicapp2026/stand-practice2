@@ -113,8 +113,13 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
             let r = String(path.dropFirst("/__picked/".count))
             let first = String(r.split(separator: "/", maxSplits: 1).first ?? "")
             // (a name not chosen: answered "not found" below)
-            let picked = standPickedRoots[first] ?? documentsDir.appendingPathComponent("__none", isDirectory: true)
-            base = picked; rel = String(r.dropFirst(first.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if r.contains("/") == false, let loose = standPickedRoots[""] {
+                // (files chosen together with folders: they sit at the top, with no folder name)
+                base = loose; rel = r
+            } else {
+                let picked = standPickedRoots[first] ?? documentsDir.appendingPathComponent("__none", isDirectory: true)
+                base = picked; rel = String(r.dropFirst(first.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            }
         } else if path.hasPrefix("/__docs/") {
             // the backup kept in Files › Stand › Backup, read back to bring the library back (only there)
             base = documentsDir.appendingPathComponent("Backup", isDirectory: true); rel = String(path.dropFirst("/__docs/".count))
@@ -229,7 +234,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         for name in ["standShare", "standOpen", "standDone", "standFace", "standTap", "standScan", "standVideo", "standAudio", "standRecognize", "standOrientation", "standSave", "standBusy", "standDiag", "standAwake", "standPickFolder", "standMotion", "standVideoIn", "standVideoOut", "standMedia", "standCutout"] {
             config.userContentController.add(self, name: name)
         }
-        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', build: '\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
+        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, pickAny: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', build: '\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
         config.userContentController.addUserScript(WKUserScript(source: caps, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.websiteDataStore = .default()
 
@@ -575,6 +580,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             if let t = body["testPath"] as? String { StandFolderImport.shared.pickForTest(t) { [weak self] list in self?.send("standFolder", list) }; return }
             // (files: any kind can be chosen — PDFs, pictures, forScore's .4sc and .4sb, .zip —
             // nothing shown greyed out; they come in as if they were a folder)
+            if body["any"] as? Bool == true { StandFolderImport.shared.pickAny(from: self) { [weak self] list in self?.send("standFolder", list) }; return }
             if body["files"] as? Bool == true { StandFolderImport.shared.pickFiles(from: self) { [weak self] list in self?.send("standFolder", list) }; return }
             StandFolderImport.shared.pick(from: self) { [weak self] list in self?.send("standFolder", list) }
         case "standAwake":
@@ -1389,12 +1395,19 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         }
     }
 
-    func record() {
+    func record(tries: Int = 0) {
         let o = currentOrientation
         queue.async {
             if let c = self.output.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = o }
-            // (no active picture connection: startRecording would throw and close Stand)
+            // (no active picture connection: startRecording would throw and close Stand. The first time
+            // the camera is started its picture can take a moment to begin — then it is waited for, up to
+            // four seconds, instead of the recording failing the first time and working the second)
             guard self.session.isRunning, !self.output.isRecording, self.output.connection(with: .video)?.isActive == true else {
+                if !self.output.isRecording && tries < 40 && self.wanted {
+                    if !self.session.isRunning { self.session.startRunning() }
+                    self.queue.asyncAfter(deadline: .now() + 0.1) { DispatchQueue.main.async { self.record(tries: tries + 1) } }
+                    return
+                }
                 self.emit(["type": "error", "reason": "record", "message": "The camera is not ready."]); return
             }
             let url = incomingDir.appendingPathComponent("rec-" + UUID().uuidString + ".mov")

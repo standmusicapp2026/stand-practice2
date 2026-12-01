@@ -1,6 +1,6 @@
 import { pixDropFile } from './pixcache.js';
 import { db, getSetting, setSetting, uid } from './db.js';
-import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock } from './audio.js';
+import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock, closeMicNow } from './audio.js';
 import { Metronome, makeTapper, tempoMarking, meterInfo } from './metronome.js';
 import { Tuner, Drone, DRONE_VOICES, DRONE_CHORDS, naturalHarmonics, playHarmonics, stopHarmonics, playRefTone } from './tuner.js';
 import { NOTE_NAMES, SYSTEMS, INSTRUMENTS, INSTRUMENT_GROUPS, stringTargets, etFreq, midiName } from './temperament.js';
@@ -13,7 +13,7 @@ import { drawNotebookPage, drawCover, PAPER_GROUPS, PAPER_TYPES, RASTRAL, COVER_
 import { usableFiles, filesAsPictures } from './addpages.js';
 import { initNotes, renderNotes, noteId, openNote, closeAllNotes } from './notes.js';
 import { cleanLines, cleanEdges, eraseCrossings } from './picker-lines.js';
-import { openDocument, sizesKey, makeThumb, looksBlack, looksBlank, readScoreInfo, findComposer, findSplit, PAPERS, mapDoc, contentBox, unionBox, commonGaps, pageGaps } from './score.js';
+import { openDocument, sizesKey, makeThumb, looksBlack, looksBlank, looksFlat, readScoreInfo, findComposer, findSplit, PAPERS, mapDoc, contentBox, unionBox, commonGaps, pageGaps } from './score.js';
 import { openCropper, openCutter, openGluer } from './pagetools.js';
 import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, SHAPE_GROUPS, SHAPE_ASPECT, DS_PRESETS, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad, tbFitFs, testPicture, putMask, pictureBlob } from './inkx.js';
 import { ELEMENTS, ELEMENT_CATS, elementAspect } from './elements.js';
@@ -26,6 +26,7 @@ import { gradePaperSets } from './edgradepapers.js';
 import { theoryWorksheets } from './edworksheets.js';
 import { bookSets } from './edbooks.js';
 import { paperSets } from './edpapers.js';
+import { moreSets } from './edsets4.js';
 import { workSets, groupOf, GROUP_ORDER } from './edsets.js';
 import { morePapers } from './edexams.js';
 import { bookCovers } from './edbooks2.js';
@@ -437,8 +438,13 @@ function renderGrid() {
   $('#emptyLib').hidden = scores.length > 0;
   $('.lib-bar').hidden = scores.length === 0;
   $('#folderBar').hidden = !inFolder;
-  if (inFolder) $('#folderTitle').textContent = folderOf(inFolder).name;
-  if (!q && !inFolder) for (const f of [...FOLD.list].sort((a, b) => a.name.localeCompare(b.name))) grid.append(folderCard(f));
+  if (inFolder) {
+    const f0 = folderOf(inFolder), up = f0.parent && folderOf(f0.parent);
+    $('#folderTitle').textContent = up ? up.name + ' › ' + f0.name : f0.name;
+    $('#folderBack span').textContent = tr(up ? up.name : 'All scores');
+  }
+  // (folders in the library; inside a folder, the folders in it — one level, in a lighter colour)
+  if (!q) for (const f of [...FOLD.list].filter((x) => (x.parent && folderOf(x.parent) ? x.parent : null) === inFolder).sort((a, b) => a.name.localeCompare(b.name))) grid.append(folderCard(f));
   for (const s of list) {
     const b = el('button', 'card');
     const th = el('div', 'thumb');
@@ -575,7 +581,7 @@ function thumbURL(s) {
     // once kept the iPad busy for seconds just after it opened)
     THCK.q.push(() => new Promise((res) => {
       const im = new Image();
-      im.onload = () => { try { if (s.kind !== 'paper' && looksBlack(im)) fixThumb(s); } catch {} res(); };
+      im.onload = () => { try { if (s.kind !== 'paper' && (looksBlack(im) || looksFlat(im))) fixThumb(s); } catch {} res(); };
       im.onerror = () => { fixThumb(s); res(); };
       im.src = u;
     }));
@@ -596,7 +602,7 @@ async function runThumbChecks() {
 const loadsWell = (blob, dark) => new Promise((res) => {
   if (!blob) { res(false); return; }
   const u = URL.createObjectURL(blob), im = new Image();
-  im.onload = () => { const ok = dark || !looksBlack(im); URL.revokeObjectURL(u); res(ok); };
+  im.onload = () => { const ok = dark || (!looksBlack(im) && !looksFlat(im)); URL.revokeObjectURL(u); res(ok); };
   im.onerror = () => { URL.revokeObjectURL(u); res(false); };
   im.src = u;
 });
@@ -623,8 +629,9 @@ function fixThumb(s) {
   }).catch(() => {});
 }
 function folderCard(f) {
-  const n = scores.filter((s) => folderShown(s) === f.id).length;
-  const b = el('button', 'card folder');
+  const kids = new Set([f.id, ...FOLD.list.filter((x) => x.parent === f.id).map((x) => x.id)]);
+  const n = scores.filter((s) => kids.has(folderShown(s))).length;
+  const b = el('button', 'card folder' + (f.parent ? ' sub' : ''));
   b.dataset.folder = f.id;
   const th = el('div', 'thumb folder-tile');
   th.append(icon('i-folder'), el('span', 'folder-count num', String(n)));
@@ -664,7 +671,8 @@ function openFolderSheet(mode, id) {
       renderGrid();
       toast(target ? `Moved to ${folderOf(target).name}.` : 'Moved to the library.');
     };
-    const rows = [['', FOLD.current ? 'Out of the folder (the library)' : 'Library (no folder)'], ...[...FOLD.list].filter((x) => x.id !== FOLD.current).sort((a, b) => a.name.localeCompare(b.name)).map((x) => [x.id, x.name])];
+    const full = (x) => (x.parent && folderOf(x.parent) ? folderOf(x.parent).name + ' › ' + x.name : x.name);
+    const rows = [['', FOLD.current ? 'Out of the folder (the library)' : 'Library (no folder)'], ...[...FOLD.list].filter((x) => x.id !== FOLD.current).sort((a, b) => full(a).localeCompare(full(b))).map((x) => [x.id, full(x)])];
     for (const [val, label] of rows) {
       const b = el('button', 'folder-row', label);
       b.addEventListener('click', () => choose(val || null));
@@ -678,14 +686,16 @@ function openFolderSheet(mode, id) {
   if (mode !== 'move') setTimeout(() => $('#folderName').focus(), 80);
 }
 $('#newFolder').addEventListener('click', () => openFolderSheet('new'));
-$('#folderBack').addEventListener('click', () => { if (LIB.editing) setLibEditing(false); FOLD.current = null; renderGrid(); });
+$('#folderBack').addEventListener('click', () => { if (LIB.editing) setLibEditing(false); const f = folderOf(FOLD.current); FOLD.current = f && f.parent && folderOf(f.parent) ? f.parent : null; renderGrid(); });
 $('#libNewFolder').addEventListener('click', () => openFolderSheet('new'));
 $('#folderRename').addEventListener('click', () => openFolderSheet('rename', FOLD.current));
 $('#folderSave').addEventListener('click', async () => {
   const name = $('#folderName').value.trim().slice(0, 40);
   if (!name) { toast('Give the folder a name.'); return; }
   if (FP.mode === 'new') {
-    const f = { id: uid(), name, created: Date.now() };
+    // (made inside a folder: a folder in it; inside a folder that is itself in one, next to it)
+    const cur = FP.withSel ? null : folderOf(FOLD.current), parent = cur ? (cur.parent && folderOf(cur.parent) ? cur.parent : cur.id) : null;
+    const f = { id: uid(), name, created: Date.now(), ...(parent ? { parent } : {}) };
     FOLD.list.push(f); FOLD.current = f.id;
     if (FP.withSel) {
       const ids = [...LIB.sel];
@@ -701,9 +711,12 @@ $('#folderSave').addEventListener('click', async () => {
 $('#folderDelete').addEventListener('click', async () => {
   if (!FP.armed) { FP.armed = true; $('#folderDelete').textContent = 'Tap again to delete'; setTimeout(() => { FP.armed = false; $('#folderDelete').textContent = 'Delete folder'; }, 3000); return; }
   // the scores in it go back to the library; nothing is deleted
-  for (const sc of scores.filter((x) => x.folder === FP.id)) await setFolder(sc, null);
+  // (into the folder it was in, if it was in one; folders in it come up a level)
+  const gone = folderOf(FP.id), up = gone && gone.parent && folderOf(gone.parent) ? gone.parent : null;
+  for (const sc of scores.filter((x) => x.folder === FP.id)) await setFolder(sc, up);
+  for (const f of FOLD.list) if (f.parent === FP.id) delete f.parent;
   FOLD.list = FOLD.list.filter((f) => f.id !== FP.id);
-  FOLD.current = null; saveFolders(); hidePanel(); renderGrid();
+  FOLD.current = up; saveFolders(); hidePanel(); renderGrid();
 });
 $('#libMove').addEventListener('click', () => { if (LIB.sel.size) openFolderSheet('move'); });
 // inside a folder: the selected scores go back to the library, out of any folder
@@ -1415,7 +1428,13 @@ $('#brFiles')?.addEventListener('click', () => {
   const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
   if (h && (window.standCaps || {}).pickFiles) h.postMessage({ files: true }); else $('#importInput').click();
 });
-$('#bringBtn')?.addEventListener('click', () => showPanel('bring'));
+// (Bring your library: straight to Files — folders and files in one go — the steps only when the app can't)
+function bringNow() {
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
+  if (h && (window.standCaps || {}).pickAny) { h.postMessage({ any: true }); toast(tr('Choose the other app’s folder (open it, then Open), or the scores themselves.'), 8000); }
+  else showPanel('bring');
+}
+$('#bringBtn')?.addEventListener('click', bringNow);
 $('#bkBring')?.addEventListener('click', () => showPanel('bring'));
 window.__bring = { bringItems, bringArchive, brFolderName };
 // Files arriving from the iPad app: a PDF caught while browsing IMSLP, or "Open in Stand" from Files.
@@ -2045,8 +2064,10 @@ async function closeScore() {
   step(() => leaveScoreView());
   step(() => { wakeLock && wakeLock.release(); });
   wakeLock = null;
+  // (its cover is looked at again: one left grey when it was brought in is drawn again now)
+  if (sc) thumbChecked.delete(sc.id);
   await refreshLibrary();
-  if (sc && V.fileKindClosed === 'paper') nbCoverRefresh(sc.id);
+  if (sc && V.fileKindClosed === 'paper') nbCoverRefresh(sc.id).then(() => nbFirstPageThumb(sc.id));
   // (the name shown at home is the one just given: if not, a line in the report says so)
   if (sc) { const l = scores.find((x) => x.id === sc.id); if (l && l.title !== sc.title) nlog('title at home differs from the score just closed (' + l.title.length + ' / ' + sc.title.length + ' letters)'); }
 }
@@ -2068,6 +2089,35 @@ async function nbCoverRefresh(id) {
     if (!$('#library').hidden) renderGrid();
   } catch (e) { console.warn('notebook cover', e); }
 }
+// A notebook or a design in the library shows its first page as it is now — the design on it, what
+// was written and put on it — not only the paper it began as.
+async function nbFirstPageThumb(id) {
+  try {
+    const sc = await db.get('scores', id); if (!sc) return;
+    const file = await db.get('files', sc.fileId); if (!file || file.kind !== 'paper') return;
+    const o = (sc.pageMap && sc.pageMap.length ? sc.pageMap[0] : 0);
+    const items = (await loadItems(id + ':' + o).catch(() => [])).filter((x) => x.t !== 'passage');
+    if (!items.length) return;   // (an untouched page: the cover made with it stays)
+    const base = await openDocument(file);
+    let blob = null;
+    try {
+      const [pw, ph] = base.sizes[o] || base.sizes[0];
+      const W = 420, H = Math.round((W * ph) / pw), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      await base.render(o, cv, W, H);
+      await preloadAssets(items); await preloadMasks(items);
+      // (an empty photo place: its soft picture, without the "Add photo" sign)
+      const g = cv.getContext('2d'); for (const x of items) { g.save(); drawItem(g, x.t === 'img' && !x.id ? { ...x, pv: 1 } : x, W, H, false); g.restore(); }
+      blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.86)); cv.width = cv.height = 0;
+    } finally { try { base.destroy && base.destroy(); } catch {} }
+    if (!blob) return;
+    const fresh = await db.get('scores', id); if (!fresh) return;
+    fresh.thumb = blob; fresh.thumbAt = Date.now(); fresh.thumbTitle = fresh.title;
+    await db.put('scores', fresh);
+    const mine = scores.find((x) => x.id === id); if (mine) { mine.thumb = blob; mine.thumbAt = fresh.thumbAt; mine.thumbTitle = fresh.thumbTitle; }
+    if (!$('#library').hidden) renderGrid();
+  } catch (e) { console.warn('first page cover', e); }
+}
+window.__nbFirstThumb = nbFirstPageThumb;
 $('#backBtn').addEventListener('click', closeScore);
 $('#previewKeep').addEventListener('click', async () => {
   const sc = V.score; if (!sc) return;
@@ -2805,7 +2855,7 @@ async function showTempoMarks(token, entries) {
       e.inner.append(b);
     }
     // (the time signature where the marks are, read quietly ahead, so a tap starts at once)
-    if (marks.length) { const ix = e.index; setTimeout(() => { if (V.score === sc) tempoQuiet().then(() => pageTimes(ix)).catch(() => {}); }, 3000); }
+    if (marks.length) { const ix = e.index; setTimeout(() => { if (V.score === sc) tempoQuiet().then(() => pageTimes(ix)).catch(() => {}); }, 1200); }
   }
 }
 // The tempo a change makes ("Più mosso", "a tempo", "Tempo I"): from the marks before it, in this
@@ -2830,7 +2880,7 @@ async function pageTimes(i) {
   if (kept[key]) return kept[key];
   const rk = fk + '|' + key;
   if (!METER.reading.has(rk)) METER.reading.set(rk, (async () => {
-    const [pw, ph] = doc.sizes[i] || [1, 1.414], W = 1600, H = Math.round(W * ph / pw);
+    const [pw, ph] = doc.sizes[i] || [1, 1.414], W = globalThis.__meterW || 1200, H = Math.round(W * ph / pw);
     const c = document.createElement('canvas');
     try { await doc.render(i, c, W, H); } catch { c.width = c.height = 0; return null; }
     let r = await readElsewhere(c).catch(() => null);
@@ -4467,6 +4517,19 @@ function makeSelection(entry, idx) {
     // writing with the Pencil over something chosen writes (it never moves what is chosen);
     // the Pencil moves things only with the lasso tool, or by their handles
     if (e.pointerType === 'pen' && INK.tool !== 'select' && !(e.target.dataset && e.target.dataset.c) && !Sel.crop && !Sel.paint) { clearSelection(); return; }
+    // a second finger on something chosen (not cropping a photo): the page is pinched to zoom, as
+    // anywhere else — what the first finger began (a move, a brush stroke) is let go, nothing changed
+    if (drag && e.pointerType === 'touch' && drag.ids && !drag.ids.has(e.pointerId) && drag.ids.size === 1 && !(Sel.crop && pic)) {
+      const d = drag; drag = null; if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      Sel.dragging = false; clearLive(); hideGuides(entry); if (Sel.bar) Sel.bar.classList.remove('dragging');
+      if (d.trail) d.trail.done();
+      Sel.box = d.b0; if (d.f0) Sel.fr = d.f0; placeSelection(); entry.layer.redraw();
+      const [id0, xy0] = [...d.ids.entries()][0];
+      try { box.releasePointerCapture(id0); } catch {}
+      PT.set(id0, { id: id0, type: 'touch', x: xy0[0], y: xy0[1], palm: false, small: true, t: now() });
+      e.preventDefault();   // (on to the page, which starts the pinch with both fingers)
+      return;
+    }
     e.preventDefault(); e.stopPropagation();
     if (locked) return;
     // a second finger while cropping: pinch to zoom the photo inside its frame
@@ -4813,16 +4876,24 @@ function startPopPaint(behind = null) {
 }
 // The path a cut-out brush has painted, in soft red over the photo while the finger is down (blue when
 // it sends the photo behind); it fades away as the finger lifts.
+// A line being drawn over a photo (the loop round a subject, the brush's trail): shown above the photo
+// drawn while it is worked on (that picture sits over the page), in the page's place on screen.
+function overPhoto(svg, inner) {
+  const top = el('div', 'over-photo'), r = inner.getBoundingClientRect();
+  Object.assign(top.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  top.append(svg); document.body.append(top);
+  return top;
+}
 function paintTrail(inner, PS, behind, wFrac) {
   const NS = 'http://www.w3.org/2000/svg', HS = (1000 * PS[1]) / PS[0];
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'paint-trail'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none');
   const path = document.createElementNS(NS, 'path'); path.setAttribute('fill', 'none'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
   path.setAttribute('stroke', behind ? 'rgba(43,111,214,.42)' : 'rgba(255,59,48,.42)'); path.setAttribute('stroke-width', String(Math.max(4, wFrac * 1000)));
-  svg.append(path); inner.append(svg);
+  svg.append(path); const holder = overPhoto(svg, inner);
   const pts = [];
   return {
     add(P) { const x = (P[0] / PS[0]) * 1000, y = (P[1] / PS[0]) * 1000, l = pts[pts.length - 1]; if (l && Math.hypot(x - l[0], y - l[1]) < 1.5) return; pts.push([x, y]); path.setAttribute('d', pts.map((q, k) => (k ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ') + (pts.length === 1 ? ' l0.01 0' : '')); },
-    done() { svg.classList.add('gone'); setTimeout(() => svg.remove(), 260); },
+    done() { svg.classList.add('gone'); setTimeout(() => holder.remove(), 260); },
   };
 }
 function popGhost(entry, s, PS) {
@@ -5229,6 +5300,7 @@ window.__inkPick = (c) => { if (INK._pick) INK._pick(c); };
 window.__redrawInk = () => { for (const p of V.pages) if (p.layer) p.layer.redraw(); };
 // (tests: the editor of the page in the middle: its things, what is chosen, adding and choosing)
 window.__ed = {
+  zoom: () => Z.s,
   items: () => { const e = centreEntry(); return e && e.layer ? e.layer.items : null; },
   sel: () => (Sel.entry ? { idx: Sel.idx.slice(), box: Sel.box, crop: !!Sel.crop, paint: !!Sel.paint } : null),
   add: (items) => { const e = addItems(items, false); return e ? e.layer.items.length : 0; },
@@ -7123,7 +7195,7 @@ LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
 const THEORY_GROUPS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'School and entrance', 'Worksheets', 'More sheets'];
 // (the pages for concerts, career, practice and teaching: after the others of their section, and every
 // page of those sections in a group by what it is for, edsets.js)
-{ for (const L of workSets({ tbP, tbD, box, rule, vrule })) { let at = -1; LAYOUTS.forEach((x, i) => { if (x.cat === L.cat) at = i; }); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at + 1, 0, L); } }
+{ for (const L of [...workSets({ tbP, tbD, box, rule, vrule }), ...moreSets({ tbP, tbD, box, rule, vrule })]) { let at = -1; LAYOUTS.forEach((x, i) => { if (x.cat === L.cat) at = i; }); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at + 1, 0, L); } }
 // (the older practice and teaching sheets in the editorial look)
 for (const L of LAYOUTS) if (WASH_KEYS.includes(L.k)) { const make0 = L.make; L.make = () => wash(make0(), (o) => (L.land ? measureTextBox(o, 1414, 1000) : measureTextBox(o))); }
 { const at = LAYOUTS.findIndex((L) => L.k === 'g-rhythm'); LAYOUTS.splice(at + 1, 0, ...rhythmLayouts({ tbP, box, rule, musAt })); }
@@ -7312,6 +7384,8 @@ async function useLayout(L, want = '') {
   if (NBK()) {
     const more = L.more ? L.more().map(pageItems) : [];
     await addPaperPage('plain', { ...pageOpt(key), items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], more, quiet: true });
+    // (the design is remembered: pages added later come in its paper, colours and type)
+    if (V.file) { V.file.design = { k: L.k, pal: layPal, font: layFont, key }; await db.put('files', V.file).catch(() => {}); }
     await freshDesignDone(L, 1 + more.length).catch((e) => console.warn(e));
     if (!V.inking) setInking(true);
     inkHint(tr(L.label) + ': ' + (more.length ? tr('new pages. Tap anything to change it.') : tr('a new page. Tap anything to change it.')), 2800);
@@ -7792,13 +7866,13 @@ function syncTbBar() {
   $('#tbBox').classList.toggle('on', !!it.bg);
   $('#tbSizeVal').textContent = Math.round(it.fs * 1000);
   $('#tbEditBtn').hidden = !!tbEdit;
-  if (!$('#textPop').hidden) fillTextPop();
+  if (!$('#textPop').hidden && !window.__sliding) fillTextPop();   // (never under a finger moving one of its sliders)
 }
 // change the look of the box being edited, or of the chosen one (one undo step)
 function tbChange(ch) {
   // (a box that keeps to its place: asked bigger or smaller, its place grows or shrinks with it)
   { const cur = tbCur(); if (ch.fs && cur && cur.mh && cur.fs) ch = { ...ch, mh: +(cur.mh * clamp(ch.fs, 0.008, 0.25) / cur.fs).toFixed(5) }; }
-  if (tbEdit) { Object.assign(tbEdit.item, ch); if (ch.fs) tbEdit.item.fs = clamp(ch.fs, 0.008, 0.25); placeTextBox(); syncTbBar(); tbEdit.ta.focus({ preventScroll: true }); return; }
+  if (tbEdit) { Object.assign(tbEdit.item, ch); if (ch.fs) tbEdit.item.fs = clamp(ch.fs, 0.008, 0.25); placeTextBox(); syncTbBar(); if (!window.__sliding) tbEdit.ta.focus({ preventScroll: true }); return; }
   if (!selTb()) return;
   if (ch.fs) ch.fs = clamp(ch.fs, 0.008, 0.25);
   editSelection((s) => measureTextBox({ ...s, ...ch }), true);
@@ -7912,9 +7986,21 @@ function startTextPath() {
     const PS = pageSize(inner.getBoundingClientRect());
     if (pts.length < 2) { makeSelection(entry, [i]); return; }
     // (the line made simpler, in page pixels, then kept as parts of the box's width)
-    const px = rdpPts(pts.map((q) => [q[0] * PS[0], q[1] * PS[1]]), 1.5);
+    // (a finger's small wobbles smoothed out first: the words then sit on the line meant)
+    let sm = pts.map((q) => [q[0] * PS[0], q[1] * PS[1]]);
+    if (sm.length > 4) sm = sm.map((q, k) => { const a = sm[Math.max(0, k - 2)], b = sm[Math.max(0, k - 1)], c = sm[Math.min(sm.length - 1, k + 1)], d = sm[Math.min(sm.length - 1, k + 2)]; return k === 0 || k === sm.length - 1 ? q : [(a[0] + b[0] * 2 + q[0] * 3 + c[0] * 2 + d[0]) / 9, (a[1] + b[1] * 2 + q[1] * 3 + c[1] * 2 + d[1]) / 9]; });
+    const px = rdpPts(sm, 1);
     const xs = px.map((q) => q[0]), ys = px.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys);
-    const before = entry.layer.items.slice(), s0 = before[i], wpx = Math.max(PS[0] * 0.06, x1 - x0), asc = s0.fs * PS[0] * 0.95;
+    const before = entry.layer.items.slice(), s00 = before[i];
+    // (the words made the size that runs them along the whole line, as drawn — between half and
+    // three times the size they had)
+    let s0 = s00;
+    { let L = 0; for (let k = 1; k < px.length; k++) L += Math.hypot(px[k][0] - px[k - 1][0], px[k][1] - px[k - 1][1]);
+      const g = document.createElement('canvas').getContext('2d'), fpx = s00.fs * PS[0]; g.font = tbFont(s00, fpx);
+      const txt = (s00.caps ? String(s00.txt || '').toUpperCase() : String(s00.txt || '')).replace(/\s*\n\s*/g, ' ');
+      const tw = g.measureText(txt).width + (s00.ls || 0) * fpx * Math.max(0, [...txt].length - 1);
+      if (tw > 0 && L > 0) s0 = { ...s00, fs: +clamp(s00.fs * clamp((L * 0.92) / tw, 0.5, 3), 0.008, 0.25).toFixed(5) }; }
+    const wpx = Math.max(PS[0] * 0.06, x1 - x0), asc = s0.fs * PS[0] * 0.95;
     const top = y0 - asc, left = x0 - (wpx - (x1 - x0)) / 2;
     const tp = px.map((q) => [+((q[0] - left) / wpx).toFixed(4), +((q[1] - top) / wpx).toFixed(4)]);
     const { curve, rot, ...keep } = s0;
@@ -8058,7 +8144,9 @@ function syncPicFx(s) {
   $('#picPopHead').textContent = tr(isWord ? 'Subject in front of the letters' : 'Comes out of the frame');
   $('#picPopHint').textContent = tr(isWord ? 'The person stands in front of the word, as on a magazine cover. Paint in front or behind to choose which parts. To move or zoom the photo inside the letters, use Crop.' : 'Part of the photo comes out of its frame, over the top. Paint in front or behind to choose which parts. To move or zoom the photo, use Crop.');
   // the two ways to cut out: found by the system (where it can), or drawn round by hand (always)
-  $('#picCutWays').hidden = !canPop; $('#picCut').hidden = !canCutout(); $('#picCut').disabled = $('#picLasso').disabled = CUT.busy;
+  // (one way to cut out, the best there is: the subject found by the iPad, its edge made clean; where it
+  // cannot be found, or the iPad cannot, a line drawn round it)
+  $('#picCutWays').hidden = !canPop; $('#picCut').hidden = !canCutout(); $('#picLasso').hidden = canCutout(); $('#picCut').disabled = $('#picLasso').disabled = CUT.busy;
   $('#picCut').querySelector('b').textContent = tr(CUT.busy ? 'Finding the subject…' : s.cut ? 'Find the subject again' : 'Find the subject');
   $('#picLasso').querySelector('b').textContent = tr(s.cut ? 'Draw round it again' : 'Draw round it');
   $('#picPopOn').hidden = !canPop; $$('#picPopOn button').forEach((b) => b.classList.toggle('on', b.dataset.v === (on ? 'on' : '')));
@@ -8107,14 +8195,15 @@ function startLassoCut() {
   const i = Sel.idx[0]; closeInkPops(); clearSelection();
   const inner = entry.inner, ov = el('div', 'pen-ov path-ov lasso-ov'); const NS = 'http://www.w3.org/2000/svg';
   const r0 = inner.getBoundingClientRect(), PS0 = pageSize(r0), HS = (1000 * PS0[1]) / PS0[0];
-  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none'); ov.append(svg); inner.append(ov);
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none'); inner.append(ov);
+  const lifted = overPhoto(svg, inner);   // (the loop drawn over the photo, never under it)
   // (the whole photo shows while drawing, even what its frame or letters hide)
   entry.layer.redraw(new Set([i])); drawLiveItem(entry, { ...s0, mask: undefined, pop: undefined, cut: undefined, word: undefined, ol: undefined, shd: undefined, ds: undefined, fr: '' }, null, false);
   inkHint(tr('Draw a loose line round what you want to keep. Lift to finish.'), 5000);
   const pts = []; let down = false;
   const k = 1000 / r0.width;
   const draw = () => { svg.innerHTML = `<path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="rgba(255,59,48,.22)" stroke="#fff" stroke-width="${4.5 * k}" stroke-linejoin="round"/><path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="none" stroke="#ff3b30" stroke-width="${2.2 * k}" stroke-linejoin="round" stroke-dasharray="${7 * k} ${5 * k}"/>`; };
-  const done = () => { ov.remove(); removeEventListener('keydown', esc); clearLive(); if (entry.inner && entry.inner.isConnected) entry.layer.redraw(); };
+  const done = () => { ov.remove(); lifted.remove(); removeEventListener('keydown', esc); clearLive(); if (entry.inner && entry.inner.isConnected) entry.layer.redraw(); };
   const esc = (e) => { if (e.key === 'Escape') { done(); makeSelection(entry, [i]); } };
   addEventListener('keydown', esc);
   ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); try { ov.setPointerCapture(e.pointerId); } catch {} down = true; pts.length = 0; pts.push(fracOf(e.clientX, e.clientY, inner.getBoundingClientRect())); draw(); });
@@ -8160,7 +8249,8 @@ async function cutOutSubject(maskOf = null, drawn = false) {
     inkHint(tr(word ? 'The subject stands in front of the letters. Paint in front or behind to adjust it.' : drawn && !s.mask ? 'The subject is cut out. Paint in front or behind to adjust it.' : 'The subject comes out of the frame. Paint in front or behind to adjust it.'), 3600);
   } catch (e) { nlog && nlog('cutout: ' + (e && e.message)); } finally {
     CUT.busy = false; const s1 = selPic(); if (s1 && !$('#picPop').hidden) syncPicFx(s1);
-    if (!ok) inkHint(tr('No clear subject was found in this photo. Paint in front instead.'), 3600);
+    if (!ok && !maskOf && !drawn) { inkHint(tr('No clear subject was found. Draw a loose line round what you want to keep.'), 4000); setTimeout(() => startLassoCut(), 300); }
+    else if (!ok) inkHint(tr('No clear subject was found in this photo. Paint in front instead.'), 3600);
   }
 }
 $('#picCut').addEventListener('click', () => cutOutSubject());
@@ -9895,11 +9985,13 @@ async function doExportPicture(i) {
 // Designs: every layout, colour and type, straight from the notebook's bar
 $('#nbLayoutsBtn').addEventListener('click', () => { if (!V.inking) setInking(true); openLayGallery(); });
 $('#nbPhotoBtn').addEventListener('click', () => { if (!V.inking) setInking(true); $('#insFile').click(); });
+// a text box at hand: one tap puts a box in the middle of the page, ready to type in
+$('#nbTextBtn').addEventListener('click', () => addTextBox('body', ''));
 const AP = { size: 'a4', sizer: null };
 $('#nbAddBtn').addEventListener('click', () => {
   // which paper for the new page: the same, or any other; its size (the notebook's own, unless changed)
   const p = $('#addPagePop'); const open = p.hidden; closeInkPops(); p.hidden = !open;
-  if (open) { AP.size = (V.file && V.file.pageSize) || 'a4'; if (AP.sizer) AP.sizer.set(AP.size); }
+  if (open) { AP.size = (V.file && V.file.pageSize) || 'a4'; if (AP.sizer) AP.sizer.set(AP.size); fillDesignChoices(); }
   if (open && !p.dataset.built) {
     p.dataset.built = '1'; fillPaperChoices($('#apPapers'), async (k) => { p.hidden = true; await addPaperPage(k, pageOpt(AP.size)); });
     AP.sizer = sizePicker($('#apSize'), AP.size, (k) => { AP.size = k; });
@@ -9912,7 +10004,65 @@ $('#nbAddBtn').addEventListener('click', () => {
     }
   }
 });
-$('#apSame').addEventListener('click', async () => { $('#addPagePop').hidden = true; const last = V.file && V.file.pagesTpl && V.file.pagesTpl[(V.file.pages || 1) - 1]; await addPaperPage(last || undefined, pageOpt(AP.size)); });
+$('#apSame').addEventListener('click', async () => {
+  $('#addPagePop').hidden = true;
+  // (a notebook made from a design: the next page is a page of the design, not white)
+  const D = designOf(); if (D) { const c = designPages(D)[D.L.next || D.L.more ? 1 : 0]; if (c) { await addDesignPage(D, c); return; } }
+  const last = V.file && V.file.pagesTpl && V.file.pagesTpl[(V.file.pages || 1) - 1]; await addPaperPage(last || undefined, pageOpt(AP.size));
+});
+// ---------- the pages of a design, to add one after another ----------
+// A notebook made from a design keeps it (file.design: which, in what colours and type, what size).
+// Its pages to add: the design's own pages (its first, then each further one), and pages to go on
+// with — the design's paper and the frame round its edges, blank, with lines or with squares.
+function designOf() {
+  const d = V.file && V.file.design; if (!d) return null;
+  const L = LAYOUTS.find((x) => x.k === d.k); return L ? { ...d, L } : null;
+}
+function designPages(D) {
+  const L = D.L, own = layPages(L);
+  const out = own.map((items, i) => ({ label: own.length > 1 ? tr('Page') + ' ' + (i + 1) : tr('As designed'), items }));
+  // its own pages to go on with, when it has them; if not, made from its first page
+  if (L.next) for (const [label, f] of L.next()) out.push({ label: tr(label), items: f() });
+  else out.push(...contPages(own[0], layDims(L)));
+  return out;
+}
+function contPages(p0, dims) {
+  const bg = p0.filter((x) => x.t === 'bg').map((x) => ({ c2: '', pat: '', ...x }));
+  // (the frame: shapes and lines that keep to the edges of the page — bands, borders, corners — never
+  // the words or photos)
+  const edge = (x) => { let b = null; try { b = itemBounds(x); } catch {}
+    const x0 = b ? b.x0 : x.x - (x.w || 0) / 2, y0 = b ? b.y0 : x.y - (x.h || 0) / 2, x1 = b ? b.x1 : x.x + (x.w || 0) / 2, y1 = b ? b.y1 : x.y + (x.h || 0) / 2;
+    const near = Math.min(x0, y0, 1 - x1, 1 - y1) < 0.035, band = (x1 - x0 > 0.9 && y1 - y0 < 0.08) || (y1 - y0 > 0.9 && x1 - x0 < 0.08);
+    return near || band; };
+  const frame = p0.filter((x) => x.t === 'shape' && !/^(circle|heart|star)$/.test(x.k) && edge(x) && (x.w || 0) * (x.h || 0) < 0.4);
+  // (the colour for lines: the design's own thin lines, or a soft one from its paper)
+  const lc = (p0.find((x) => x.t === 'shape' && x.k === 'line' && x.lc) || {}).lc || '#cfc8bd';
+  const dark = bg[0] && typeof bg[0].c === 'string' && /^#/.test(bg[0].c) && rgbHsl(hexRgb(bg[0].c))[2] < 0.4;
+  const lineC = dark ? 'rgba(255,255,255,.28)' : lc;
+  const A = dims[1] / dims[0], top = 0.1, bot = 0.92, gap = 0.032 * A / 1.414;
+  const lines = []; for (let y = top + 0.04; y < bot; y += gap) lines.push(rule(0.08, +y.toFixed(4), 0.84, lineC, 0.0008));
+  const grid = []; const g = 0.04; for (let x = 0.08; x <= 0.921; x += g) grid.push(vrule(+x.toFixed(4), top, bot - top, lineC, dims[0] > dims[1])); for (let y = top; y <= bot + 1e-6; y += g / A) grid.push(rule(0.08, +y.toFixed(4), 0.84, lineC, 0.0006));
+  return [{ label: tr('Blank in this design'), items: [...bg, ...frame] }, { label: tr('Lines in this design'), items: [...bg, ...frame, ...lines] }, { label: tr('Squares in this design'), items: [...bg, ...frame, ...grid] }];
+}
+async function addDesignPage(D, c) {
+  const items = layFit(inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L)), D.L, D.key);
+  await addPaperPage('plain', { ...pageOpt(D.key), items: [...items.filter((x) => x.t === 'bg').map((x) => ({ c2: '', pat: '', ...x })), ...items.filter((x) => x.t !== 'bg')] });
+}
+function fillDesignChoices() {
+  const box = $('#apDesign'), D = designOf(); box.textContent = ''; box.hidden = !D;
+  $('#apSame').textContent = tr(D ? 'Next page in this design' : 'Same paper as the last page');
+  if (!D) return;
+  box.append(el('div', 'ctl-head', tr('In this design')));
+  const row = el('div', 'ap-design');
+  for (const c of designPages(D)) {
+    const b = el('button'); const cv = el('canvas'); [cv.width, cv.height] = laySize(D.L, 150);
+    b.append(cv, el('span', '', c.label)); b.addEventListener('click', async () => { $('#addPagePop').hidden = true; await addDesignPage(D, c); });
+    row.append(b);
+    requestAnimationFrame(() => { try { const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); for (const it0 of inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L))) drawItem(g, it0.t === 'img' && !it0.id ? { ...it0, pv: 1 } : it0, cv.width, cv.height, false); } catch {} });
+  }
+  box.append(row);
+}
+window.__design = { designOf, designPages, addDesignPage };
 $('#nbPagesBtn').addEventListener('click', () => showPanel('pages'));
 // a notebook: the page on show (or either of the two), or the whole notebook
 $('#nbExportBtn').addEventListener('click', () => {
@@ -12401,7 +12551,7 @@ async function recPreview(on = true) {
       if (openPanel !== 'record' || box.hidden || recState || S.cam === 'iphone') return;
       const r = v.getBoundingClientRect(); if (r.width < 10) return;
       NV.preview = true;
-      NATIVE.standVideo.postMessage({ cmd: 'preview', front: S.cam === 'user', rect: [r.left, r.top, r.width, r.height] });
+      closeMicNow(); NATIVE.standVideo.postMessage({ cmd: 'preview', front: S.cam === 'user', rect: [r.left, r.top, r.width, r.height] });
     };
     // (the box changes shape with a short animation: the camera's picture follows it frame by frame,
     // instead of waiting and jumping)
@@ -12645,6 +12795,8 @@ function nvWait(types, ms) {
 window.standVideoEvent = (ev) => {
   if (ev.type === 'level') { if (recState && recState.native) recState.nLevel = Math.pow(10, (ev.db || -80) / 20); return; }
   if (ev.type === 'saving') { NV.savingSince = performance.now(); return; }
+  // (the camera really started: the take's clock starts now — the first time it can take a moment)
+  if (ev.type === 'recording' && recState && recState.native) recState.t0 = performance.now();
   if (NV.wait && NV.wait.types.includes(ev.type)) { NV.wait.done(ev); return; }
   // iOS ended the recording by itself (another app took the camera, a call, the app went to
   // the background): keep what was recorded.
@@ -12658,6 +12810,7 @@ async function saveOrphanVideo(ev) {
   if (take) { await db.put('takes', take); toast('The video was saved in Recordings.', 3500); }
 }
 async function startNativeVideo() {
+  closeMicNow();   // (a microphone kept open a moment after the tuner: the camera's own takes over)
   const ready = nvWait(['ready', 'error'], 10000);
   NATIVE.standVideo.postMessage({ cmd: 'open', front: S.cam === 'user', shape: S.vidShape && S.vidShape !== devShape() ? S.vidShape : null });
   const ev = await ready;
@@ -13774,14 +13927,14 @@ function setNbKind(v) {
   $$('#nbKind button').forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-selected', String(b.dataset.v === v)); });
   $('#newNotebook .nb-body').hidden = v === 'design'; $('#nbDesignPick').hidden = v !== 'design'; $('#nbCreate').hidden = v === 'design';
 }
-$$('#nbKind button').forEach((b) => b.addEventListener('click', () => setNbKind(b.dataset.v)));
+$$('#nbKind button').forEach((b) => b.addEventListener('click', () => { if (b.dataset.v === 'design') { setNbKind('design'); createForDesign(); } else setNbKind(b.dataset.v); }));
 $('#nbDesignGo').addEventListener('click', () => createForDesign());
 async function createForDesign() {
   const file = { id: uid(), kind: 'paper', template: 'plain', pages: 1, title: tr('Design'), fromDesign: true,
     opts: { staffMm: RASTRAL[3].mm, bars: 0, paper: 'white', header: false, numbers: false, composer: '' } };
   const doc = await openDocument(file);
   const thumb = await makeThumb(doc, { dark: true });
-  const score = { id: uid(), fileId: file.id, title: file.title, composer: 'Notebook', pages: doc.pages, added: Date.now(), opened: 0, lastPage: 0, seconds: 0, thumb, folder: FOLD.current || undefined };
+  const score = { id: uid(), fileId: file.id, title: file.title, composer: 'Notebook', pages: doc.pages, added: Date.now(), opened: 0, lastPage: 0, seconds: 0, thumb, kind: 'paper', folder: FOLD.current || undefined };
   await db.put('files', file); await db.put('scores', score);
   $('#newNotebook').hidden = true; setNbKind('nb');
   await refreshLibrary(); await openScore(score.id);
@@ -13822,20 +13975,38 @@ $('#nbCreate').addEventListener('click', async () => {
 // Listen: performances on YouTube, Spotify and Apple Music, saved links, play-along
 // =====================================================================
 const PERFORMERS = {
-  cello: ['Jacqueline du Pré', 'Mstislav Rostropovich', 'Yo-Yo Ma', 'Pablo Casals', 'Pierre Fournier', 'Steven Isserlis', 'Sol Gabetta', 'Mischa Maisky', 'Truls Mørk', 'Gautier Capuçon'],
-  violin: ['Jascha Heifetz', 'David Oistrakh', 'Itzhak Perlman', 'Hilary Hahn', 'Anne-Sophie Mutter', 'Janine Jansen', 'Isabelle Faust', 'Joshua Bell'],
-  viola: ['Tabea Zimmermann', 'Yuri Bashmet', 'Antoine Tamestit', 'Kim Kashkashian', 'William Primrose'],
-  bass: ['Gary Karr', 'Edgar Meyer', 'Božo Paradžik', 'Catalin Rotaru'],
-  flute: ['Emmanuel Pahud', 'Jean-Pierre Rampal', 'James Galway', 'Sharon Bezaly'],
-  clarinet: ['Sabine Meyer', 'Martin Fröst', 'Andreas Ottensamer', 'Jack Brymer'],
-  oboe: ['Albrecht Mayer', 'Heinz Holliger', 'François Leleux'],
-  piano: ['Martha Argerich', 'András Schiff', 'Krystian Zimerman', 'Maurizio Pollini', 'Glenn Gould', 'Daniil Trifonov'],
-  guitar: ['Andrés Segovia', 'Julian Bream', 'John Williams', 'Ana Vidović'],
-  voice: ['Cecilia Bartoli', 'Dietrich Fischer-Dieskau', 'Jessye Norman', 'Jonas Kaufmann'],
+  cello: ['Sol Gabetta', 'Steven Isserlis', 'Jean-Guihen Queyras', 'Truls Mørk', 'Gautier Capuçon', 'Alisa Weilerstein', 'Kian Soltani', 'Sheku Kanneh-Mason', 'Pablo Ferrández', 'Daniel Müller-Schott', 'Yo-Yo Ma', 'Mischa Maisky', 'Mstislav Rostropovich', 'Jacqueline du Pré', 'Pablo Casals'],
+  violin: ['Hilary Hahn', 'Janine Jansen', 'Isabelle Faust', 'Patricia Kopatchinskaja', 'Augustin Hadelich', 'Leonidas Kavakos', 'Vilde Frang', 'Lisa Batiashvili', 'Christian Tetzlaff', 'Frank Peter Zimmermann', 'Anne-Sophie Mutter', 'David Oistrakh', 'Jascha Heifetz'],
+  viola: ['Tabea Zimmermann', 'Antoine Tamestit', 'Timothy Ridout', 'Lawrence Power', 'Nils Mönkemeyer', 'Maxim Rysanov', 'Kim Kashkashian', 'Yuri Bashmet'],
+  bass: ['Božo Paradžik', 'Dominik Wagner', 'Roman Patkoló', 'Edgar Meyer', 'Rinat Ibragimov', 'Gary Karr'],
+  flute: ['Emmanuel Pahud', 'Adriana Ferreira', 'Silvia Careddu', 'Mathieu Dufour', 'Denis Bouriakov', 'Juliette Hurel', 'Magali Mosnier', 'Andrea Lieberknecht', 'Sharon Bezaly', 'Jean-Pierre Rampal'],
+  piccolo: ['Jean-Louis Beaumadier', 'Nicola Mazzanti'],
+  clarinet: ['Sabine Meyer', 'Martin Fröst', 'Andreas Ottensamer', 'Sharon Kam', 'Paul Meyer', 'Jörg Widmann', 'Annelien Van Wauwe', 'Pablo Barragán'],
+  oboe: ['Albrecht Mayer', 'François Leleux', 'Ramón Ortega Quero', 'Cristina Gómez Godoy', 'Lucas Macías Navarro', 'Heinz Holliger'],
+  bassoon: ['Sophie Dervaux', 'Dag Jensen', 'Theo Plath', 'Klaus Thunemann'],
+  saxophone: ['Claude Delangle', 'Arno Bornkamp', 'Asya Fateyeva', 'Valentine Michaud'],
+  recorder: ['Michala Petri', 'Maurice Steger', 'Dorothee Oberlinger', 'Lucie Horsch'],
+  horn: ['Radek Baborák', 'Stefan Dohr', 'Felix Klieser', 'Sarah Willis', 'Dennis Brain'],
+  trumpet: ['Håkan Hardenberger', 'Alison Balsom', 'Sergei Nakariakov', 'Lucienne Renaudin Vary', 'Maurice André'],
+  trombone: ['Christian Lindberg', 'Jörgen van Rijen', 'Michel Becquet'],
+  euphonium: ['Steven Mead'],
+  tuba: ['Øystein Baadsvik', 'Andreas Martin Hofmeir'],
+  piano: ['Martha Argerich', 'András Schiff', 'Krystian Zimerman', 'Mitsuko Uchida', 'Grigory Sokolov', 'Igor Levit', 'Daniil Trifonov', 'Yuja Wang', 'Seong-Jin Cho', 'Glenn Gould'],
+  organ: ['Olivier Latry', 'Iveta Apkalna', 'Ton Koopman', 'Marie-Claire Alain'],
+  harpsichord: ['Mahan Esfahani', 'Jean Rondeau', 'Pierre Hantaï', 'Andreas Staier', 'Trevor Pinnock'],
+  gamba: ['Jordi Savall', 'Paolo Pandolfo', 'Vittorio Ghielmi'],
+  lute: ['Thomas Dunford', 'Hopkinson Smith', 'Paul O’Dette'],
+  harp: ['Xavier de Maistre', 'Emmanuel Ceysson', 'Anneleen Lenaerts', 'Isabelle Moretti'],
+  guitar: ['Pablo Sáinz-Villegas', 'Ana Vidović', 'Miloš Karadaglić', 'Xuefei Yang', 'Julian Bream', 'John Williams', 'Andrés Segovia'],
+  mandolin: ['Avi Avital', 'Chris Thile'],
+  accordion: ['Ksenija Sidorova', 'Martynas Levickis', 'Teodoro Anzellotti'],
+  percussion: ['Martin Grubinger', 'Evelyn Glennie'],
+  voice: ['Cecilia Bartoli', 'Joyce DiDonato', 'Jonas Kaufmann', 'Christian Gerhaher', 'Philippe Jaroussky', 'Elīna Garanča', 'Anna Netrebko', 'Dietrich Fischer-Dieskau', 'Jessye Norman'],
   other: [],
 };
 const LS = { who: '' };
-function listenQuery() { const q = $('#lsQuery').value.trim(); const who = $('#lsCustom').value.trim() || LS.who; return (q + (who ? ' ' + who : '')).trim(); }
+// (Masterclasses: the same piece, a masterclass on it — given by that player when one is chosen)
+function listenQuery() { const q = $('#lsQuery').value.trim(); const who = $('#lsCustom').value.trim() || LS.who; return (q + (who ? ' ' + who : '') + (LS.mc ? ' masterclass' : '')).trim(); }
 function serviceLinks(q) {
   const e = encodeURIComponent(q);
   return [
@@ -13980,8 +14151,10 @@ function ytPicks(state) {
   if (!YF.all && sorted.length > first) { const m2 = el('button', 'yp-showmore', 'Show more'); m2.type = 'button'; m2.addEventListener('click', () => { YF.all = true; ytPicks('list'); }); box.append(m2); }
   box.append(more());
 }
+$$('#lsKind button').forEach((b) => b.addEventListener('click', () => { LS.mc = !!b.dataset.v; renderListen(); ytClear(); }));
 function renderListen() {
   const box = $('#lsWho'); box.textContent = '';
+  $$('#lsKind button').forEach((b) => b.classList.toggle('on', !!b.dataset.v === !!LS.mc));
   const list = ['Any', ...(PERFORMERS[S.instrument] || [])];
   for (const n of list) {
     const b = el('button', n === (LS.who || 'Any') ? 'on' : '', n);
@@ -15908,15 +16081,28 @@ function applyTools() {
 }
 window.__applyTools = (on) => { S.tools = on || TOOLS.map(([k]) => k); S.toolsStudy = true; applyTools(); };   // (tests)
 function toolChips(box, getOn, setOn) {
-  box.textContent = '';
+  box.textContent = ''; box.classList.add('tool-grid');
+  // (each tool as it looks on the home screen: its icon, its name and a tick when it's shown)
+  const look = (b, k, label) => {
+    b.textContent = ''; b.setAttribute('aria-pressed', String(b.classList.contains('on')));
+    const src = k && document.querySelector(`.tile[data-tile="${k}"] svg use`);
+    const ico = el('span', 'tg-ico');
+    if (k === 'record') ico.append(el('span', 'rec-dot'));
+    else if (src) ico.innerHTML = `<svg><use href="${src.getAttribute('href')}"/></svg>`;
+    else ico.innerHTML = '<svg><use href="#i-video"/></svg>';
+    const tick = el('span', 'tg-tick'); tick.innerHTML = '<svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    b.append(ico, el('span', 'tg-name', tr(label)), tick);
+  };
   for (const [k, label] of TOOLS) {
-    const b = el('button', getOn().includes(k) ? 'on' : '', label);
-    b.addEventListener('click', () => { const cur = new Set(getOn()); if (cur.has(k)) cur.delete(k); else cur.add(k); setOn(TOOLS.map(([x]) => x).filter((x) => cur.has(x))); b.classList.toggle('on', cur.has(k)); });
+    const b = el('button', getOn().includes(k) ? 'on' : '');
+    look(b, k, label);
+    b.addEventListener('click', () => { const cur = new Set(getOn()); if (cur.has(k)) cur.delete(k); else cur.add(k); setOn(TOOLS.map(([x]) => x).filter((x) => cur.has(x))); b.classList.toggle('on', cur.has(k)); b.setAttribute('aria-pressed', String(cur.has(k))); });
     box.append(b);
   }
   if (PHONE) {
-    const b = el('button', S.ipadCard === false ? '' : 'on', 'iPad practice');
-    b.addEventListener('click', () => { S.ipadCard = S.ipadCard === false; saveSettings(); applyTools(); b.classList.toggle('on', S.ipadCard !== false); });
+    const b = el('button', S.ipadCard === false ? '' : 'on');
+    look(b, '', 'iPad practice');
+    b.addEventListener('click', () => { S.ipadCard = S.ipadCard === false; saveSettings(); applyTools(); b.classList.toggle('on', S.ipadCard !== false); b.setAttribute('aria-pressed', String(b.classList.contains('on'))); });
     box.append(b);
   }
 }
@@ -15981,7 +16167,7 @@ function showWelcome() {
   $('#welFiles').onclick = () => { done(); };
   $('#welScan').onclick = () => { done(); $('#scanBtn').click(); };
   $('#welFind').onclick = () => { done(); document.querySelector('[data-goto="find"]')?.click(); };
-  $('#welBring').onclick = () => { done(); $('#bringBtn').click(); };
+  $('#welBring').onclick = () => { done(); bringNow(); };
 }
 
 // =====================================================================

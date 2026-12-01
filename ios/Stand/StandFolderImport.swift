@@ -34,6 +34,20 @@ final class StandFolderImport: NSObject, UIDocumentPickerDelegate {
         vc.present(picker, animated: true)
     }
 
+    // Folders and files in one go (the first "Bring your library"): whatever is chosen — another
+    // app's folder, several folders, PDFs, an archive — comes in, folders as folders.
+    func pickAny(from vc: UIViewController, onList: @escaping ([String: Any]) -> Void) {
+        self.onList = onList
+        filesMode = false
+        anyMode = true
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder, .item], asCopy: false)
+        picker.delegate = self
+        picker.allowsMultipleSelection = true
+        vc.present(picker, animated: true)
+    }
+    private var anyMode = false
+    private var looseDir: URL?
+
     func pick(from vc: UIViewController, onList: @escaping ([String: Any]) -> Void) {
         self.onList = onList
         filesMode = false
@@ -65,6 +79,64 @@ final class StandFolderImport: NSObject, UIDocumentPickerDelegate {
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { onList?(["cancelled": true]); return }
+        if anyMode {
+            anyMode = false
+            let isDir = { (u: URL) -> Bool in (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+            let dirs = urls.filter(isDir), loose = urls.filter { !isDir($0) }
+            if !loose.isEmpty {
+                // (files: copied into a folder of Stand's own, read like the files picked alone)
+                let fm = FileManager.default
+                let top = fm.temporaryDirectory.appendingPathComponent("StandPicked", isDirectory: true)
+                try? fm.removeItem(at: top)
+                let dir = top.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                for u in loose {
+                    let ok = u.startAccessingSecurityScopedResource()
+                    var dest = dir.appendingPathComponent(u.lastPathComponent), n = 2
+                    while fm.fileExists(atPath: dest.path) { dest = dir.appendingPathComponent("\(u.deletingPathExtension().lastPathComponent) \(n).\(u.pathExtension)"); n += 1 }
+                    try? fm.copyItem(at: u, to: dest)
+                    if ok { u.stopAccessingSecurityScopedResource() }
+                }
+                if dirs.isEmpty {
+                    if let old = standPickedFolder { old.stopAccessingSecurityScopedResource() }
+                    for (_, u) in standPickedRoots { u.stopAccessingSecurityScopedResource() }
+                    standPickedRoots = [:]
+                    standPickedFolder = dir
+                    let reply = onList
+                    DispatchQueue.global(qos: .userInitiated).async { var list = Self.list(dir); list["name"] = ""; DispatchQueue.main.async { reply?(list) } }
+                    return
+                }
+                looseDir = dir
+            }
+            if let ld = looseDir, !dirs.isEmpty {
+                // (folders and files together: the files come in with no folder, the folders as folders)
+                looseDir = nil
+                if let old = standPickedFolder { old.stopAccessingSecurityScopedResource() }
+                for (_, u) in standPickedRoots { u.stopAccessingSecurityScopedResource() }
+                standPickedFolder = nil
+                var roots: [String: URL] = ["": ld]
+                for u in dirs {
+                    _ = u.startAccessingSecurityScopedResource()
+                    var name = u.lastPathComponent, n = 2
+                    while roots[name] != nil { name = "\(u.lastPathComponent) \(n)"; n += 1 }
+                    roots[name] = u
+                }
+                standPickedRoots = roots
+                let reply = onList
+                DispatchQueue.global(qos: .userInitiated).async {
+                    var files: [[String: Any]] = []; var notHere = 0
+                    for (name, u) in roots.sorted(by: { $0.key.localizedStandardCompare($1.key) == .orderedAscending }) {
+                        let l = Self.list(u)
+                        notHere += l["notHere"] as? Int ?? 0
+                        for f in l["files"] as? [[String: Any]] ?? [] { var g = f; let r = f["rel"] as? String ?? ""; g["rel"] = name.isEmpty ? r : name + "/" + r; files.append(g) }
+                    }
+                    DispatchQueue.main.async { reply?(["name": "", "files": files, "notHere": notHere]) }
+                }
+                return
+            }
+            documentPicker(controller, didPickDocumentsAt: dirs)
+            return
+        }
         if filesMode {
             filesMode = false
             if let old = standPickedFolder { old.stopAccessingSecurityScopedResource() }
@@ -120,7 +192,7 @@ final class StandFolderImport: NSObject, UIDocumentPickerDelegate {
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        filesMode = false
+        filesMode = false; anyMode = false
         onList?(["cancelled": true])
     }
 
