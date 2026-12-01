@@ -2052,7 +2052,7 @@ async function closeScore() {
   step(() => { wakeLock && wakeLock.release(); });
   wakeLock = null;
   await refreshLibrary();
-  if (sc && V.fileKindClosed === 'paper') nbCoverRefresh(sc.id);
+  if (sc && V.fileKindClosed === 'paper') nbCoverRefresh(sc.id).then(() => nbFirstPageThumb(sc.id));
   // (the name shown at home is the one just given: if not, a line in the report says so)
   if (sc) { const l = scores.find((x) => x.id === sc.id); if (l && l.title !== sc.title) nlog('title at home differs from the score just closed (' + l.title.length + ' / ' + sc.title.length + ' letters)'); }
 }
@@ -2074,6 +2074,35 @@ async function nbCoverRefresh(id) {
     if (!$('#library').hidden) renderGrid();
   } catch (e) { console.warn('notebook cover', e); }
 }
+// A notebook or a design in the library shows its first page as it is now — the design on it, what
+// was written and put on it — not only the paper it began as.
+async function nbFirstPageThumb(id) {
+  try {
+    const sc = await db.get('scores', id); if (!sc) return;
+    const file = await db.get('files', sc.fileId); if (!file || file.kind !== 'paper') return;
+    const o = (sc.pageMap && sc.pageMap.length ? sc.pageMap[0] : 0);
+    const items = (await loadItems(id + ':' + o).catch(() => [])).filter((x) => x.t !== 'passage');
+    if (!items.length) return;   // (an untouched page: the cover made with it stays)
+    const base = await openDocument(file);
+    let blob = null;
+    try {
+      const [pw, ph] = base.sizes[o] || base.sizes[0];
+      const W = 420, H = Math.round((W * ph) / pw), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      await base.render(o, cv, W, H);
+      await preloadAssets(items); await preloadMasks(items);
+      // (an empty photo place: its soft picture, without the "Add photo" sign)
+      const g = cv.getContext('2d'); for (const x of items) { g.save(); drawItem(g, x.t === 'img' && !x.id ? { ...x, pv: 1 } : x, W, H, false); g.restore(); }
+      blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.86)); cv.width = cv.height = 0;
+    } finally { try { base.destroy && base.destroy(); } catch {} }
+    if (!blob) return;
+    const fresh = await db.get('scores', id); if (!fresh) return;
+    fresh.thumb = blob; fresh.thumbAt = Date.now(); fresh.thumbTitle = fresh.title;
+    await db.put('scores', fresh);
+    const mine = scores.find((x) => x.id === id); if (mine) { mine.thumb = blob; mine.thumbAt = fresh.thumbAt; mine.thumbTitle = fresh.thumbTitle; }
+    if (!$('#library').hidden) renderGrid();
+  } catch (e) { console.warn('first page cover', e); }
+}
+window.__nbFirstThumb = nbFirstPageThumb;
 $('#backBtn').addEventListener('click', closeScore);
 $('#previewKeep').addEventListener('click', async () => {
   const sc = V.score; if (!sc) return;
@@ -7318,6 +7347,8 @@ async function useLayout(L, want = '') {
   if (NBK()) {
     const more = L.more ? L.more().map(pageItems) : [];
     await addPaperPage('plain', { ...pageOpt(key), items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], more, quiet: true });
+    // (the design is remembered: pages added later come in its paper, colours and type)
+    if (V.file) { V.file.design = { k: L.k, pal: layPal, font: layFont, key }; await db.put('files', V.file).catch(() => {}); }
     await freshDesignDone(L, 1 + more.length).catch((e) => console.warn(e));
     if (!V.inking) setInking(true);
     inkHint(tr(L.label) + ': ' + (more.length ? tr('new pages. Tap anything to change it.') : tr('a new page. Tap anything to change it.')), 2800);
@@ -9917,7 +9948,7 @@ const AP = { size: 'a4', sizer: null };
 $('#nbAddBtn').addEventListener('click', () => {
   // which paper for the new page: the same, or any other; its size (the notebook's own, unless changed)
   const p = $('#addPagePop'); const open = p.hidden; closeInkPops(); p.hidden = !open;
-  if (open) { AP.size = (V.file && V.file.pageSize) || 'a4'; if (AP.sizer) AP.sizer.set(AP.size); }
+  if (open) { AP.size = (V.file && V.file.pageSize) || 'a4'; if (AP.sizer) AP.sizer.set(AP.size); fillDesignChoices(); }
   if (open && !p.dataset.built) {
     p.dataset.built = '1'; fillPaperChoices($('#apPapers'), async (k) => { p.hidden = true; await addPaperPage(k, pageOpt(AP.size)); });
     AP.sizer = sizePicker($('#apSize'), AP.size, (k) => { AP.size = k; });
@@ -9930,7 +9961,65 @@ $('#nbAddBtn').addEventListener('click', () => {
     }
   }
 });
-$('#apSame').addEventListener('click', async () => { $('#addPagePop').hidden = true; const last = V.file && V.file.pagesTpl && V.file.pagesTpl[(V.file.pages || 1) - 1]; await addPaperPage(last || undefined, pageOpt(AP.size)); });
+$('#apSame').addEventListener('click', async () => {
+  $('#addPagePop').hidden = true;
+  // (a notebook made from a design: the next page is a page of the design, not white)
+  const D = designOf(); if (D) { const c = designPages(D)[D.L.next || D.L.more ? 1 : 0]; if (c) { await addDesignPage(D, c); return; } }
+  const last = V.file && V.file.pagesTpl && V.file.pagesTpl[(V.file.pages || 1) - 1]; await addPaperPage(last || undefined, pageOpt(AP.size));
+});
+// ---------- the pages of a design, to add one after another ----------
+// A notebook made from a design keeps it (file.design: which, in what colours and type, what size).
+// Its pages to add: the design's own pages (its first, then each further one), and pages to go on
+// with — the design's paper and the frame round its edges, blank, with lines or with squares.
+function designOf() {
+  const d = V.file && V.file.design; if (!d) return null;
+  const L = LAYOUTS.find((x) => x.k === d.k); return L ? { ...d, L } : null;
+}
+function designPages(D) {
+  const L = D.L, own = layPages(L);
+  const out = own.map((items, i) => ({ label: own.length > 1 ? tr('Page') + ' ' + (i + 1) : tr('As designed'), items }));
+  // its own pages to go on with, when it has them; if not, made from its first page
+  if (L.next) for (const [label, f] of L.next()) out.push({ label: tr(label), items: f() });
+  else out.push(...contPages(own[0], layDims(L)));
+  return out;
+}
+function contPages(p0, dims) {
+  const bg = p0.filter((x) => x.t === 'bg').map((x) => ({ c2: '', pat: '', ...x }));
+  // (the frame: shapes and lines that keep to the edges of the page — bands, borders, corners — never
+  // the words or photos)
+  const edge = (x) => { let b = null; try { b = itemBounds(x); } catch {}
+    const x0 = b ? b.x0 : x.x - (x.w || 0) / 2, y0 = b ? b.y0 : x.y - (x.h || 0) / 2, x1 = b ? b.x1 : x.x + (x.w || 0) / 2, y1 = b ? b.y1 : x.y + (x.h || 0) / 2;
+    const near = Math.min(x0, y0, 1 - x1, 1 - y1) < 0.035, band = (x1 - x0 > 0.9 && y1 - y0 < 0.08) || (y1 - y0 > 0.9 && x1 - x0 < 0.08);
+    return near || band; };
+  const frame = p0.filter((x) => x.t === 'shape' && !/^(circle|heart|star)$/.test(x.k) && edge(x) && (x.w || 0) * (x.h || 0) < 0.4);
+  // (the colour for lines: the design's own thin lines, or a soft one from its paper)
+  const lc = (p0.find((x) => x.t === 'shape' && x.k === 'line' && x.lc) || {}).lc || '#cfc8bd';
+  const dark = bg[0] && typeof bg[0].c === 'string' && /^#/.test(bg[0].c) && rgbHsl(hexRgb(bg[0].c))[2] < 0.4;
+  const lineC = dark ? 'rgba(255,255,255,.28)' : lc;
+  const A = dims[1] / dims[0], top = 0.1, bot = 0.92, gap = 0.032 * A / 1.414;
+  const lines = []; for (let y = top + 0.04; y < bot; y += gap) lines.push(rule(0.08, +y.toFixed(4), 0.84, lineC, 0.0008));
+  const grid = []; const g = 0.04; for (let x = 0.08; x <= 0.921; x += g) grid.push(vrule(+x.toFixed(4), top, bot - top, lineC, dims[0] > dims[1])); for (let y = top; y <= bot + 1e-6; y += g / A) grid.push(rule(0.08, +y.toFixed(4), 0.84, lineC, 0.0006));
+  return [{ label: tr('Blank in this design'), items: [...bg, ...frame] }, { label: tr('Lines in this design'), items: [...bg, ...frame, ...lines] }, { label: tr('Squares in this design'), items: [...bg, ...frame, ...grid] }];
+}
+async function addDesignPage(D, c) {
+  const items = layFit(inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L)), D.L, D.key);
+  await addPaperPage('plain', { ...pageOpt(D.key), items: [...items.filter((x) => x.t === 'bg').map((x) => ({ c2: '', pat: '', ...x })), ...items.filter((x) => x.t !== 'bg')] });
+}
+function fillDesignChoices() {
+  const box = $('#apDesign'), D = designOf(); box.textContent = ''; box.hidden = !D;
+  $('#apSame').textContent = tr(D ? 'Next page in this design' : 'Same paper as the last page');
+  if (!D) return;
+  box.append(el('div', 'ctl-head', tr('In this design')));
+  const row = el('div', 'ap-design');
+  for (const c of designPages(D)) {
+    const b = el('button'); const cv = el('canvas'); [cv.width, cv.height] = laySize(D.L, 150);
+    b.append(cv, el('span', '', c.label)); b.addEventListener('click', async () => { $('#addPagePop').hidden = true; await addDesignPage(D, c); });
+    row.append(b);
+    requestAnimationFrame(() => { try { const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); for (const it0 of inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L))) drawItem(g, it0.t === 'img' && !it0.id ? { ...it0, pv: 1 } : it0, cv.width, cv.height, false); } catch {} });
+  }
+  box.append(row);
+}
+window.__design = { designOf, designPages, addDesignPage };
 $('#nbPagesBtn').addEventListener('click', () => showPanel('pages'));
 // a notebook: the page on show (or either of the two), or the whole notebook
 $('#nbExportBtn').addEventListener('click', () => {
@@ -13792,14 +13881,14 @@ function setNbKind(v) {
   $$('#nbKind button').forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-selected', String(b.dataset.v === v)); });
   $('#newNotebook .nb-body').hidden = v === 'design'; $('#nbDesignPick').hidden = v !== 'design'; $('#nbCreate').hidden = v === 'design';
 }
-$$('#nbKind button').forEach((b) => b.addEventListener('click', () => setNbKind(b.dataset.v)));
+$$('#nbKind button').forEach((b) => b.addEventListener('click', () => { if (b.dataset.v === 'design') { setNbKind('design'); createForDesign(); } else setNbKind(b.dataset.v); }));
 $('#nbDesignGo').addEventListener('click', () => createForDesign());
 async function createForDesign() {
   const file = { id: uid(), kind: 'paper', template: 'plain', pages: 1, title: tr('Design'), fromDesign: true,
     opts: { staffMm: RASTRAL[3].mm, bars: 0, paper: 'white', header: false, numbers: false, composer: '' } };
   const doc = await openDocument(file);
   const thumb = await makeThumb(doc, { dark: true });
-  const score = { id: uid(), fileId: file.id, title: file.title, composer: 'Notebook', pages: doc.pages, added: Date.now(), opened: 0, lastPage: 0, seconds: 0, thumb, folder: FOLD.current || undefined };
+  const score = { id: uid(), fileId: file.id, title: file.title, composer: 'Notebook', pages: doc.pages, added: Date.now(), opened: 0, lastPage: 0, seconds: 0, thumb, kind: 'paper', folder: FOLD.current || undefined };
   await db.put('files', file); await db.put('scores', score);
   $('#newNotebook').hidden = true; setNbKind('nb');
   await refreshLibrary(); await openScore(score.id);

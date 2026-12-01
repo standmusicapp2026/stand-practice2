@@ -473,6 +473,7 @@
   </div>
   <div class="ink-pop add-page-pop" id="addPagePop" hidden>
     <div class="ctl-head"><span>Add a page</span></div>
+    <div id="apDesign" hidden></div>
     <div class="ctl-head sub"><span>Page size</span></div><div id="apSize"></div>
     <button class="btn small primary" id="apSame">Same paper as the last page</button>
     <div class="ctl-head"><span>For sharing</span></div>
@@ -1900,7 +1901,7 @@
         <div class="ctl" id="nbTsBox"><div class="ctl-head"><span>Title size</span><span class="num" id="nbTsVal">100%</span></div><input type="range" id="nbTs" min="60" max="180" step="5" value="100"></div>
         <div class="seg full" id="nbDir" hidden><button data-v="down" class="on">Title down the tear</button><button data-v="across">Across</button></div>
       </div>
-      <div class="nb-sec"><div class="ctl-head"><span>Page size</span></div><div id="nbSize"></div></div>
+      <div class="nb-sec" hidden><div class="ctl-head"><span>Page size</span></div><div id="nbSize"></div></div>
       <div class="nb-sec"><div class="ctl-head"><span>Paper</span></div>
         <div class="nb-papers" id="nbPapers"></div>
       </div>
