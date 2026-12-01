@@ -1,6 +1,6 @@
 import { pixDropFile } from './pixcache.js';
 import { db, getSetting, setSetting, uid } from './db.js';
-import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock } from './audio.js';
+import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock, closeMicNow } from './audio.js';
 import { Metronome, makeTapper, tempoMarking, meterInfo } from './metronome.js';
 import { Tuner, Drone, DRONE_VOICES, DRONE_CHORDS, naturalHarmonics, playHarmonics, stopHarmonics, playRefTone } from './tuner.js';
 import { NOTE_NAMES, SYSTEMS, INSTRUMENTS, INSTRUMENT_GROUPS, stringTargets, etFreq, midiName } from './temperament.js';
@@ -12521,7 +12521,7 @@ async function recPreview(on = true) {
       if (openPanel !== 'record' || box.hidden || recState || S.cam === 'iphone') return;
       const r = v.getBoundingClientRect(); if (r.width < 10) return;
       NV.preview = true;
-      NATIVE.standVideo.postMessage({ cmd: 'preview', front: S.cam === 'user', rect: [r.left, r.top, r.width, r.height] });
+      closeMicNow(); NATIVE.standVideo.postMessage({ cmd: 'preview', front: S.cam === 'user', rect: [r.left, r.top, r.width, r.height] });
     };
     // (the box changes shape with a short animation: the camera's picture follows it frame by frame,
     // instead of waiting and jumping)
@@ -12765,6 +12765,8 @@ function nvWait(types, ms) {
 window.standVideoEvent = (ev) => {
   if (ev.type === 'level') { if (recState && recState.native) recState.nLevel = Math.pow(10, (ev.db || -80) / 20); return; }
   if (ev.type === 'saving') { NV.savingSince = performance.now(); return; }
+  // (the camera really started: the take's clock starts now — the first time it can take a moment)
+  if (ev.type === 'recording' && recState && recState.native) recState.t0 = performance.now();
   if (NV.wait && NV.wait.types.includes(ev.type)) { NV.wait.done(ev); return; }
   // iOS ended the recording by itself (another app took the camera, a call, the app went to
   // the background): keep what was recorded.
@@ -12778,6 +12780,7 @@ async function saveOrphanVideo(ev) {
   if (take) { await db.put('takes', take); toast('The video was saved in Recordings.', 3500); }
 }
 async function startNativeVideo() {
+  closeMicNow();   // (a microphone kept open a moment after the tuner: the camera's own takes over)
   const ready = nvWait(['ready', 'error'], 10000);
   NATIVE.standVideo.postMessage({ cmd: 'open', front: S.cam === 'user', shape: S.vidShape && S.vidShape !== devShape() ? S.vidShape : null });
   const ev = await ready;

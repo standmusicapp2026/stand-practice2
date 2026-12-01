@@ -1395,12 +1395,19 @@ final class NativeVideo: NSObject, AVCaptureFileOutputRecordingDelegate {
         }
     }
 
-    func record() {
+    func record(tries: Int = 0) {
         let o = currentOrientation
         queue.async {
             if let c = self.output.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = o }
-            // (no active picture connection: startRecording would throw and close Stand)
+            // (no active picture connection: startRecording would throw and close Stand. The first time
+            // the camera is started its picture can take a moment to begin — then it is waited for, up to
+            // four seconds, instead of the recording failing the first time and working the second)
             guard self.session.isRunning, !self.output.isRecording, self.output.connection(with: .video)?.isActive == true else {
+                if !self.output.isRecording && tries < 40 && self.wanted {
+                    if !self.session.isRunning { self.session.startRunning() }
+                    self.queue.asyncAfter(deadline: .now() + 0.1) { DispatchQueue.main.async { self.record(tries: tries + 1) } }
+                    return
+                }
                 self.emit(["type": "error", "reason": "record", "message": "The camera is not ready."]); return
             }
             let url = incomingDir.appendingPathComponent("rec-" + UUID().uuidString + ".mov")

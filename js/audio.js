@@ -409,7 +409,7 @@ let micStream = null, micSource = null, micUsers = 0, micPending = null, micAske
 
 export async function acquireMic() {
   const c = getCtx();
-  micUsers++; watch();
+  micUsers++; watch(); clearTimeout(micLinger);
   // a microphone that iOS stopped while Stand was away is opened afresh
   if (micStream && micStream.getAudioTracks().some((t) => t.readyState !== 'live')) { micStream = null; micSource = null; }
   if (micSource && micSource.context !== c) { try { micSource = c.createMediaStreamSource(micStream); } catch { micStream = null; micSource = null; } }
@@ -452,8 +452,20 @@ export async function preferBuiltIn(stream) {
     return s2;
   } catch { return stream; }
 }
-export function releaseMic() {
+// The microphone let go is kept open a few seconds: going from the tuner to the metronome or the drone
+// and back (each opened and closed it) then never waits for iOS to change how sound goes in and out,
+// nor starts the sound afresh in between. The camera, the app going away, or asking for it now close
+// it at once.
+let micLinger = 0;
+export function releaseMic(now = false) {
   micUsers = Math.max(0, micUsers - 1);
+  clearTimeout(micLinger);
+  if (micUsers === 0 && micStream && !now) { micLinger = setTimeout(() => { if (micUsers === 0) closeMicNow(); }, 8000); return; }
+  if (micUsers === 0) closeMicNow();
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) closeMicNow(); });
+export function closeMicNow() {
+  clearTimeout(micLinger);
   if (micUsers === 0 && micStream) {
     micChangedAt = performance.now(); alog('microphone closed');
     micStream.getTracks().forEach((t) => t.stop());
