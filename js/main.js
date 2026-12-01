@@ -442,6 +442,8 @@ function renderGrid() {
     const f0 = folderOf(inFolder), up = f0.parent && folderOf(f0.parent);
     $('#folderTitle').textContent = up ? up.name + ' › ' + f0.name : f0.name;
     $('#folderBack span').textContent = tr(up ? up.name : 'All scores');
+    // (one level of folders: a folder inside a folder has none of its own)
+    $('#folderNew').hidden = !!up;
   }
   // (folders in the library; inside a folder, the folders in it — one level, in a lighter colour)
   if (!q) for (const f of [...FOLD.list].filter((x) => (x.parent && folderOf(x.parent) ? x.parent : null) === inFolder).sort((a, b) => a.name.localeCompare(b.name))) grid.append(folderCard(f));
@@ -686,6 +688,8 @@ function openFolderSheet(mode, id) {
   if (mode !== 'move') setTimeout(() => $('#folderName').focus(), 80);
 }
 $('#newFolder').addEventListener('click', () => openFolderSheet('new'));
+// (inside a folder: a folder in it, at once)
+$('#folderNew').addEventListener('click', () => { if (LIB.editing) setLibEditing(false); openFolderSheet('new'); });
 $('#folderBack').addEventListener('click', () => { if (LIB.editing) setLibEditing(false); const f = folderOf(FOLD.current); FOLD.current = f && f.parent && folderOf(f.parent) ? f.parent : null; renderGrid(); });
 $('#libNewFolder').addEventListener('click', () => openFolderSheet('new'));
 $('#folderRename').addEventListener('click', () => openFolderSheet('rename', FOLD.current));
@@ -694,7 +698,8 @@ $('#folderSave').addEventListener('click', async () => {
   if (!name) { toast('Give the folder a name.'); return; }
   if (FP.mode === 'new') {
     // (made inside a folder: a folder in it; inside a folder that is itself in one, next to it)
-    const cur = FP.withSel ? null : folderOf(FOLD.current), parent = cur ? (cur.parent && folderOf(cur.parent) ? cur.parent : cur.id) : null;
+    // (also with scores chosen in it — Select, New folder — or one dragged onto another: as at home)
+    const cur = folderOf(FOLD.current), parent = cur ? (cur.parent && folderOf(cur.parent) ? cur.parent : cur.id) : null;
     const f = { id: uid(), name, created: Date.now(), ...(parent ? { parent } : {}) };
     FOLD.list.push(f); FOLD.current = f.id;
     if (FP.withSel) {
