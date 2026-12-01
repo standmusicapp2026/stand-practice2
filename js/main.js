@@ -26,6 +26,7 @@ import { gradePaperSets } from './edgradepapers.js';
 import { theoryWorksheets } from './edworksheets.js';
 import { bookSets } from './edbooks.js';
 import { paperSets } from './edpapers.js';
+import { moreSets } from './edsets4.js';
 import { workSets, groupOf, GROUP_ORDER } from './edsets.js';
 import { morePapers } from './edexams.js';
 import { bookCovers } from './edbooks2.js';
@@ -7158,7 +7159,7 @@ LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
 const THEORY_GROUPS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'School and entrance', 'Worksheets', 'More sheets'];
 // (the pages for concerts, career, practice and teaching: after the others of their section, and every
 // page of those sections in a group by what it is for, edsets.js)
-{ for (const L of workSets({ tbP, tbD, box, rule, vrule })) { let at = -1; LAYOUTS.forEach((x, i) => { if (x.cat === L.cat) at = i; }); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at + 1, 0, L); } }
+{ for (const L of [...workSets({ tbP, tbD, box, rule, vrule }), ...moreSets({ tbP, tbD, box, rule, vrule })]) { let at = -1; LAYOUTS.forEach((x, i) => { if (x.cat === L.cat) at = i; }); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at + 1, 0, L); } }
 // (the older practice and teaching sheets in the editorial look)
 for (const L of LAYOUTS) if (WASH_KEYS.includes(L.k)) { const make0 = L.make; L.make = () => wash(make0(), (o) => (L.land ? measureTextBox(o, 1414, 1000) : measureTextBox(o))); }
 { const at = LAYOUTS.findIndex((L) => L.k === 'g-rhythm'); LAYOUTS.splice(at + 1, 0, ...rhythmLayouts({ tbP, box, rule, musAt })); }
