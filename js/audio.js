@@ -63,7 +63,7 @@ export function getCtx() {
       // Pause and play away from Stand (the lock screen, Control Center, the headphones' button):
       // iOS pauses the sound system itself, or starts it again. Not woken up then (as after an
       // interruption): told to what plays, which stops — or starts again where it was.
-      if (c0.state === 'running') { c0.__ran = true; c0.__ours = false; }
+      if (c0.state === 'running') { if (c0.__wasOff) softIn(260); c0.__ran = true; c0.__ours = false; c0.__wasOff = false; } else c0.__wasOff = true;
       if (pausedOutside(c0)) return;
       playedOutside(c0);
       if (wantSound && c0.state !== 'running' && !remotePaused) c0.resume().catch(() => {});
@@ -191,6 +191,16 @@ function watch() {
 }
 
 export function master() { getCtx(); return masterGain; }
+// (the sound let down for a moment and brought back softly: coming back to Stand, or the microphone
+// closing while a drone or metronome plays, the sound jumped back on with a click)
+function softIn(ms = 320, from = 0.0001) {
+  if (!ctx || !masterGain || !wantSound) return;
+  try { const t = ctx.currentTime, g = masterGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(from, t); g.exponentialRampToValueAtTime(1, t + ms / 1000); } catch {}
+}
+function softOut(ms = 35) {
+  if (!ctx || !masterGain || !wantSound || ctx.state !== 'running') return false;
+  try { const t = ctx.currentTime, g = masterGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(Math.max(0.0001, g.value), t); g.exponentialRampToValueAtTime(0.0001, t + ms / 1000); return true; } catch { return false; }
+}
 
 // Sound must really be running before a metronome or a tuner starts. iOS can leave the sound
 // system suspended (the first tap of the day) or "interrupted" (after a call, Siri, or when the
@@ -305,7 +315,7 @@ if (typeof window !== 'undefined') {
     else healAudio(reason);
   };
   try { navigator.mediaDevices && navigator.mediaDevices.addEventListener && navigator.mediaDevices.addEventListener('devicechange', () => { if (performance.now() - micAskedAt > 4000) routeChanged('device'); }); } catch {}
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => healAudio('visible'), 400); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { softIn(); setTimeout(() => healAudio('visible'), 400); } });
   window.addEventListener('pageshow', () => setTimeout(() => healAudio('visible'), 400));
 }
 // (a YouTube video floating over the score: see the floating player in main.js)
@@ -460,10 +470,16 @@ let micLinger = 0;
 export function releaseMic(now = false) {
   micUsers = Math.max(0, micUsers - 1);
   clearTimeout(micLinger);
-  if (micUsers === 0 && micStream && !now) { micLinger = setTimeout(() => { if (micUsers === 0) closeMicNow(); }, 8000); return; }
+  if (micUsers === 0 && micStream && !now) { micLinger = setTimeout(() => { if (micUsers !== 0) return; if (softOut()) setTimeout(() => { if (micUsers === 0) closeMicNow(); setTimeout(() => softIn(260), 220); }, 45); else closeMicNow(); }, 8000); return; }
   if (micUsers === 0) closeMicNow();
 }
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) closeMicNow(); });
+// (leaving Stand with the microphone still open from a moment ago, and a drone playing: the sound
+// dips while it closes, and comes back softly)
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (micStream && softOut()) { setTimeout(() => { closeMicNow(); setTimeout(() => softIn(260), 220); }, 45); }
+  else closeMicNow();
+});
 export function closeMicNow() {
   clearTimeout(micLinger);
   if (micUsers === 0 && micStream) {
