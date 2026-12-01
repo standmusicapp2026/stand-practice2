@@ -8560,6 +8560,11 @@ function watchHold(g, e) {
     let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot((pts[i][0] - pts[i - 1][0]) * r.width, (pts[i][1] - pts[i - 1][1]) * r.height);
     const a = pts[0], b = pts[pts.length - 1];
     const chord = Math.hypot((b[0] - a[0]) * r.width, (b[1] - a[1]) * r.height);
+    // (never a letter: a small stroke held still a moment — an "o", an "e", the end of a word written
+    // slowly — stays as written; only a line or a shape the size of a drawing is made clean)
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of pts) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+    const span = Math.max((x1 - x0) * r.width, (y1 - y0) * r.height);
+    if (span < 56 || len < 60) return;
     // (a highlighter has no shapes: gone over back and forth, it is still made one straight band)
     if (chord < 30 || (len > chord * 1.25 && g.item.t === 'pen')) {
       // a loop: a circle, box or triangle becomes a clean one
@@ -8574,7 +8579,7 @@ function watchHold(g, e) {
     }
     g.straight = { a: [a[0], a[1]], pr: pts.reduce((m, p) => m + p[2], 0) / pts.length };
     straightLine(g, b); g.predicted = null; scheduleLive();
-  }, 480);
+  }, 650);
 }
 function straightLine(g, end) {
   const r = g.rect, a = g.straight.a;
