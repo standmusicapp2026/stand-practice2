@@ -71,5 +71,24 @@ async function step(name, fn, ms = 120000) {
     if (b !== 7) throw new Error('heard pitch class ' + b);
     return `G heard (${c[7].toFixed(2)})`;
   });
+  // Capture's staff reader inside the real app (WKWebView, WebAssembly): page 1 of the Bach suite in
+  // the app's examples, its lines found by Stand's reader, each line read by the network
+  await step('Capture: the staff reader reads a page', async () => {
+    const pdfjs = await import('../vendor/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
+    const doc = await pdfjs.getDocument(new URL('../examples/bach-cello-suite-3.pdf', import.meta.url).href).promise;
+    const pg = await doc.getPage(1); const vp = pg.getViewport({ scale: 2 });
+    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: g, viewport: vp }).promise;
+    const NN = await import('./omr-nn.js');
+    const t0 = performance.now(); const N = await NN.nnLoad(); const tl = performance.now() - t0;
+    if (!N) throw new Error('the network did not load');
+    const t1 = performance.now(); const res = await NN.recogniseCapture(c, { lines: 'all' }); const tr = performance.now() - t1;
+    if (!res || !res.nn) throw new Error('read without the network');
+    const used = res.nn.filter((q) => q.use === 'net').length, ms = res.nn.map((q) => q.ms);
+    if (!used || res.notes.length < 40) throw new Error(`${res.notes.length} notes, ${used} lines by the network`);
+    return `load ${Math.round(tl)} ms, page ${Math.round(tr)} ms, ${res.nn.length} lines (${used} by the network, ${Math.round(ms.reduce((a, b) => a + b, 0) / ms.length)} ms a line), ${res.notes.length} notes`;
+  }, 300000);
   say(`SELFTEST DONE ok ${R.ok} fail ${R.fail}`);
 })();

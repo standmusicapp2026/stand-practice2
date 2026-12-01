@@ -87,6 +87,17 @@ export async function readPage(canvas) {
   const all = one(false);
   // a page with a solo part over the piano: the solo line too, on its own
   if (A.systems.some((sys) => sys.length >= 3)) { const so = one(true); all.solo = so.seq; all.soloAt = so.at; }
+  // the time signature at the start of each line (for the metronome: a tempo mark started in the
+  // score's own time), with where the line is on the page
+  all.times = A.systems.map((sys) => {
+    const sts = sys.map((k) => A.staves[k]).filter(Boolean);
+    const ts = sts.map((st) => st.time).filter((t) => Array.isArray(t) && t[0] >= 1 && t[0] <= 16 && [1, 2, 4, 8, 16].includes(t[1]));
+    // (the staves of a line agree, or the most of them do)
+    const votes = new Map(); for (const t of ts) { const k = t[0] + '/' + t[1]; votes.set(k, (votes.get(k) || 0) + 1); }
+    const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
+    const top = sts.length ? Math.min(...sts.map((st) => st.top)) / PH : 0, bottom = sts.length ? Math.max(...sts.map((st) => st.bottom)) / PH : 0;
+    return { top, bottom, time: best && best[1] * 2 > ts.length - 0 && best[1] >= Math.ceil(ts.length / 2) ? best[0] : null };
+  });
   all.v = 2;
   return all;
 

@@ -59,13 +59,15 @@ import { initStudio, openStudio, cutVideoNative } from './studio.js';
 import { createTrimmer } from './trimmer.js';
 import { CameraHost, CameraPhone, directWatch, nlog, directSendFile, PAIR, pairWatch, pairList } from './link.js';
 import { openPair, drawLinked, linkedCount } from './pair.js';
-import { PageFollower } from './follow.js';
+import { PageFollower, readElsewhere } from './follow.js';
 import { Gaze, WinkDetector, WinkLevels, fitCalibration } from './gaze.js';
 import { KeyFollower } from './keyfollow.js';
 import { initNowPlaying } from './nowplaying.js';
 import { startTour } from './tour.js';
 import { makeBackupSet, restoreBackup as restoreFiles, backupSizes, lastChange, makeMirror, restoreMirror, mirrorSig, restoreSources, zipBackupSource } from './backup.js';
 import { loadLang, translatePage, tr, LANG, LANGS, chosenLang, setChosenLang } from './i18n.js';
+import { setupSliders } from './sliders.js';
+setupSliders();
 // (the words of the app in the iPad's language, before anything is shown)
 await loadLang();
 translatePage();
@@ -408,8 +410,11 @@ function setFolder(sc, target) {
 // a score whose folder is not there (deleted, or not yet saved when Stand was closed) shows in the
 // library, never nowhere
 const folderShown = (s) => (s.folder && FOLD.list.some((f) => f.id === s.folder) ? s.folder : null);
+const RETITLED = new Set();
 async function refreshLibrary() {
   scores = await db.all('scores').catch(() => []);
+  // (a score that came in named only by a made-up file name: its title read off its first page, once)
+  for (const s of scores) if (s.fileId && machineName(s.title) && !RETITLED.has(s.id)) { RETITLED.add(s.id); retitleLater(s.id, '', s.title); }
   renderGrid();
   // (the sets show the scores' names as they are now)
   try { renderSets(); } catch {}
@@ -816,7 +821,7 @@ function titleFromName(name, composer) {
   // (a name a camera, scanner or program gave the file — IMG_2041, file 003, Scan 3 — says nothing: the
   // score is called what it is until it is renamed)
   // (a scanner's name, "Scan 10", is kept: it tells scans apart)
-  { const nb = niceTitle(String(name || '')); if (!nb || /^(img|image|dsc|dscn|pxl|photo|foto|file|ficheiro|archivo|document|documento|untitled|download|\d+)[\s_\-.()]*\d*[\s_\-.()]*\d*$/i.test(nb)) {
+  { const nb = niceTitle(String(name || '')); if (!nb || machineName(name) || /^(img|image|dsc|dscn|pxl|photo|foto|file|ficheiro|archivo|document|documento|untitled|download|\d+)[\s_\-.()]*\d*[\s_\-.()]*\d*$/i.test(nb)) {
     // (a file named only by its IMSLP number, "IMSLP12.pdf": that number is how it can be found again)
     const im = String(name || '').match(/IMSLP[\s_-]*(\d+)/i);
     return (composer ? composer + ' – ' : '') + (im ? 'IMSLP ' + im[1] : tr('Untitled score'));
@@ -895,7 +900,17 @@ async function readTopOfPage(doc) {
 // Concerto") and not one a scanner or camera gave it ("IMG_2041", "Scan 3", "document"). A first
 // part that is a composer ("Bach - …") becomes the composer.
 const JUNK_NAME = /^(img|image|dsc|dscn|pxl|photo|foto|scan|scanned|scansione|escaneo|digitaliza\w*|doc|document|documento|untitled|sem t[ií]tulo|sin t[ií]tulo|sans titre|unbenannt|file|ficheiro|archivo|download|score|page|p[áa]gina|pdf|new|novo|nuevo|copy|c[oó]pia|\d+)[\s_\-.()]*\d*[\s_\-.()]*\d*$/i;
+// (a name a phone or a program made up for the file: "0a32788b-ff08-4e0c-97e6-37114f47e906",
+// "IMG_E2041", "1F4A9C3B77D2": not a title)
+function machineName(name) {
+  const b = String(name || '').replace(/\.[a-z0-9]{2,5}$/i, '').trim();
+  if (/[0-9a-f]{8}[-_ ]?[0-9a-f]{4}[-_ ]?[0-9a-f]{4}[-_ ]?[0-9a-f]{4}/i.test(b)) return true;
+  if (/^[0-9a-f_-]{12,}$/i.test(b) && /\d/.test(b)) return true;
+  if (!/\s/.test(b) && b.length >= 12 && (b.match(/\d/g) || []).length >= 4 && !/\p{L}{4}/u.test(b.replace(/\d+/g, ' '))) return true;
+  return false;
+}
 async function nameMeta(name) {
+  if (machineName(name)) return null;
   const base = niceTitle(name);
   if (!base || base === 'Untitled' || base.length < 3 || JUNK_NAME.test(base) || !/\p{L}{2}/u.test(base)) return null;
   const parts = base.split(/\s+[-–—]\s+/);
@@ -984,7 +999,12 @@ function retitleLater(id, name, was, tries = 0) {
     try {
       doc = await openDocument(file);
       const info = await readScoreInfo(doc, name, await loadComposers(), { ocr: readTopOfPage });
-      if (!info.title) { if (tries < 2) retitleLater(id, name, was, tries + 2); return; }
+      if (!info.title) {
+        if (tries < 2) { retitleLater(id, name, was, tries + 2); return; }
+        // (nothing to read on the page: a made-up file name is still no title)
+        if (machineName(was)) { const now = await db.get('scores', id); if (now && now.title === was) { now.title = tr('Untitled score'); if (!now.composer && info.composer) now.composer = info.composer; await db.put('scores', now); const i = scores.findIndex((x) => x.id === id); if (i >= 0) scores[i] = { ...scores[i], title: now.title, composer: now.composer }; if (!$('#library').hidden) renderGrid(); } }
+        return;
+      }
       const now = await db.get('scores', id); if (!now || now.title !== was) return;
       now.title = info.title; if (!now.composer && info.composer) now.composer = info.composer;
       await db.put('scores', now);
@@ -2784,6 +2804,8 @@ async function showTempoMarks(token, entries) {
       b.addEventListener('click', (ev) => { ev.stopPropagation(); tempoTapped(m, e.index); });
       e.inner.append(b);
     }
+    // (the time signature where the marks are, read quietly ahead, so a tap starts at once)
+    if (marks.length) { const ix = e.index; setTimeout(() => { if (V.score === sc) tempoQuiet().then(() => pageTimes(ix)).catch(() => {}); }, 3000); }
   }
 }
 // The tempo a change makes ("Più mosso", "a tempo", "Tempo I"): from the marks before it, in this
@@ -2797,26 +2819,98 @@ async function tempoOfChange(m, page) {
   }
   seq.push(m); return resolveMarks(seq, metro.bpm).pop();
 }
+// The time signature of the score where a tempo mark stands: read from the music (the line under the
+// mark, or the last one before it on this page or the pages before). Each page is read once, in a
+// thread of its own, and kept. null when it cannot be told for sure.
+const METER = { mem: new Map(), reading: new Map() };
+async function pageTimes(i) {
+  const doc = V.doc, sc = V.score; if (!doc || !sc || doc.paper) return null;
+  const fk = 'meter1:' + (sc.fileId || sc.id), key = String(doc.orig ? doc.orig(i) : i) + (doc.piece && doc.piece(i) ? '@' + doc.piece(i).y.toFixed(3) : '');
+  let kept = METER.mem.get(fk); if (!kept) { kept = (await getSetting(fk, null)) || {}; METER.mem.set(fk, kept); }
+  if (kept[key]) return kept[key];
+  const rk = fk + '|' + key;
+  if (!METER.reading.has(rk)) METER.reading.set(rk, (async () => {
+    const [pw, ph] = doc.sizes[i] || [1, 1.414], W = 1600, H = Math.round(W * ph / pw);
+    const c = document.createElement('canvas');
+    try { await doc.render(i, c, W, H); } catch { c.width = c.height = 0; return null; }
+    let r = await readElsewhere(c).catch(() => null);
+    if (!r) { try { const { readPage } = await import('./follow-read.js'); r = await readPage(c); } catch { r = null; } }
+    c.width = c.height = 0;
+    const times = r && Array.isArray(r.times) ? r.times.map((t) => ({ top: +t.top.toFixed(4), bottom: +t.bottom.toFixed(4), time: t.time || null })) : null;
+    if (times) { kept[key] = times; setSetting(fk, kept).catch(() => {}); }
+    return times;
+  })().finally(() => METER.reading.delete(rk)));
+  return METER.reading.get(rk);
+}
+async function scoreTimeAt(page, y) {
+  try {
+    const here = await pageTimes(page);
+    if (here && here.length) {
+      // the line the mark stands over (its first line below it), else the last line above it with a time
+      const below = here.filter((t) => t.bottom > y);
+      const line = below.length ? below[0] : null;
+      if (line && line.time) return line.time;
+      const above = here.filter((t) => t.top <= y && t.time);
+      if (above.length) return above[above.length - 1].time;
+      // (no time printed at that line: the last one before it on the page)
+      const before = here.filter((t) => (line ? t.top < line.top : true) && t.time);
+      if (before.length) return before[before.length - 1].time;
+    }
+    // the pages before (a few), from the last line up
+    for (let j = page - 1; j >= Math.max(0, page - 6); j--) {
+      const ts = await pageTimes(j); if (!ts) continue;
+      for (let k = ts.length - 1; k >= 0; k--) if (ts[k].time) return ts[k].time;
+    }
+  } catch (e) { console.warn('time signature', e); }
+  return null;
+}
 async function tempoTapped(m, page) {
   let bpm = m.bpm;
   if (m.rel) bpm = await tempoOfChange(m, page ?? V.page);
   if (!bpm) bpm = metro.bpm;
+  // the score's own time signature there: its first beat strong; when it cannot be read for sure,
+  // a plain beat, every click the same (never the accents of a time the music is not in)
+  let time = null;
+  { const pg = page ?? V.page; const p = scoreTimeAt(pg, m.y ?? 0); time = await Promise.race([p, new Promise((r) => setTimeout(() => r(undefined), 350))]);
+    if (time === undefined) { toast(tr('Reading the time signature…'), 6000); time = await p; } }
+  const known = !!(time && $('#meterSel').querySelector(`option[value="${time}"]`) || (time && /^(\d+)\/(\d+)$/.test(time)));
   // the note the mark counts and the metronome's beat: the same speed of music
-  const f = metroFor(bpm, m.unit, $('#meterSel').value);
-  if (f.meter) { const mi = meterInfo(f.meter); $('#meterSel').value = mi.value; if ($('#meterSel').value) { metro.beats = mi.beats; metro.accents = mi.accents.slice(); try { renderBeatDots(); } catch {} } }
-  if (f.sub) { metro.subdiv = f.sub; $('#subSel').value = String(f.sub); }
+  // (a tempo word with no number counts the music's own beat: in 6/8 the dotted quarter, in 2/2 the half
+  // note, each a little slower than the quarter-note speed the word means)
+  let unit = m.unit;
+  if (known && !m.exact && !m.rel && !unit) {
+    const [tn, td] = time.split('/').map(Number);
+    if ((td === 8 || td === 16) && tn % 3 === 0 && tn > 3) { unit = 1.5; bpm = Math.round(bpm * 0.72); }
+    else if (td === 2) { unit = 2; bpm = Math.round(bpm * 0.55); }
+  }
+  const f = known ? metroFor(bpm, unit, time) : plainBeat(bpm, unit);
+  const meterTo = f.meter || (known ? time : '1/4');
+  setMeterValue(meterTo, !known);
+  metro.subdiv = f.sub || 1; $('#subSel').value = String(metro.subdiv);
   setBpm(f.bpm);
   showPanel('metronome');
   if (!metro.running) startMetro();
   const T = (x) => (globalThis.__tr ? globalThis.__tr(x) : x);
-  const note = m.unit === 1.5 ? '♩.' : m.unit === 2 ? '𝅗𝅥' : m.unit === 3 ? '𝅗𝅥.' : m.unit === 0.5 ? '♪' : '♩';
+  // (the iPad's own letters have no half note: it is named)
+  const note = unit === 1.5 ? '♩.' : unit === 2 ? T('half note') : unit === 3 ? T('dotted half note') : unit === 0.75 ? '♪.' : unit === 0.5 ? '♪' : '♩';
   let msg = (m.word ? m.word + ' — ' : '') + `${note} = ${Math.round(bpm)}`;
   if (m.rel) msg += ' ' + T(m.rel === 'same' || m.rel === 'first' ? '(the tempo from before)' : '(from the tempo before)');
   else if (!m.exact) msg += ' ' + T('(about: no number printed)');
-  if (f.meter || f.bpm !== Math.round(bpm)) msg += ' · ' + T(`metronome ${f.bpm} in ${$('#meterSel').value.split(':')[0]}`);
+  if (known) msg += ' · ' + (f.bpm !== Math.round(bpm) || f.meter ? T(`metronome ${f.bpm} in ${$('#meterSel').value.split(':')[0]}`) : $('#meterSel').value.split(':')[0]);
+  else msg += ' · ' + T('a plain beat (the time signature could not be read)');
   toast(msg, 2800);
 }
-window.__tempo = { marksOf: tempoMarksOf, TEMPO, tapped: tempoTapped };   // (tests)
+// (no time signature known: the number printed is clicked as it is, each click alike; a dotted note's
+// beat in three)
+function plainBeat(bpm, unit) { return { bpm: Math.round(bpm), sub: unit === 1.5 || unit === 3 || unit === 0.75 ? 3 : 1 }; }
+function setMeterValue(v, plain) {
+  const sel = $('#meterSel'); const mi = meterInfo(v);
+  if (![...sel.options].some((o) => o.value === mi.value)) { const o = el('option', '', mi.label); o.value = mi.value; sel.append(o); }
+  sel.value = mi.value; metro.beats = mi.beats;
+  metro.accents = plain ? mi.accents.map(() => 1) : mi.accents.slice();
+  try { renderBeatDots(); } catch {}
+}
+window.__tempo = { marksOf: tempoMarksOf, TEMPO, tapped: tempoTapped, timeAt: scoreTimeAt, METER };   // (tests)
 // The next pages (and the ones before) are drawn ahead, after the pages on screen.
 function prefetch(token) {
   if (token !== layoutToken || !V.doc) return;
@@ -4398,6 +4492,8 @@ function makeSelection(entry, idx) {
       const s0 = entry.layer.items[Sel.idx[0]], PS0 = PS;
       drag = { mode: 'paint', r, PS: PS0, p0: pagePx(e, r), b0: { ...Sel.box }, f0: Sel.fr ? { ...Sel.fr } : null, items: [s0], ids: new Map([[e.pointerId, [e.clientX, e.clientY]]]),
         stroke: { ...(Sel.paint.erase ? { e: 1 } : {}), r: +(Sel.paint.size * ((s0.cr || [0, 0, 1, 1])[2] - (s0.cr || [0, 0, 1, 1])[0]) / 2).toFixed(4), p: [photoPoint(s0, pagePx(e, r), PS0)] } };
+      // (the brush's path shows in soft red as it goes, as a magic eraser shows it)
+      drag.trail = paintTrail(entry.inner, PS0, Sel.paint.erase, Sel.paint.size * s0.w); drag.trail.add(drag.p0);
       drag.moved = true; drag.P = drag.p0; if (!raf) raf = requestAnimationFrame(frame);
       return;
     }
@@ -4513,7 +4609,7 @@ function makeSelection(entry, idx) {
       drawLiveItem(entry, fillFrame(entry.layer.items[into], drag.out[0], drag.PS), null, false);
       drawLiveItem(entry, { ...drag.out[0], a: 0.4 }, null, false);
     } else if (Sel.crop && pic) cropGhost(entry, drag.out[0], drag.PS, false);
-    else if (drag.mode === 'paint') popGhost(entry, drag.out[0], drag.PS);
+    else if (drag.mode === 'paint') { popGhost(entry, drag.out[0], drag.PS); if (drag.trail) drag.trail.add(P); }
     else for (const it of drag.out) { if (other) drawLiveItem(other, toOtherPage(entry, other, it), null, false); else drawLiveItem(entry, it, null, false); }
     if (Sel.el) Sel.el.style.visibility = other || into >= 0 ? 'hidden' : '';
     let bb = null; for (const it of drag.out) { const q = itemBounds(it); bb = bb ? { x0: Math.min(bb.x0, q.x0), y0: Math.min(bb.y0, q.y0), x1: Math.max(bb.x1, q.x1), y1: Math.max(bb.y1, q.y1) } : q; }
@@ -4552,6 +4648,7 @@ function makeSelection(entry, idx) {
     if (!drag) return;
     if (raf) { cancelAnimationFrame(raf); raf = 0; if (drag.P) { const d0 = drag; frame(); drag = d0; } }
     const d = drag; drag = null; Sel.dragging = false; clearLive(); hideGuides(entry); if (Sel.bar) Sel.bar.classList.remove('dragging');
+    if (d.trail) d.trail.done();
     const ang = Sel.el && Sel.el.querySelector('.sel-angle'); if (ang) ang.hidden = true; if ($('#selAngle')) $('#selAngle').hidden = true;
     if (!d.moved || !d.out) {
       Sel.box = d.b0; if (d.f0) Sel.fr = d.f0; placeSelection(); entry.layer.redraw();
@@ -4713,6 +4810,20 @@ function startPopPaint(behind = null) {
   makeSelection(Sel.entry, Sel.idx.slice());
   const word = s.mask === 'word' || s.mask === 'bloom';
   inkHint(tr(word ? 'Paint over what stands in front of the letters. Behind puts a part inside them.' : 'Paint over what comes out of the frame. Behind puts a part back inside it.'), 3600);
+}
+// The path a cut-out brush has painted, in soft red over the photo while the finger is down (blue when
+// it sends the photo behind); it fades away as the finger lifts.
+function paintTrail(inner, PS, behind, wFrac) {
+  const NS = 'http://www.w3.org/2000/svg', HS = (1000 * PS[1]) / PS[0];
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'paint-trail'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none');
+  const path = document.createElementNS(NS, 'path'); path.setAttribute('fill', 'none'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
+  path.setAttribute('stroke', behind ? 'rgba(43,111,214,.42)' : 'rgba(255,59,48,.42)'); path.setAttribute('stroke-width', String(Math.max(4, wFrac * 1000)));
+  svg.append(path); inner.append(svg);
+  const pts = [];
+  return {
+    add(P) { const x = (P[0] / PS[0]) * 1000, y = (P[1] / PS[0]) * 1000, l = pts[pts.length - 1]; if (l && Math.hypot(x - l[0], y - l[1]) < 1.5) return; pts.push([x, y]); path.setAttribute('d', pts.map((q, k) => (k ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ') + (pts.length === 1 ? ' l0.01 0' : '')); },
+    done() { svg.classList.add('gone'); setTimeout(() => svg.remove(), 260); },
+  };
 }
 function popGhost(entry, s, PS) {
   // the whole photo faintly in its box, then the photo with its pop out as it is
@@ -7201,6 +7312,7 @@ async function useLayout(L, want = '') {
   if (NBK()) {
     const more = L.more ? L.more().map(pageItems) : [];
     await addPaperPage('plain', { ...pageOpt(key), items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], more, quiet: true });
+    await freshDesignDone(L, 1 + more.length).catch((e) => console.warn(e));
     if (!V.inking) setInking(true);
     inkHint(tr(L.label) + ': ' + (more.length ? tr('new pages. Tap anything to change it.') : tr('a new page. Tap anything to change it.')), 2800);
     return;
@@ -7417,7 +7529,7 @@ function buildLayGallery() {
     for (const [code, name] of LANGS) { const o = el('option', '', name); o.value = code; o.setAttribute('translate', 'no'); sel.append(o); }
     sel.value = cur;
     sel.addEventListener('change', async () => { setTplChoice(sel.value); await loadTpl(); lgThemeChanged(); }); }
-  $('#lgClose').addEventListener('click', () => { g.hidden = true; });
+  $('#lgClose').addEventListener('click', () => { g.hidden = true; freshDesignLeft(); });
   $('#lgSearch').addEventListener('input', (e) => { LG.q = e.target.value; lgRender(); });
   $('#lgPrevClose').addEventListener('click', () => { $('#lgPrev').hidden = true; });
   $('#lgPrev').addEventListener('click', (e) => { if (e.target.id === 'lgPrev') $('#lgPrev').hidden = true; });
@@ -8001,7 +8113,7 @@ function startLassoCut() {
   inkHint(tr('Draw a loose line round what you want to keep. Lift to finish.'), 5000);
   const pts = []; let down = false;
   const k = 1000 / r0.width;
-  const draw = () => { svg.innerHTML = `<path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="rgba(43,111,214,.12)" stroke="#fff" stroke-width="${4.5 * k}" stroke-linejoin="round"/><path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="none" stroke="#2b6fd6" stroke-width="${2.2 * k}" stroke-linejoin="round" stroke-dasharray="${7 * k} ${5 * k}"/>`; };
+  const draw = () => { svg.innerHTML = `<path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="rgba(255,59,48,.22)" stroke="#fff" stroke-width="${4.5 * k}" stroke-linejoin="round"/><path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="none" stroke="#ff3b30" stroke-width="${2.2 * k}" stroke-linejoin="round" stroke-dasharray="${7 * k} ${5 * k}"/>`; };
   const done = () => { ov.remove(); removeEventListener('keydown', esc); clearLive(); if (entry.inner && entry.inner.isConnected) entry.layer.redraw(); };
   const esc = (e) => { if (e.key === 'Escape') { done(); makeSelection(entry, [i]); } };
   addEventListener('keydown', esc);
@@ -13616,7 +13728,7 @@ function nbTiles() {
 }
 async function openNewNotebook() {
   hidePanel();
-  $('#newNotebook').hidden = false;
+  $('#newNotebook').hidden = false; setNbKind('nb');
   if (!NB.built) {
     NB.built = true;
     await loadMusicFont();
@@ -13654,6 +13766,46 @@ async function openNewNotebook() {
 $('#newNotebookBtn').addEventListener('click', openNewNotebook);
 $('#nbCancel').addEventListener('click', () => { $('#newNotebook').hidden = true; });
 $('#nbPapers').addEventListener('click', () => { NB.touched = true; });
+// What to make: a notebook (pages to write on), or a design (a programme, a poster, a CV, a
+// worksheet…: its pages, in a notebook of their own, ready to change)
+const NBKIND = { v: 'nb' };
+function setNbKind(v) {
+  NBKIND.v = v;
+  $$('#nbKind button').forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-selected', String(b.dataset.v === v)); });
+  $('#newNotebook .nb-body').hidden = v === 'design'; $('#nbDesignPick').hidden = v !== 'design'; $('#nbCreate').hidden = v === 'design';
+}
+$$('#nbKind button').forEach((b) => b.addEventListener('click', () => setNbKind(b.dataset.v)));
+$('#nbDesignGo').addEventListener('click', () => createForDesign());
+async function createForDesign() {
+  const file = { id: uid(), kind: 'paper', template: 'plain', pages: 1, title: tr('Design'), fromDesign: true,
+    opts: { staffMm: RASTRAL[3].mm, bars: 0, paper: 'white', header: false, numbers: false, composer: '' } };
+  const doc = await openDocument(file);
+  const thumb = await makeThumb(doc, { dark: true });
+  const score = { id: uid(), fileId: file.id, title: file.title, composer: 'Notebook', pages: doc.pages, added: Date.now(), opened: 0, lastPage: 0, seconds: 0, thumb, folder: FOLD.current || undefined };
+  await db.put('files', file); await db.put('scores', score);
+  $('#newNotebook').hidden = true; setNbKind('nb');
+  await refreshLibrary(); await openScore(score.id);
+  LG.fresh = score.id;
+  setTimeout(() => { if (V.score && V.score.id === score.id) { if (!V.inking) setInking(true); openLayGallery(); } }, 500);
+}
+// (closed without choosing: the empty notebook made for the design is taken away again)
+async function freshDesignLeft() {
+  const sc = V.score; if (!sc || LG.fresh !== sc.id || !V.file || !V.file.fromDesign) return;
+  LG.fresh = null;
+  try { await closeScore(); } catch { try { $('#backBtn').click(); } catch {} }
+  await deleteScoreData(sc).catch(() => {}); await refreshLibrary();
+}
+// the design chosen for a notebook made for it: its pages take the place of the empty first page,
+// and the notebook takes the design's name
+async function freshDesignDone(L, added) {
+  if (!V.score || LG.fresh !== V.score.id || !V.file || !V.file.fromDesign) return;
+  LG.fresh = null; delete V.file.fromDesign; await db.put('files', V.file);
+  const all = V.base.pages, cur = V.score.pageMap || [...Array(all).keys()];
+  if (cur.length === added + 1 && cur[0] === 0) await setPageMap(cur.slice(1));
+  const name = tr(L.label);
+  if (V.score.title === tr('Design') && name) { V.score.title = name; V.file.title = name; await db.put('files', V.file); await db.put('scores', V.score); $('#scoreTitle').textContent = name; refreshLibrary(); }
+  goTo(0);
+}
 $('#nbCreate').addEventListener('click', async () => {
   const file = { id: uid(), ...nbFile(+$('#nbPages').value) };
   const doc = await openDocument(file);
@@ -13690,7 +13842,6 @@ function serviceLinks(q) {
     ['yt', 'YouTube', `https://www.youtube.com/results?search_query=${e}`],
     ['sp', 'Spotify', `https://open.spotify.com/search/${e}`],
     ['am', 'Apple Music', `https://music.apple.com/search?term=${e}`],
-    ['ym', 'YouTube Music', `https://music.youtube.com/search?q=${e}`],
   ];
 }
 function renderServices(box, q, small) {
@@ -15749,8 +15900,13 @@ function applyTools() {
   $$('.tile[data-tile]').forEach((t) => t.classList.toggle('off', !on.has(t.dataset.tile)));
   // each group as wide as its tools
   $$('.tgroup').forEach((g) => { const n = g.querySelectorAll('.tile[data-tile]:not(.off)').length; g.hidden = !n; g.style.setProperty('--n', n); });
+  // (a group left with one tool would stand alone as a small odd card: then all the tools sit in one
+  // card, evenly; a few tools keep a sensible width instead of stretching over the whole screen)
+  { const ns = $$('.tgroup').map((g) => g.querySelectorAll('.tile[data-tile]:not(.off)').length).filter((n) => n), tot = ns.reduce((a, b) => a + b, 0), box = $('.tiles');
+    if (box) { box.classList.toggle('one-card', ns.length > 1 && ns.some((n) => n === 1) && tot <= 8 || ns.length === 1); box.classList.toggle('few', tot <= 3); box.style.setProperty('--t', tot); } }
   $('#ipadCard').classList.toggle('off', S.ipadCard === false);
 }
+window.__applyTools = (on) => { S.tools = on || TOOLS.map(([k]) => k); S.toolsStudy = true; applyTools(); };   // (tests)
 function toolChips(box, getOn, setOn) {
   box.textContent = '';
   for (const [k, label] of TOOLS) {
@@ -15872,7 +16028,9 @@ function showWelcome() {
   $$('#sortSeg button').forEach((b) => b.classList.toggle('on', b.dataset.sort === S.sort));
   initStudio({ toast, pickRegion, shareBlob, room: () => S.room, wet: () => S.wet, onSaved: () => refreshTakes() });
   initCompose({
-    toast, showPanel, hidePanel, shareBlob, refreshLibrary, pickRegion, recognise: recogniseBest,
+    toast, showPanel, hidePanel, shareBlob, refreshLibrary, pickRegion,
+    // (Capture: Stand's reading, each line read again by the staff reader loaded only now, kept where it adds up better)
+    recognise: (canvas, opts) => import('./omr-nn.js').then((m) => m.recogniseCapture(canvas, opts)).catch((err) => { console.warn(err); return recogniseBest(canvas, opts); }),
     workStarted: (name) => sectionTour(name, { force: true }),
     async addPdfToLibrary(data, name, meta) { const sc = await addPdf(data, name, meta); await refreshLibrary(); return sc; },
   });
@@ -16260,6 +16418,15 @@ async function problemReport() {
 }
 window.__standReport = problemReport;
 window.__shareBlob = (b, n, to) => shareBlob(b, n, to);   // (tests)
+// Acknowledgements › Licence texts: the licences that must come with Stand, read from the app itself
+$('#creditTexts')?.addEventListener('toggle', async (e) => {
+  const pre = $('#creditPre'); if (!e.target.open || pre.textContent) return;
+  const parts = [];
+  for (const [title, f] of [['Polyphonic-TrOMR — NOTICE', 'vendor/tromr/NOTICE'], ['Polyphonic-TrOMR — Apache License 2.0', 'vendor/tromr/LICENSE'], ['ONNX Runtime Web — MIT License', 'vendor/ort/LICENSE']]) {
+    try { const r = await fetch(f); if (r.ok) parts.push(title + '\n\n' + (await r.text()).trim()); } catch {}
+  }
+  pre.textContent = parts.join('\n\n────────\n\n');
+});
 $('#sendReport').addEventListener('click', async () => {
   const b = $('#sendReport'); b.disabled = true;
   try {

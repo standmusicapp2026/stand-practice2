@@ -404,7 +404,7 @@ body.at-home .panel { top: calc(env(safe-area-inset-top, 0px) + 16px); }
 .check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
 .stepper { display: flex; align-items: center; justify-content: space-between; min-height: 40px; gap: 6px; }
 .stepper .num { color: var(--ink); font-weight: 600; font-size: 15px; }
-input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; background: transparent; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; background: transparent; touch-action: none; }
 input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--sunk-2); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: #fff; margin-top: -11px; box-shadow: 0 1px 4px rgba(0,0,0,.3); border: 0.5px solid rgba(0,0,0,.06); }
 input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--sunk-2); }
@@ -706,10 +706,7 @@ body.ink-over-on #stage canvas.ink { visibility: hidden; }
 /* ---------- listen ---------- */
 .plain-input { width: 100%; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); font: 15px var(--font); padding: 0 10px; }
 .chips.who button { font: 600 13px var(--font); }
-.services { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-#panel-listen .panel-body { container-type: inline-size; }
-@container (max-width: 480px) { #lsServices { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 520px) { .services { grid-template-columns: repeat(2, 1fr); } }
+.services { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 /* the sign on top and the name under it, centred, every sign at the same height whatever the name's length */
 .service { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; min-height: 72px; padding: 12px 6px 10px; border-radius: 14px; text-decoration: none; color: var(--ink); background: var(--surface-solid); border: 1px solid var(--line); font-weight: 600; font-size: 14px; text-align: center; line-height: 1.15; }
 .service:not(.small) > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -1281,6 +1278,8 @@ body.performing #toast, body.performing .panel { display: none !important; }
 .set-more[open] { padding-bottom: 12px; }
 .credit-list { margin: 4px 0 8px; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--ink); -webkit-user-select: text; user-select: text; }
 .credits { margin-bottom: 4px; }
+.credit-texts summary { font-size: 13px; color: var(--muted, inherit); cursor: pointer; }
+.credit-pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; font-size: 11px; line-height: 1.35; margin: 6px 0 0; -webkit-user-select: text; user-select: text; }
 .set-more summary { cursor: pointer; padding: 12px 0; font-weight: 600; font-size: 15px; list-style: none; display: flex; justify-content: space-between; }
 .set-more summary::after { content: "›"; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
 .set-more[open] summary::after { transform: rotate(-90deg); }
@@ -3050,3 +3049,21 @@ body.phone.dock-on .home { padding-bottom: calc(env(safe-area-inset-bottom, 0px)
 .lasso-ov { cursor: crosshair; }
 #picHalf button { padding: 0 6px; font-size: 13px; }
 .ex-kinds { display: flex; flex-direction: column; gap: 6px; }
+/* the cut-out brush's path, shown while painting */
+.paint-trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 30; transition: opacity .25s; }
+.paint-trail.gone { opacity: 0; }
+/* Welcome, first score: the page sits in the middle of the screen (the tools list, folded away, no
+   longer counts as its last piece), and the tools open under their own button, lined up with it */
+.welcome .wel-first > .wf-play:has(+ .wel-chips[hidden]) { margin-bottom: auto; }
+.welcome .wel-first .wel-chips { max-width: none; justify-content: flex-start; margin-top: -10px; gap: 8px; }
+.welcome.phone .wel-first .wel-chips { margin-top: 0; }
+.welcome .wf-play > .wel-pick, .welcome .wf-play > .wel-tools-row { height: 52px; min-height: 52px; }
+.welcome .wel-tools-row::after { content: ""; flex: none; width: 9px; height: 9px; margin: -4px 2px 0 2px; border-right: 2px solid var(--w-mut); border-bottom: 2px solid var(--w-mut); transform: rotate(45deg); transition: transform .25s, margin .25s; }
+.welcome .wel-tools-row[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 4px; }
+/* home tools: all in one even card when a group would be left with a single tool; a few tools keep a
+   tool's own width, from the left like the rest of the page */
+body:not(.phone) .tiles.one-card { gap: 0; background: var(--surface-solid); border: 1px solid var(--line); border-radius: 18px; padding: 4px; box-shadow: 0 1px 2px rgba(14,20,45,.05); }
+body:not(.phone) .tiles.one-card .tg-row { background: transparent; border: 0; box-shadow: none; padding: 0; border-radius: 0; }
+body:not(.phone) .tiles.one-card .tgroup + .tgroup:not([hidden]) { position: relative; }
+body:not(.phone) .tiles.one-card .tgroup:not([hidden]) ~ .tgroup:not([hidden])::before { content: ''; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--line); z-index: 1; }
+body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
