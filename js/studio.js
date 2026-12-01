@@ -1984,11 +1984,18 @@ const shPen = (sh) => (sh === 0 ? 0 : 0.01 + shExtra + (sh % 12 && !shExtra ? (g
 // how much of what sounds is what the page has at that moment, with the bars at times T (from each
 // small frame of the recording: the page's notes there, how strongly they sound; a moment of the
 // recording loud with music outside the bars counts as nothing heard)
-function agreeOf(T, sn, nb, fr, freeEnd) {
+// (fewer bars chosen than were played — partOf: the music before and after the chosen bars is the
+// rest of the playing, not the page's: only the loud moments within a bar or so of the chosen bars'
+// ends count against, so that they are not cut short either)
+let partOf = 0;
+// (judged so, a way that squeezes the bars into their best few moments, or stretches them, looks as
+// good: once the chosen bars are found in the playing, their ends are moved by a bar at most — partMoved)
+function agreeOf(T, sn, nb, fr, freeEnd, part = partOf) {
   const NP = SAL_HI - SAL_LO + 1, loud = Math.max(...fr.map((f) => f.rms), 1e-6);
   let ok = 0, all = 0, k = 0;
+  const pw = part > 0 ? part * medianDur(T) : 0;
   for (const f of fr) {
-    if (f.t < T[0] || f.t >= T[nb]) { if (f.rms > loud * 0.12 && !(freeEnd > 0 && f.t >= T[nb] && f.t < T[nb] + freeEnd)) all++; continue; }
+    if (f.t < T[0] || f.t >= T[nb]) { if (pw > 0 && (f.t < T[0] - pw || f.t >= T[nb] + pw)) continue; if (f.rms > loud * 0.12 && !(freeEnd > 0 && f.t >= T[nb] && f.t < T[nb] + freeEnd)) all++; continue; }
     while (k < nb - 1 && f.t >= T[k + 1]) k++;
     const u = (f.t - T[k]) / Math.max(1e-3, T[k + 1] - T[k]), q = sn[k * PSTEPS + Math.min(PSTEPS - 1, Math.max(0, Math.floor(u * PSTEPS)))];
     if (!q) continue;
@@ -1997,10 +2004,21 @@ function agreeOf(T, sn, nb, fr, freeEnd) {
   }
   return ok / Math.max(1, all);
 }
+// (how much of the loud playing lies within the bars at times T)
+function partMoved(T0, T1, n0, n1 = n0, k0 = 0) {
+  if (!partOf) return false;
+  const md = medianDur(T0); return Math.abs(T1[0] - T0[k0]) > md || Math.abs(T1[n1] - T0[k0 + n0]) > md;
+}
+function coverOf(T, nb, fr) {
+  const loud = Math.max(...fr.map((f) => f.rms), 1e-6); let a = 0, c = 0;
+  for (const f of fr) if (f.rms > loud * 0.12) { a++; if (f.t >= T[0] && f.t < T[nb]) c++; }
+  return c / Math.max(1, a);
+}
 // (a part alone on its page, heard with others playing: only its clearly sounding notes count, so the
 // others' louder notes do not drown it)
 async function followSalience(L, A, B, onProgress, stop, opts = {}) {
   globalThis.__salPowAuto = (L.staffsN || 1) > 1 ? 1 : 2;
+  partOf = 0;
   // (the AI's hearing first; the old way if the network cannot run on this device)
   const MIX = globalThis.__aiMix ?? 0.25;   // (measured on 96 recordings with their bar times)
   let fr = globalThis.__frGive ? globalThis.__frGive.fr : (globalThis.__useAI ?? 1) ? (MIX >= 1 ? await salienceFramesAI(ST.pcm, ST.sr, A, B, onProgress, stop) : await salienceFramesBoth(ST.pcm, ST.sr, A, B, onProgress, stop, MIX)) : null;
@@ -2056,6 +2074,8 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
   shExtra = (L.staffsN || 1) > 1 ? (globalThis.__pianoSh ?? 0.05) : 0;
   onDense = (L.staffsN || 1) > 1 ? (globalThis.__onDense ?? 2) : 0;
   const first = [];
+  // (fewer bars chosen than were played: the keys that fit best within the bars are tried too)
+  const FPW = ai && !(opts.anchors && opts.anchors.length) ? (globalThis.__partW ?? 1) * (globalThis.__partFirst ?? 1) : 0;
   const s0 = midiSteps(L, clef, 0);
   if (s0.filter(Boolean).length < 4) return null;
   // (bars put right by hand: the key already found kept, every pace tried through those bars)
@@ -2065,7 +2085,7 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
   for (const shift of coarse) {
     const sn = midiSteps(L, clef, shift);
     const r = pacedSalience(sn, nb, fr, 2.2, onw);
-    if (r) first.push({ shift, c: (globalThis.__firstAgree ?? 1) ? -(agreeOf(r.T, sn, nb, fr) - shPen(shift) * 1.5) : r.cost + shPen(shift) });
+    if (r) first.push({ shift, c: (globalThis.__firstAgree ?? 1) ? -(agreeOf(r.T, sn, nb, fr) - shPen(shift) * 1.5) : r.cost + shPen(shift), cIn: FPW > 0 ? -(agreeOf(r.T, sn, nb, fr, 0, FPW) - shPen(shift) * 1.5) : 0 });
     if (globalThis.__salDbg && r) globalThis.__salDbg.push([shift, 2.2, +r.cost.toFixed(4), +r.heard.toFixed(3)]);
     if (first.length % 6 === 0) { await new Promise((r2) => setTimeout(r2, 0)); if (stop && stop()) return null; }
   }
@@ -2083,7 +2103,9 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
   first.sort((p, q) => p.c - q.c);
   if (globalThis.__salDbg) globalThis.__salDbg.push(['first', first.slice(0, 10).map((q) => [q.shift, +q.c.toFixed(4)])]);
   const shifts = anch && opts.shift !== undefined && opts.shift !== null ? [opts.shift] : [...new Set([...first.slice(0, globalThis.__nShift ?? 5).map((q) => q.shift), 0])];
+  if (FPW > 0 && !(anch && opts.shift !== undefined && opts.shift !== null)) { const fi = first.slice().sort((p, q) => p.cIn - q.cIn); for (const q of fi.slice(0, globalThis.__nShiftIn ?? 2)) if (!shifts.includes(q.shift)) shifts.push(q.shift); }
   let all = null, best0 = null; const cands = [], byShift = new Map();
+  const PW = ai && !(anch && anch.length) ? (globalThis.__partW ?? 1) : 0;
   for (const shift of shifts) {
     const sn = midiSteps(L, clef, shift);
     // (seconds a bar: from a quick two-in-a-bar to a very slow song, seven seconds a bar)
@@ -2093,13 +2115,15 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
       // (judged in time, the same for every pace: of all that sounds from the first bar to the last,
       // how much is what the page has there — and loud music outside the bars counts against)
       if (r && (globalThis.__judgeTime ?? 1)) r.agree = agreeOf(r.T, sn, nb, fr) - shPen(shift) * 1.5;
+      // (and as if fewer bars were chosen than played: only what sounds within and near the bars)
+      if (r && PW > 0) { r.agIn = agreeOf(r.T, sn, nb, fr, 0, PW) - shPen(shift) * 1.5; r.cov = coverOf(r.T, nb, fr); if (globalThis.__salDbg) globalThis.__salDbg.push(['part', shift, pace, +r.agree.toFixed(4), +r.agIn.toFixed(4), +r.cov.toFixed(3)]); }
       if (globalThis.__salDbg && r) globalThis.__salDbg.push(['agree', shift, pace, +(r.agree ?? 0).toFixed(4)]);
       if (globalThis.__salDbgT && r) globalThis.__salDbg.push(['T', shift, pace, Array.from(r.T, (v) => +v.toFixed(2))]);
       // (a pace the playing did not keep: the bars found are much longer or shorter than it — the page
       // stretched or squeezed to fit — counts against)
       if (r && (globalThis.__paceOk ?? 0)) { const d = []; for (let k = 0; k < nb; k++) d.push(r.T[k + 1] - r.T[k]); d.sort((a, b) => a - b); const md = d[d.length >> 1], q = md / pace; if (q > 1.5 || q < 0.67) r.cost += 0.05 * Math.abs(Math.log(q)) / Math.log(1.5); }
       if (r && (globalThis.__hybrid ?? 0)) { (all ||= []).push({ ...r, shift, pace, sn }); continue; }
-      if (r) cands.push({ T: r.T, agree: r.agree, shift, pace, at: r.at, sc: r.sc });
+      if (r) cands.push({ T: r.T, agree: r.agree, shift, pace, at: r.at, sc: r.sc, agIn: r.agIn, cov: r.cov, r: { ...r, shift, pace, sn } });
       if (r && (!best || ((globalThis.__judgeTime ?? 1) ? r.agree > best.agree : r.cost + shPen(shift) < best.cost + shPen(best.shift)))) best = { ...r, shift, pace, sn };
       if (r && shift === 0 && (globalThis.__judgeTime ?? 1) && (!best0 || r.agree > best0.agree)) best0 = { ...r, shift, pace, sn };
       if (r && (globalThis.__judgeTime ?? 1) && (!byShift.has(shift) || r.agree > byShift.get(shift).agree)) byShift.set(shift, { ...r, shift, pace, sn });
@@ -2135,6 +2159,31 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
     for (const r of all) if (r.shift === bk.shift && (!best || r.cost < best.cost)) best = r;
   }
   if (!best) return null;
+  // (fewer bars chosen than were played — the middle of a piece chosen, the whole played; the first
+  // lines chosen, more played: the chosen bars are where they fit the playing, the rest of the
+  // playing left outside them — not the bars stretched over all of it. Only when a way of following
+  // that leaves much of the playing outside the bars fits clearly better within them than the best
+  // way over all of it: a whole take is followed as before)
+  if (PW > 0 && best.cov != null) {
+    // (in any of the keys tried: over all of the playing, a wrong key can fit about as badly as the
+    // right one. A far key only when it fits clearly better than the page as written, as above)
+    // (the key as written at the same pace)
+    // (of the ways that fit about as well within their bars, the one that also leaves least of the
+    // music around them out: within the bars alone, a page squeezed into a few of its best moments
+    // looks as good)
+    let pb = null; for (const c of cands) if (c.agIn != null && (!pb || c.agIn > pb.agIn)) pb = c;
+    if (pb) { const top = pb.agIn - (globalThis.__partEps ?? 0.03); for (const c of cands) if (c.agIn != null && c.agIn >= top && c.agree > pb.agree) pb = c; }
+    const PC = globalThis.__partCov ?? 0.8, PM = globalThis.__partM ?? 0.08;
+    const pb0 = pb && cands.find((c) => c.shift === 0 && c.pace === pb.pace && c.agIn != null);
+    if (globalThis.__salDbg && pb0) globalThis.__salDbg.push(['partKey', pb.shift, pb.pace, +pb.agIn.toFixed(4), +pb0.agIn.toFixed(4)]);
+    if (pb && pb0 && Math.abs(pb.shift) >= (globalThis.__keyMarginMin ?? 5) && pb.agIn - pb0.agIn < KM) pb = pb0;
+    if (globalThis.__salDbg && pb) globalThis.__salDbg.push(['partDec', best.shift, best.pace, +best.agIn.toFixed(4), +best.cov.toFixed(3), pb.pace, +pb.agIn.toFixed(4), +pb.cov.toFixed(3)]);
+    if (pb && pb.cov < PC && pb.agIn > best.agIn + PM && (globalThis.__part ?? 1)) {
+      partOf = PW;
+      for (const c of cands) if (c.agIn != null) c.agree = c.agIn;
+      best = { ...pb.r, agree: pb.agIn };
+    }
+  }
   // (the pace bends through the piece — a slow opening, then quick: the recording's clock bent by the
   // pace the following found, a few bars at a time, so the page goes at one pace through it; followed
   // again so, and kept only when it fits the playing clearly better)
@@ -2153,6 +2202,7 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
       if (globalThis.__salDbg) globalThis.__salDbg.push(['norm2', +f.toFixed(2), +ag.toFixed(4), +(best.agree ?? 0).toFixed(4)]);
       if (!b2 || ag > b2.agree) b2 = { ...r, T: T2, at: Float64Array.from(r.at, (v) => (v >= 0 ? back(v - OFF) : -1)), agree: ag };
     }
+    if (b2 && partMoved(best.T, b2.T, nb)) b2 = null;
     if (b2 && (!(globalThis.__judgeTime ?? 1) || b2.agree > (best.agree ?? -1e9) + (globalThis.__normM ?? 0.05))) best = { ...best, T: b2.T, at: b2.at, sc: b2.sc, heard: b2.heard, agree: b2.agree };
   }
   // (the pace changes on the way — a slow opening, then quick: no one pace follows all of it, but the
@@ -2173,6 +2223,7 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
         let ok = true; for (let k = 0; k < nb; k++) if (!(T2[k + 1] > T2[k])) { ok = false; break; }
         if (!ok) continue;
         const a2 = agreeOf(T2, sn, nb, fr, fe ? feOf(T2) : 0);
+        if (partMoved(cT, T2, nb)) continue;
         if (globalThis.__salDbg) globalThis.__salDbg.push(['splice', c.pace, a, b, +a2.toFixed(4), +cA.toFixed(4)]);
         if (a2 > cA + SM) {
           cT = T2; cA = a2;
@@ -2210,6 +2261,7 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
         const ag = agreeOf(r.T.slice(0, n + 1), sub, n, frs, free); if (!bl || ag > bl.ag) bl = { ag, T: r.T };
       }
       if (!bl) return;
+      if (partMoved(T, bl.T, n, n, ka)) return;
       const agG = agreeOf(T.slice(ka, kb + 1), sub, n, frs, free);
       if (free > 0 && !(bl.ag > agG + 0.002)) return;
       if (bl.ag > agG + 0.002) for (let j = 1; j < n; j++) T[ka + j] = bl.T[j];
@@ -2234,7 +2286,11 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
       // (the end: the last sound above the room's own noise — a quiet last chord dies away slowly)
       const pre = on > 8 ? lv.slice(0, on).sort((a, b) => a - b) : srt, tl = lv.slice(-20).sort((a, b) => a - b), flo2 = Math.min(flo, pre[pre.length >> 1], tl[tl.length >> 1]);
       let off = lv.length - 1; while (off > 0 && lv[off] <= Math.max(flo2 * 2, ref * 0.015)) off--;
-      const tOn = on >= 0 ? fr[on].t : null, tOff = fr[off].t; soundEnd = tOff; soundOn = tOn;
+      let tOn = on >= 0 ? fr[on].t : null, tOff = fr[off].t;
+      // (fewer bars chosen than were played: the playing's own ends are the chosen bars' only when they
+      // are within a bar or so of them — else the playing goes on past them)
+      if (partOf) { const md = medianDur(T), PN = globalThis.__partNear ?? 1.5; if (tOn != null && T[0] - tOn > PN * md) tOn = null; if (tOff - T[nb] > PN * md) tOff = null; }
+      soundEnd = tOff; soundOn = tOn;
       if (globalThis.__salDbg) globalThis.__salDbg.push(['ends', tOn, tOff, +T[0].toFixed(2), +T[nb].toFixed(2), cutEnd]);
       const opens = sn0.slice(0, Math.max(1, PSTEPS >> 3)).some(Boolean);
       if (tOn != null && opens && T[0] - tOn > 0.6 && T[0] - tOn < 20) { const k2 = Math.min(nb, 4); redo(0, k2, tOn, T[k2]); T[0] = tOn; }
@@ -2243,14 +2299,14 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
       // not the page's last bars held. The last bars drawn out over it — longer than the bars before
       // them — are followed again at the pace of those bars, the music after the page's end left free.
       // Measured on 245 recordings cut from longer pieces: 25 fewer bars wrong of 8156)
-      const ECK = cutEnd ? (globalThis.__endCutKeep ?? 3) : 0;
+      const ECK = cutEnd && !partOf ? (globalThis.__endCutKeep ?? 3) : 0;
       if (ECK === 3 && nb >= 12) {
         const NE = globalThis.__endCutN ?? 8, k1 = nb - NE, dd = []; for (let k = Math.max(0, k1 - 8); k < k1; k++) dd.push(T[k + 1] - T[k]); dd.sort((a, b) => a - b);
         const md = dd[dd.length >> 1] || 1; let mx = 0; for (let k = k1; k < nb; k++) mx = Math.max(mx, (T[k + 1] - T[k]) / md);
         if (mx > (globalThis.__endCutR ?? 1.4)) { const keep = T[nb]; T[nb] = T[k1] + NE * md; if (!redo(k1, nb, T[k1], null, 1e9) || T[nb] === T[k1] + NE * md) T[nb] = keep; }
       }
       else if (ECK === 2 && tOff - T[nb] > 1 && tOff - T[nb] < 30) { const k1 = Math.max(0, nb - (globalThis.__endCutN ?? 6)); redo(k1, nb, T[k1], null); }
-      if (!ECK && tOff - T[nb] > 1 && tOff - T[nb] < 30) { const dd = []; for (let k = 0; k < nb; k++) dd.push(T[k + 1] - T[k]); dd.sort((a, b) => a - b); const md = dd[nb >> 1] || 1; const k1 = Math.max(0, nb - 4 - 2 * Math.ceil((tOff - T[nb]) / md)); T[nb] = tOff; redo(k1, nb, T[k1], tOff); }
+      if (!ECK && tOff != null && tOff - T[nb] > 1 && tOff - T[nb] < 30) { const dd = []; for (let k = 0; k < nb; k++) dd.push(T[k + 1] - T[k]); dd.sort((a, b) => a - b); const md = dd[nb >> 1] || 1; const k1 = Math.max(0, nb - 4 - 2 * Math.ceil((tOff - T[nb]) / md)); T[nb] = tOff; redo(k1, nb, T[k1], tOff); }
       // (a first bar of a note or two after the clef — an upbeat: it lasts only as long as those notes,
       // and the first full bar begins where its own first notes are struck)
       const kz = sn0.xAt ? [...sn0.xAt.entries()].filter(([q]) => q < PSTEPS) : [];
@@ -2269,7 +2325,7 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
       // (a last bar of one chord: it begins where the last chord is struck — the last sudden rise in
       // the sound — however long the bar before it is held)
       const kL = (nb - 1) * PSTEPS, keys = sn0.xAt ? [...sn0.xAt.keys()].filter((q) => q >= kL && q < kL + PSTEPS) : [];
-      if ((globalThis.__lastChord ?? 1) && nb >= 3 && keys.length === 1 && keys[0] === kL && sn0[kL]) {
+      if ((globalThis.__lastChord ?? 1) && tOff != null && nb >= 3 && keys.length === 1 && keys[0] === kL && sn0[kL]) {
         const tA = T[nb - 2] + 0.25 * (T[nb - 1] - T[nb - 2]);
         for (let j = off - 3; j > 3 && fr[j].t > tA; j--) {
           const before = Math.max(lv[j - 1], lv[j - 2], lv[j - 3]), after = Math.max(lv[j + 1], lv[j + 2], lv[j + 3]);
@@ -2389,7 +2445,12 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
     const ls = L.bars.map((b) => b.len).filter((v) => v > 0).sort((p, q) => p - q), full = ls.length ? ls[ls.length >> 1] : null;
     const w = []; for (let k = 0; k < k0; k++) { const v = L.bars[k].len; w.push((globalThis.__introW ?? 1) && full && k === 0 && v > 0 && v < full * 0.8 ? v / full : 1); }
     const tot = w.reduce((a2, v) => a2 + v, 0);
-    if (on < T[k0] - 0.5 && !(anch && anch.some((a) => a.k <= k0))) { const bt = beatBars(on, T[k0], w.map((v, k) => beatsOf(k) ? Math.max(1, Math.round(beatsOf(k) * v)) : 0)); let c = 0; for (let k = 0; k < k0; k++) { T[k] = bt ? bt[k] : warpAt(on, T[k0], c / tot); c += w[k]; } }
+    // (fewer bars chosen than played: the music before them is the playing before, not these bars of
+    // rest — they go back from the entry at the pace that follows)
+    if (partOf && k0 + 2 < T.length && !(anch && anch.some((a) => a.k <= k0))) {
+      const d = []; for (let q = k0; q < Math.min(nb, k0 + 4); q++) d.push(T[q + 1] - T[q]); d.sort((p, q) => p - q);
+      const bd = d[d.length >> 1]; let c = tot; for (let k = 0; k < k0; k++) { T[k] = Math.max(fr[0].t + 0.02 * k, T[k0] - c * bd); c -= w[k]; }
+    } else if (on < T[k0] - 0.5 && !(anch && anch.some((a) => a.k <= k0))) { const bt = beatBars(on, T[k0], w.map((v, k) => beatsOf(k) ? Math.max(1, Math.round(beatsOf(k) * v)) : 0)); let c = 0; for (let k = 0; k < k0; k++) { T[k] = bt ? bt[k] : warpAt(on, T[k0], c / tot); c += w[k]; } }
     // (the bars of rest far quicker than the bars played after them: the recording began partway in,
     // the first of them before it — back from the entry at the pace that follows, none before the start)
     const IP = globalThis.__introPace ?? 0;
