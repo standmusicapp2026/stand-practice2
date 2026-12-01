@@ -284,7 +284,10 @@ export function openExamDialog(start) {
       const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       // (the note chosen to change: a soft mark behind it)
       const k = Math.min(W / L.ws, H / L.hs); geo = { L, W, H, k, ox: W / 2 - (L.ws * k) / 2, oy: H / 2 - (L.hs * k) / 2 };
-      if (ed && ed.sel >= 0) { const c = colAt(ed.sel); if (c) { g.fillStyle = 'rgba(46,100,230,.16)'; const x = geo.ox + (c.x - 1.3) * k, y = geo.oy + (c.sys.base - 5) * k; g.beginPath(); g.roundRect ? g.roundRect(x, y, 2.6 * k, 6 * k, 0.6 * k) : g.rect(x, y, 2.6 * k, 6 * k); g.fill(); } }
+      if (ed && ed.sel >= 0) { const c = colAt(ed.sel); if (c) { g.fillStyle = 'rgba(46,100,230,.15)';
+        // (the whole height of its line, a little either side of the note)
+        const x = geo.ox + (c.x - 0.9) * k, y = geo.oy + (c.sys.y0 + 0.2) * k, w = 2.6 * k, hh = Math.max(2, (c.sys.y1 - c.sys.y0 - 0.4)) * k;
+        g.beginPath(); g.roundRect ? g.roundRect(x, y, w, hh, 0.7 * k) : g.rect(x, y, w, hh); g.fill(); } }
       g.save(); g.translate(W / 2, H / 2); drawMusic(g, m, W, H, '#1d1d1f'); g.restore();
       what.textContent = exName(ex);
       const bad = (ex.kind === 'rhythm' && (wrongBars(ex.r, ex.time) || [1]).length > 0) || (ex.kind === 'melody' && (melWrong(ex) || [1]).length > 0);
@@ -337,20 +340,32 @@ export function openExamDialog(start) {
       const lastPitch = (its, before) => { for (let j = before; j >= 0; j--) if (its[j] && its[j].p) return Array.isArray(its[j].p) ? its[j].p[0] : its[j].p; return MID_P[ex.clef || 'treble'] || 'B4'; };
       const wrap = el('div', 'ex-touch');
       const hint = el('p', 'hint', tr(mel ? 'Tap a note to change it. Tap it again higher or lower to move it there.' : 'Tap a note to change it.'));
-      const g1 = el('div', 'ex-tools'), g2 = el('div', 'ex-tools'), g3 = el('div', 'ex-tools');
+      const g1 = el('div', 'ex-tools ex-g7'), g2 = el('div', 'ex-tools ex-g5'), g3 = el('div', 'ex-tools ex-acts');
       const DUR = [['w', '\uE1D2', 'Whole'], ['h', '\uE1D3', 'Half'], ['q', '\uE1D5', 'Quarter'], ['8', '\uE1D7', 'Eighth'], ['16', '\uE1D9', 'Sixteenth']];
       const btn = (label, f, cls = '', aria = '') => { const b = el('button', 'btn small ' + cls, label); b.type = 'button'; if (aria) b.setAttribute('aria-label', tr(aria)); b.addEventListener('click', f); return b; };
-      const durB = DUR.map(([d, gch, name]) => { const b = btn(gch, () => { const c = cur(); if (c.i < 0) return; c.its[c.i] = { ...c.its[c.i], d, ...(d === 'w' || d === '16' ? { dot: 0 } : {}) }; commit(c.its, ed.sel); }, 'mus-b', name); b.dataset.d = d; b.setAttribute('translate', 'no'); return b; });
-      const dotB = btn('\uE1E7', () => { const c = cur(); if (c.i < 0) return; c.its[c.i] = { ...c.its[c.i], dot: c.its[c.i].dot ? 0 : 1 }; commit(c.its, ed.sel); }, 'mus-b', 'Dotted');
-      const restB = btn(tr('Rest'), () => { const c = cur(); if (c.i < 0) return; const it = c.its[c.i];
+      // (a sign of the music font drawn centred in its button: the font's own baseline put them all
+      // at different heights)
+      const glyph = (b, gch) => { b.textContent = ''; const c = document.createElement('canvas'), z = Math.min(3, devicePixelRatio || 1), S = 30;
+        c.width = c.height = S * z; c.style.width = c.style.height = S + 'px'; b.append(c);
+        const draw = () => { const g = c.getContext('2d'); g.setTransform(z, 0, 0, z, 0, 0); g.clearRect(0, 0, S, S); g.font = '24px Bravura'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+          g.fillStyle = getComputedStyle(b).color || '#111'; const m = g.measureText(gch);
+          const w = (m.actualBoundingBoxRight || 0) + (m.actualBoundingBoxLeft || 0), h = (m.actualBoundingBoxAscent || 0) + (m.actualBoundingBoxDescent || 0);
+          g.fillText(gch, (S - w) / 2 + (m.actualBoundingBoxLeft || 0), (S - h) / 2 + (m.actualBoundingBoxAscent || 0)); };
+        b.__draw = draw; draw(); if (document.fonts) document.fonts.load('24px Bravura').then(draw).catch(() => {}); };
+      const durB = DUR.map(([d, gch, name]) => { const b = btn(gch, () => { const c = cur(); if (c.i < 0) return; c.its[c.i] = { ...c.its[c.i], d, ...(d === 'w' || d === '16' ? { dot: 0 } : {}) }; commit(c.its, ed.sel); }, 'mus-b', name); b.dataset.d = d; b.setAttribute('translate', 'no'); glyph(b, gch); return b; });
+      const dotB = btn('', () => { const c = cur(); if (c.i < 0) return; c.its[c.i] = { ...c.its[c.i], dot: c.its[c.i].dot ? 0 : 1 }; commit(c.its, ed.sel); }, 'mus-b', 'Dotted');
+      glyph(dotB, '\uE1D5\uE1E7');
+      const restB = btn('', () => { const c = cur(); if (c.i < 0) return; const it = c.its[c.i];
         c.its[c.i] = it.rest ? { ...it, rest: false, hide: 0, p: it.p || lastPitch(c.its, c.i - 1) } : { ...it, rest: true, tie: 0 }; commit(c.its, ed.sel); });
+      restB.classList.add('mus-b'); restB.setAttribute('aria-label', tr('Rest')); glyph(restB, '\uE4E5');
       g1.append(...durB, dotB, restB);
       const move = (k) => { const c = cur(); if (c.i < 0 || c.its[c.i].rest) return; const it = c.its[c.i];
         c.its[c.i] = { ...it, p: Array.isArray(it.p) ? it.p.map((q) => stepPitch(q, k, ex.key)) : stepPitch(it.p, k, ex.key) }; commit(c.its, ed.sel); };
       const acc = (a) => { const c = cur(); if (c.i < 0 || c.its[c.i].rest) return; const it = c.its[c.i];
         const f = (q) => { const z = parsePitch(q); return !z ? q : a === 0 && keyAccs(ex.key ?? 0)[z.L] ? LET[z.L] + 'n' + z.o : pitchStr(z.L, a, z.o); };
         c.its[c.i] = { ...it, p: Array.isArray(it.p) ? it.p.map(f) : f(it.p) }; commit(c.its, ed.sel); };
-      if (mel) g2.append(btn('▲', () => move(1), '', 'Higher'), btn('▼', () => move(-1), '', 'Lower'), btn('♭', () => acc(-1), 'acc'), btn('♮', () => acc(0), 'acc'), btn('♯', () => acc(1), 'acc'));
+      if (mel) { const accB = [['\uE260', -1, 'Flat'], ['\uE261', 0, 'Natural'], ['\uE262', 1, 'Sharp']].map(([gch, a, name]) => { const b = btn('', () => acc(a), 'mus-b acc', name); b.dataset.acc = a; glyph(b, gch); return b; });
+        g2.append(btn('▲', () => move(1), '', 'Higher'), btn('▼', () => move(-1), '', 'Lower'), ...accB); }
       const prevB = btn('‹', () => { const c = cur(); if (ed.sel > 0) { ed.sel--; draw(); sync(); } void c; }, '', 'Previous note');
       const nextB = btn('›', () => { const c = cur(); if (ed.sel < c.ns.length - 1) { ed.sel++; draw(); sync(); } }, '', 'Next note');
       const addB = btn(tr('Add a note'), () => { const c = cur(); const at = c.i < 0 ? c.its.length : c.i + 1; const src = c.i >= 0 ? c.its[c.i] : { d: 'q' };
@@ -359,7 +374,7 @@ export function openExamDialog(start) {
       const delB = btn(tr('Delete'), () => { const c = cur(); if (c.i < 0 || c.ns.length < 2) return; c.its.splice(c.i, 1);
         // (two bar lines left side by side: one goes)
         for (let j = c.its.length - 1; j > 0; j--) if (c.its[j].bar === '|' && c.its[j - 1].bar) c.its.splice(j, 1);
-        commit(c.its, Math.max(0, ed.sel - 1)); }, 'danger');
+        commit(c.its, Math.max(0, ed.sel - 1)); }, 'ex-del');
       const barB = btn(tr('Add a bar'), () => { const its = cur().its;
         // (before the closing bar line, if there is one)
         let end = its.length; if (end && its[end - 1].bar && its[end - 1].bar !== '|') end--;
@@ -377,6 +392,7 @@ export function openExamDialog(start) {
       const sync = () => { const c = cur(); const it = c.i >= 0 ? c.its[c.i] : null;
         for (const b of durB) b.classList.toggle('on', !!it && it.d === b.dataset.d);
         dotB.classList.toggle('on', !!it && !!it.dot); restB.classList.toggle('on', !!it && !!it.rest);
+        for (const b of [...durB, dotB, restB]) b.__draw && b.__draw();
         for (const b of [...wrap.querySelectorAll('button')]) if (b !== addB && b !== barB) b.disabled = !it; };
       cv.addEventListener('pointerdown', (e) => {
         if (!geo) return; e.preventDefault();

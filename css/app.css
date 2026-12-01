@@ -3107,19 +3107,47 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
 /* (a text box chosen: a finger a little above or below its words still moves it) */
 .sel-box.tb::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; bottom: -14px; }
 
-/* changing a melody or rhythm by touch: a row of lengths in the music font, then the other tools */
-.ex-touch { display: grid; gap: 8px; margin: 4px 0 10px; }
+/* changing a melody or rhythm by touch: even rows of square buttons — the lengths, the dot and the
+   rest; the steps and accidentals; then moving between notes and adding or taking away */
+.ex-touch { display: grid; gap: 8px; margin: 6px 0 12px; }
 .ex-touch .hint { margin: 0; }
-.ex-tools { display: flex; flex-wrap: wrap; gap: 6px; }
-.ex-tools .btn.small { min-width: 44px; min-height: 40px; justify-content: center; }
+.ex-tools { display: grid; gap: 6px; }
+.ex-g7 { grid-template-columns: repeat(7, 1fr); }
+.ex-g5 { grid-template-columns: repeat(5, 1fr); }
+.ex-acts { grid-template-columns: 44px 44px 1fr 1fr 1fr; }
+.ex-tools .btn.small { min-width: 0; height: 44px; min-height: 44px; padding: 0 6px; justify-content: center; align-items: center; display: flex; font-size: 14px; white-space: nowrap; }
+.ex-tools .btn.small svg { margin: 0; }
+.ex-tools .mus-b canvas { display: block; pointer-events: none; }
 .ex-tools .btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
-.ex-tools .mus-b { font-family: Bravura, serif; font-size: 26px; line-height: 1; padding-top: 0; padding-bottom: 14px; overflow: visible; }
-.ex-tools .acc { font-size: 19px; }
+.ex-tools .acc { font-size: 20px; }
+.ex-tools .ex-del { color: #c0392b; }
+.ex-tools .btn:disabled { opacity: .4; }
 .ex-typed { margin-top: 2px; }
 .ex-typed > summary { cursor: pointer; color: var(--muted, #6b7280); font-size: 14px; padding: 6px 0; }
 .ex-dlg .sd-paper canvas { touch-action: none; }
 
-/* the text bar's undo and redo, at its start, as in Pages and Keynote */
-.tb-bar .tb-hist { width: 36px; padding: 0; justify-content: center; }
-.tb-bar .tb-hist svg { width: 19px; height: 19px; }
-.tb-bar .tb-hist:disabled { opacity: .35; }
+/* in a notebook, undo and redo live at the top with Designs, Text, Photo… always there — not on the
+   tools bar, nor on the text bar */
+#score.nbmode #inkUndo, #score.nbmode #inkRedo { display: none; }
+.tb-btn.nb-hist:disabled { opacity: .35; }
+#score.nbmode .tb-btn.nb-hist + .tb-btn.nb-hist { margin-right: 10px; }
+
+/* the text bar fits the screen, never dragged sideways: the font's name in full; on a narrower iPad
+   the quick colours and Spacing go — the colour button and the panel's own tabs (Effects, Spacing…)
+   still reach them all */
+.tb-bar > * { flex: none; }
+.tb-bar .tb-font { min-width: 64px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; line-height: 34px; }
+@media (max-width: 1100px) {
+  .tb-bar #tbQuick, .tb-bar #tbSpacing { display: none; }
+  .tb-bar .btn.small { padding: 0 8px; }
+  .tb-bar { gap: 2px; }
+}
+@media (max-width: 760px) {
+  .tb-bar .tb-font { max-width: 78px; }
+  .tb-bar .btn.small { padding: 0 7px; }
+  .tb-bar .sep { margin: 0 1px; }
+}
+
+/* Settings: every heading of a choice written alike, and "Show a code" a button you can see */
+#panel-app > .field > span, #panel-app .panel-body > .field > span, #panel-app label.field > span:first-child { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+#iphoneCodeBtn { background: var(--sunk); border: 1px solid var(--line); }

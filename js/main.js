@@ -1,6 +1,6 @@
 import { pixDropFile } from './pixcache.js';
 import { db, getSetting, setSetting, uid } from './db.js';
-import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock, closeMicNow } from './audio.js';
+import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock, closeMicNow, videoHoldsMic } from './audio.js';
 import { Metronome, makeTapper, tempoMarking, meterInfo } from './metronome.js';
 import { Tuner, Drone, DRONE_VOICES, DRONE_CHORDS, naturalHarmonics, playHarmonics, stopHarmonics, playRefTone } from './tuner.js';
 import { NOTE_NAMES, SYSTEMS, INSTRUMENTS, INSTRUMENT_GROUPS, stringTargets, etFreq, midiName } from './temperament.js';
@@ -4022,7 +4022,7 @@ document.addEventListener('pointerdown', (e) => {
 function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
 function syncInkBar() {
   requestAnimationFrame(fitInkbar);
-  if (!$('#tbBar').hidden) syncTbHist();
+  syncTbHist();
   const nb = NBK();
   $('#inkbar').classList.toggle('nb', nb);
   if (nb) inkBarBack();   // (in a notebook the writing tools always stay)
@@ -12090,6 +12090,8 @@ function paintTrace(sel) {
 }
 
 async function startTuner() {
+  // (a video playing: the tuner starts when it stops)
+  if (VIDMIC && VIDMIC.on) { VIDMIC.tuner = true; toast(tr('The tuner listens when the video stops.'), 3500); return; }
   try {
     TU.userStopped = false;
     const p = tuner.start(); updateTunerButtons();
@@ -14394,7 +14396,7 @@ const MP = { on: false, kind: '' };   // kind: 'youtube' (the video over the sco
 const MOM = { all: null, open: false };   // the moments kept (below, "Moments")
 const mpFmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 function mediaPillShow(on) {
-  MP.on = on; document.body.classList.toggle('media-on', !!on); if (!on) { MEDIA.curWas = MEDIA.cur; MP.kind = ''; MP.key = ''; MP.d = 0; MP.t = 0; MP.playing = false; cancelAnimationFrame(MP.lineRaf); if (typeof momentsOpen === 'function' && MOM.open) momentsOpen(false); }
+  MP.on = on; document.body.classList.toggle('media-on', !!on); if (!on) { videoMic(false); MEDIA.curWas = MEDIA.cur; MP.kind = ''; MP.key = ''; MP.d = 0; MP.t = 0; MP.playing = false; cancelAnimationFrame(MP.lineRaf); if (typeof momentsOpen === 'function' && MOM.open) momentsOpen(false); }
   if (on) momentsAll().then(() => momentsSync()).catch(() => {}); const p = $('#mediaPill'); if (!p) return;
   p.hidden = !on;
   if (!on) { p.classList.add('wait'); p.classList.remove('playing'); $('#mpNow').textContent = '0:00'; $('#mpDur').textContent = ''; $('#mpSpeedV').textContent = '100'; $('#mpSpeed').classList.remove('on'); $('#mpLoop').classList.remove('on', 'arm'); }
@@ -14448,6 +14450,25 @@ function ytChapters() {
   });
   NATIVE.standMedia.postMessage({ op: 'chapters', rid, id: key.slice(3) });
 }
+// A video playing: the tuner and the drone's ear rest and the microphone is put down — open, it
+// turned Bluetooth headphones to their telephone sound (the video under water), and their own
+// microphone heard the video (the tuner went wild). Paused or closed: they listen again by themselves.
+var VIDMIC = { on: false, tuner: false, ear: false };   // (var: read by the tuner, written above it)
+function videoMic(playing) {
+  if (playing && !VIDMIC.on) {
+    VIDMIC.on = true;
+    VIDMIC.tuner = tuner.active; if (tuner.active) { tuner.stop(); tuner.onReading(null); }
+    VIDMIC.ear = !!keyEar.ear; if (keyEar.ear) keyEar.ear.stop();
+    videoHoldsMic(true);
+    if (VIDMIC.tuner) toast(tr('The tuner rests while the video plays, and listens again when it stops.'), 4000);
+    updateTunerButtons();
+  } else if (!playing && VIDMIC.on) {
+    VIDMIC.on = false; videoHoldsMic(false);
+    if (VIDMIC.tuner && !TU.userStopped && (openPanel === 'tuner' || TU.mini)) startTuner().then(updateTunerButtons);
+    if (VIDMIC.ear && keyEar.ear) keyEar.ear.start();
+    VIDMIC.tuner = VIDMIC.ear = false; updateTunerButtons();
+  }
+}
 function mediaStatus(s) {
   if (!s || (s.kind !== 'youtube' && s.kind !== 'music')) return;
   if (!MP.on) mediaPillShow(true);
@@ -14455,6 +14476,7 @@ function mediaStatus(s) {
   // (where it is now, and which video or recording: for its moments)
   MP.t = s.t || 0; MP.key = s.id ? (s.kind === 'music' ? 'am:' : 'yt:') + s.id : '';
   MP.d = s.d || 0; MP.playing = !!s.playing; MP.speed = s.speed || 1; MP.at = performance.now();
+  videoMic(MP.playing);
   mpLine();
   momentsSync(); keepSync(); ytChapters();
   const p = $('#mediaPill');

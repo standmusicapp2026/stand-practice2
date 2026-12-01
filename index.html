@@ -355,6 +355,8 @@
       <button class="tb-btn" data-panel="reps"><svg><use href="#i-reps"/></svg><span>Reps</span></button>
       <button class="tb-btn rec" id="recBtn"><span class="rec-dot"></span><span id="recBtnLabel">Record</span></button>
       <button class="tb-btn" id="performBtn"><svg><use href="#i-perform"/></svg><span>Perform</span></button>
+      <button class="tb-btn nbbar nb-hist" id="tbUndo" aria-label="Undo" title="Undo"><svg><use href="#i-undo"/></svg><span>Undo</span></button>
+      <button class="tb-btn nbbar nb-hist" id="tbRedo" aria-label="Redo" title="Redo"><svg class="flipx"><use href="#i-undo"/></svg><span>Redo</span></button>
       <button class="tb-btn nbbar" id="nbLayoutsBtn" aria-label="Designs" title="Designs"><svg><use href="#i-palette"/></svg><span>Designs</span></button>
       <button class="tb-btn nbbar" id="nbTextBtn" aria-label="Text box" title="Text box"><svg><use href="#i-text"/></svg><span>Text</span></button>
       <button class="tb-btn nbbar" id="nbPhotoBtn" aria-label="Photo" title="Photo"><svg><use href="#i-image"/></svg><span>Photo</span></button>
@@ -547,9 +549,6 @@
     </div>
   </div>
   <div class="tb-bar" id="tbBar" hidden aria-label="Text box">
-    <button class="btn small tb-hist" id="tbUndo" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
-    <button class="btn small tb-hist" id="tbRedo" aria-label="Redo"><svg class="flipx"><use href="#i-undo"/></svg></button>
-    <span class="sep"></span>
     <button class="btn small tb-font" id="tbFontBtn" aria-label="Font">Font</button>
     <button class="btn small" id="tbStyles" aria-label="Ready-made styles">Styles</button>
     <span class="tb-size"><button class="btn small" id="tbSmaller" aria-label="Smaller">−</button><b class="num" id="tbSizeVal">22</b><button class="btn small" id="tbBigger" aria-label="Bigger">+</button></span>
@@ -1267,7 +1266,8 @@
       <div class="sub-head"><div><h3>Backup to iCloud Drive</h3><p class="hint" id="bkSettingsState">Everything in Stand, kept safe outside the app.</p></div></div>
       <button class="btn" data-panel="backup"><svg><use href="#i-cloud"/></svg><span>Backup and restore</span></button>
     </section>
-    <section class="sub-card">
+    <!-- (the problem report waits for a support address to send it to: put back with one) -->
+    <section class="sub-card" id="reportCard" hidden>
       <div class="sub-head"><div><h3>Something went wrong?</h3><p class="hint">Sends what Stand noted about this iPad and what went wrong lately (no scores, no recordings, nothing you wrote). Add a line about what you were doing.</p></div></div>
       <button class="btn" id="sendReport"><svg><use href="#i-share"/></svg><span>Send a problem report</span></button>
     </section>
