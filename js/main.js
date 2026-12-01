@@ -1415,7 +1415,13 @@ $('#brFiles')?.addEventListener('click', () => {
   const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
   if (h && (window.standCaps || {}).pickFiles) h.postMessage({ files: true }); else $('#importInput').click();
 });
-$('#bringBtn')?.addEventListener('click', () => showPanel('bring'));
+// (Bring your library: straight to Files — folders and files in one go — the steps only when the app can't)
+function bringNow() {
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
+  if (h && (window.standCaps || {}).pickAny) { h.postMessage({ any: true }); toast(tr('Choose the other app’s folder (open it, then Open), or the scores themselves.'), 8000); }
+  else showPanel('bring');
+}
+$('#bringBtn')?.addEventListener('click', bringNow);
 $('#bkBring')?.addEventListener('click', () => showPanel('bring'));
 window.__bring = { bringItems, bringArchive, brFolderName };
 // Files arriving from the iPad app: a PDF caught while browsing IMSLP, or "Open in Stand" from Files.
@@ -7792,13 +7798,13 @@ function syncTbBar() {
   $('#tbBox').classList.toggle('on', !!it.bg);
   $('#tbSizeVal').textContent = Math.round(it.fs * 1000);
   $('#tbEditBtn').hidden = !!tbEdit;
-  if (!$('#textPop').hidden) fillTextPop();
+  if (!$('#textPop').hidden && !window.__sliding) fillTextPop();   // (never under a finger moving one of its sliders)
 }
 // change the look of the box being edited, or of the chosen one (one undo step)
 function tbChange(ch) {
   // (a box that keeps to its place: asked bigger or smaller, its place grows or shrinks with it)
   { const cur = tbCur(); if (ch.fs && cur && cur.mh && cur.fs) ch = { ...ch, mh: +(cur.mh * clamp(ch.fs, 0.008, 0.25) / cur.fs).toFixed(5) }; }
-  if (tbEdit) { Object.assign(tbEdit.item, ch); if (ch.fs) tbEdit.item.fs = clamp(ch.fs, 0.008, 0.25); placeTextBox(); syncTbBar(); tbEdit.ta.focus({ preventScroll: true }); return; }
+  if (tbEdit) { Object.assign(tbEdit.item, ch); if (ch.fs) tbEdit.item.fs = clamp(ch.fs, 0.008, 0.25); placeTextBox(); syncTbBar(); if (!window.__sliding) tbEdit.ta.focus({ preventScroll: true }); return; }
   if (!selTb()) return;
   if (ch.fs) ch.fs = clamp(ch.fs, 0.008, 0.25);
   editSelection((s) => measureTextBox({ ...s, ...ch }), true);
@@ -7912,9 +7918,21 @@ function startTextPath() {
     const PS = pageSize(inner.getBoundingClientRect());
     if (pts.length < 2) { makeSelection(entry, [i]); return; }
     // (the line made simpler, in page pixels, then kept as parts of the box's width)
-    const px = rdpPts(pts.map((q) => [q[0] * PS[0], q[1] * PS[1]]), 1.5);
+    // (a finger's small wobbles smoothed out first: the words then sit on the line meant)
+    let sm = pts.map((q) => [q[0] * PS[0], q[1] * PS[1]]);
+    if (sm.length > 4) sm = sm.map((q, k) => { const a = sm[Math.max(0, k - 2)], b = sm[Math.max(0, k - 1)], c = sm[Math.min(sm.length - 1, k + 1)], d = sm[Math.min(sm.length - 1, k + 2)]; return k === 0 || k === sm.length - 1 ? q : [(a[0] + b[0] * 2 + q[0] * 3 + c[0] * 2 + d[0]) / 9, (a[1] + b[1] * 2 + q[1] * 3 + c[1] * 2 + d[1]) / 9]; });
+    const px = rdpPts(sm, 1);
     const xs = px.map((q) => q[0]), ys = px.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys);
-    const before = entry.layer.items.slice(), s0 = before[i], wpx = Math.max(PS[0] * 0.06, x1 - x0), asc = s0.fs * PS[0] * 0.95;
+    const before = entry.layer.items.slice(), s00 = before[i];
+    // (the words made the size that runs them along the whole line, as drawn — between half and
+    // three times the size they had)
+    let s0 = s00;
+    { let L = 0; for (let k = 1; k < px.length; k++) L += Math.hypot(px[k][0] - px[k - 1][0], px[k][1] - px[k - 1][1]);
+      const g = document.createElement('canvas').getContext('2d'), fpx = s00.fs * PS[0]; g.font = tbFont(s00, fpx);
+      const txt = (s00.caps ? String(s00.txt || '').toUpperCase() : String(s00.txt || '')).replace(/\s*\n\s*/g, ' ');
+      const tw = g.measureText(txt).width + (s00.ls || 0) * fpx * Math.max(0, [...txt].length - 1);
+      if (tw > 0 && L > 0) s0 = { ...s00, fs: +clamp(s00.fs * clamp((L * 0.92) / tw, 0.5, 3), 0.008, 0.25).toFixed(5) }; }
+    const wpx = Math.max(PS[0] * 0.06, x1 - x0), asc = s0.fs * PS[0] * 0.95;
     const top = y0 - asc, left = x0 - (wpx - (x1 - x0)) / 2;
     const tp = px.map((q) => [+((q[0] - left) / wpx).toFixed(4), +((q[1] - top) / wpx).toFixed(4)]);
     const { curve, rot, ...keep } = s0;
@@ -15908,15 +15926,28 @@ function applyTools() {
 }
 window.__applyTools = (on) => { S.tools = on || TOOLS.map(([k]) => k); S.toolsStudy = true; applyTools(); };   // (tests)
 function toolChips(box, getOn, setOn) {
-  box.textContent = '';
+  box.textContent = ''; box.classList.add('tool-grid');
+  // (each tool as it looks on the home screen: its icon, its name and a tick when it's shown)
+  const look = (b, k, label) => {
+    b.textContent = ''; b.setAttribute('aria-pressed', String(b.classList.contains('on')));
+    const src = k && document.querySelector(`.tile[data-tile="${k}"] svg use`);
+    const ico = el('span', 'tg-ico');
+    if (k === 'record') ico.append(el('span', 'rec-dot'));
+    else if (src) ico.innerHTML = `<svg><use href="${src.getAttribute('href')}"/></svg>`;
+    else ico.innerHTML = '<svg><use href="#i-video"/></svg>';
+    const tick = el('span', 'tg-tick'); tick.innerHTML = '<svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    b.append(ico, el('span', 'tg-name', tr(label)), tick);
+  };
   for (const [k, label] of TOOLS) {
-    const b = el('button', getOn().includes(k) ? 'on' : '', label);
-    b.addEventListener('click', () => { const cur = new Set(getOn()); if (cur.has(k)) cur.delete(k); else cur.add(k); setOn(TOOLS.map(([x]) => x).filter((x) => cur.has(x))); b.classList.toggle('on', cur.has(k)); });
+    const b = el('button', getOn().includes(k) ? 'on' : '');
+    look(b, k, label);
+    b.addEventListener('click', () => { const cur = new Set(getOn()); if (cur.has(k)) cur.delete(k); else cur.add(k); setOn(TOOLS.map(([x]) => x).filter((x) => cur.has(x))); b.classList.toggle('on', cur.has(k)); b.setAttribute('aria-pressed', String(cur.has(k))); });
     box.append(b);
   }
   if (PHONE) {
-    const b = el('button', S.ipadCard === false ? '' : 'on', 'iPad practice');
-    b.addEventListener('click', () => { S.ipadCard = S.ipadCard === false; saveSettings(); applyTools(); b.classList.toggle('on', S.ipadCard !== false); });
+    const b = el('button', S.ipadCard === false ? '' : 'on');
+    look(b, '', 'iPad practice');
+    b.addEventListener('click', () => { S.ipadCard = S.ipadCard === false; saveSettings(); applyTools(); b.classList.toggle('on', S.ipadCard !== false); b.setAttribute('aria-pressed', String(b.classList.contains('on'))); });
     box.append(b);
   }
 }
@@ -15981,7 +16012,7 @@ function showWelcome() {
   $('#welFiles').onclick = () => { done(); };
   $('#welScan').onclick = () => { done(); $('#scanBtn').click(); };
   $('#welFind').onclick = () => { done(); document.querySelector('[data-goto="find"]')?.click(); };
-  $('#welBring').onclick = () => { done(); $('#bringBtn').click(); };
+  $('#welBring').onclick = () => { done(); bringNow(); };
 }
 
 // =====================================================================

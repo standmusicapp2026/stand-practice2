@@ -1013,23 +1013,42 @@ function arcLine(ctx, t, cx, baseY, ls, curve, px, stroke) {
 }
 // a line along a drawn path (pts in pixels of the box): each letter where it falls along the path,
 // turned to the path's direction there (past either end the path runs on straight)
-function pathLine(ctx, t, pts, ls, align, stroke) {
-  const segs = []; let L = 0;
-  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (d > 0) { segs.push([pts[i - 1], pts[i], L, d]); L += d; } }
-  if (!segs.length) return;
-  const chars = [...t], widths = chars.map((c) => ctx.measureText(c).width), tw = widths.reduce((a, b) => a + b, 0) + ls * Math.max(0, chars.length - 1);
+function pathLine(ctx, t, pts0, ls, align, stroke) {
+  // (the line as drawn by a finger made smooth — corners rounded off, so the letters turn gently
+  // instead of jumping at each point)
+  let pts = pts0;
+  for (let it = 0; it < 3 && pts.length > 2; it++) {
+    const n = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) { const p = pts[i], q = pts[i + 1]; n.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]); }
+    n.push(pts[pts.length - 1]); pts = n;
+  }
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const L = cum[cum.length - 1]; if (!(L > 0)) return;
+  // (each letter's own advance, with the font's kerning kept: measured as the text grows)
+  const chars = [...t]; const adv = []; let prev = 0, acc = '';
+  for (const c of chars) { acc += c; const m = ctx.measureText(acc).width; adv.push(Math.max(0, m - prev)); prev = m; }
+  let tw = adv.reduce((x, y) => x + y, 0) + ls * Math.max(0, chars.length - 1);
+  // (words longer than the line are made a little smaller so they fit on it, never run off its end)
+  const k = tw > L * 0.98 ? (L * 0.98) / tw : 1; tw *= k;
   let at = align === 'center' ? (L - tw) / 2 : align === 'right' ? L - tw : 0;
+  let j = 1;
   const pointAt = (d) => {
-    let sg = segs[0]; for (const q of segs) { sg = q; if (d <= q[2] + q[3]) break; }
-    const [a, b, s0, len] = sg, k = (d - s0) / len;
-    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, Math.atan2(b[1] - a[1], b[0] - a[0])];
+    d = Math.max(0, Math.min(L, d));
+    if (cum[j - 1] > d) j = 1;
+    while (j < cum.length - 1 && cum[j] < d) j++;
+    const a = pts[j - 1], b = pts[j], len = cum[j] - cum[j - 1] || 1, f = (d - cum[j - 1]) / len;
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
   };
   ctx.textAlign = 'center';
   chars.forEach((ch, i) => {
-    const [x, y, ang] = pointAt(at + widths[i] / 2);
-    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-    if (stroke) ctx.strokeText(ch, 0, 0); else ctx.fillText(ch, 0, 0);
-    ctx.restore(); at += widths[i] + ls;
+    const wv = adv[i] * k, mid = at + wv / 2;
+    const [x, y] = pointAt(mid);
+    // (the letter turned as the line runs under all of it, not at one point)
+    const half = Math.max(wv / 2, 1), p0 = pointAt(mid - half), p1 = pointAt(mid + half);
+    const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); if (k !== 1) ctx.scale(k, k);
+    if (ch.trim()) { if (stroke) ctx.strokeText(ch, 0, 0); else ctx.fillText(ch, 0, 0); }
+    ctx.restore(); at += wv + ls * k;
   });
 }
 export function drawTextBox(ctx, s0, W, H) {

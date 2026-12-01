@@ -3067,3 +3067,21 @@ body:not(.phone) .tiles.one-card .tg-row { background: transparent; border: 0; b
 body:not(.phone) .tiles.one-card .tgroup + .tgroup:not([hidden]) { position: relative; }
 body:not(.phone) .tiles.one-card .tgroup:not([hidden]) ~ .tgroup:not([hidden])::before { content: ''; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--line); z-index: 1; }
 body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
+/* Home screen tools to choose: each tool as a small tile (its icon, its name, a tick) */
+.tool-chips.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.tool-grid button { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 76px; padding: 12px 12px 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-solid, var(--sunk)); color: var(--muted); font: 600 13.5px/1.2 var(--font); text-align: left; transition: background .18s, color .18s, border-color .18s; }
+.tool-grid .tg-ico { width: 26px; height: 26px; display: grid; place-items: center; opacity: .55; transition: opacity .18s; }
+.tool-grid .tg-ico svg { width: 24px; height: 24px; }
+.tool-grid .tg-ico .rec-dot { width: 14px; height: 14px; border-radius: 50%; background: #ff3b30; }
+.tool-grid .tg-tick { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center; color: transparent; transition: background .18s, border-color .18s; }
+.tool-grid .tg-tick svg { width: 14px; height: 14px; }
+.tool-grid button.on { color: var(--ink); border-color: var(--accent); background: var(--accent-soft); }
+.tool-grid button.on .tg-ico { opacity: 1; color: var(--accent-text, var(--accent)); }
+.tool-grid button.on .tg-tick { background: var(--accent); border-color: var(--accent); color: #fff; }
+.welcome .wel-chips.tool-grid { max-width: none; width: 100%; align-self: stretch; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); }
+.welcome .tool-grid button { background: var(--w-card); border-color: rgba(255,255,255,.08); color: var(--w-mut); }
+.welcome .tool-grid button .tg-tick { border-color: rgba(255,255,255,.25); }
+.welcome .tool-grid button.on { background: rgba(255,255,255,.11); border-color: rgba(255,255,255,.22); color: #fff; }
+.welcome .tool-grid button.on .tg-ico { color: #fff; }
+.welcome .tool-grid button.on .tg-tick { background: #fff; border-color: #fff; color: #17181d; }
+@media (min-width: 700px) { .welcome .wel-chips.tool-grid, #appTools.tool-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
