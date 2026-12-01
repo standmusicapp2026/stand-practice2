@@ -5693,6 +5693,8 @@ function setBackground(ch) {
   const cur = before.find((x) => x.t === 'bg');
   const rest = before.filter((x) => x.t !== 'bg');
   const bg = ch ? { t: 'bg', c: '#ffffff', c2: '', pat: '', a: 1, ...(cur || {}), ...ch } : null;
+  // (another pattern chosen: the writing paper of a design page gives way to it, over the whole page)
+  if (bg && 'pat' in ch) { delete bg.pb; delete bg.pc; delete bg.pc2; }
   const after = bg ? [bg, ...rest] : rest;
   entry.layer.setItems(after); pushUndo(entry.layer.key, before, after.slice());
   $$('#insPats button').forEach((b) => b.classList.toggle('on', bg && b.dataset.v === (bg.pat || '')));
@@ -7607,7 +7609,10 @@ function buildLayGallery() {
   $('#lgSearch').addEventListener('input', (e) => { LG.q = e.target.value; lgRender(); });
   $('#lgPrevClose').addEventListener('click', () => { $('#lgPrev').hidden = true; });
   $('#lgPrev').addEventListener('click', (e) => { if (e.target.id === 'lgPrev') $('#lgPrev').hidden = true; });
-  $('#lgUse').addEventListener('click', async () => { const L = LG.prev; $('#lgPrev').hidden = true; g.hidden = true; if (L) await useLayout(L, LG.size || ''); });
+  $('#lgUse').addEventListener('click', async () => { const L = LG.prev;
+    // (a design chosen in the first moment, while its notebook is still being made: used once it is there)
+    for (let i = 0; i < 100 && createForDesign.busy; i++) await new Promise((r) => setTimeout(r, 50));
+    $('#lgPrev').hidden = true; g.hidden = true; if (L) await useLayout(L, LG.size || ''); });
   LG.sizer = sizePicker($('#lgSize'), '', (k) => { LG.size = k; if (LG.prev) lgPrevSize(); }, true);
 }
 function openLayGallery() {
@@ -9478,6 +9483,10 @@ async function addPaperPage(tpl, opt = {}) {
     if (items) await saveItems(V.score.id + ':' + orig, items);
   }
   await db.put('files', V.file);
+  // (a notebook whose pages were set — a design's, some deleted or moved — keeps the new ones in that
+  // set too: else the next save of it put the set back as it was, and each page added took the place
+  // of the one before)
+  if (V.score.pageMap) { if (PAGES_SET.has(V.score.id)) PAGES_SET.set(V.score.id, V.score.pageMap.slice()); await db.put('scores', V.score).catch(() => {}); }
   V.base = await openDocument(V.file);
   await reopenDoc();
   V.score.thumb = V.score.thumb || null;
@@ -10039,10 +10048,20 @@ function contPages(p0, dims) {
   const lc = (p0.find((x) => x.t === 'shape' && x.k === 'line' && x.lc) || {}).lc || '#cfc8bd';
   const dark = bg[0] && typeof bg[0].c === 'string' && /^#/.test(bg[0].c) && rgbHsl(hexRgb(bg[0].c))[2] < 0.4;
   const lineC = dark ? 'rgba(255,255,255,.28)' : lc;
-  const A = dims[1] / dims[0], top = 0.1, bot = 0.92, gap = 0.032 * A / 1.414;
-  const lines = []; for (let y = top + 0.04; y < bot; y += gap) lines.push(rule(0.08, +y.toFixed(4), 0.84, lineC, 0.0008));
-  const grid = []; const g = 0.04; for (let x = 0.08; x <= 0.921; x += g) grid.push(vrule(+x.toFixed(4), top, bot - top, lineC, dims[0] > dims[1])); for (let y = top; y <= bot + 1e-6; y += g / A) grid.push(rule(0.08, +y.toFixed(4), 0.84, lineC, 0.0006));
-  return [{ label: tr('Blank in this design'), items: [...bg, ...frame] }, { label: tr('Lines in this design'), items: [...bg, ...frame, ...lines] }, { label: tr('Squares in this design'), items: [...bg, ...frame, ...grid] }];
+  // (the writing paper: drawn as part of the page, inside the frame, in the design's line colour)
+  const fb = frame.map((x) => { try { return itemBounds(x); } catch { return null; } }).filter(Boolean);
+  let bx0 = 0.08, by0 = 0.09, bx1 = 0.92, by1 = 0.93;
+  for (const b of fb) {
+    if (b.y1 < 0.3 && b.x1 - b.x0 > 0.5) by0 = Math.max(by0, b.y1 + 0.03);       // a band along the top
+    if (b.y0 > 0.7 && b.x1 - b.x0 > 0.5) by1 = Math.min(by1, b.y0 - 0.03);       // along the bottom
+    if (b.x1 < 0.3 && b.y1 - b.y0 > 0.5) bx0 = Math.max(bx0, b.x1 + 0.03);       // down the left
+    if (b.x0 > 0.7 && b.y1 - b.y0 > 0.5) bx1 = Math.min(bx1, b.x0 - 0.03);       // down the right
+  }
+  const pb = [bx0, by0, bx1, by1].map((v) => +v.toFixed(4));
+  const pc = dark ? 'rgba(255,255,255,.24)' : (lc === '#cfc8bd' ? 'rgba(60,70,100,.20)' : lc), pc2 = dark ? 'rgba(255,255,255,.4)' : (lc === '#cfc8bd' ? 'rgba(60,70,100,.38)' : lc);
+  const P = (label, pat) => ({ label: tr(label), items: [...bg.map((b) => ({ ...b, pat, pb, pc, pc2 })), ...frame] });
+  return [{ label: tr('Blank in this design'), items: [...bg, ...frame] }, P('Lines in this design', 'lines'), P('Squares in this design', 'squares'),
+    P('Dots', 'dotgrid'), P('Graph paper', 'graph'), P('Staves', 'staves'), P('Staves and lines', 'music'), P('Two columns', 'columns'), P('Notes with a margin', 'cornell'), P('To do', 'todo')];
 }
 async function addDesignPage(D, c) {
   const items = layFit(inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L)), D.L, D.key);
@@ -13927,19 +13946,30 @@ function setNbKind(v) {
   $$('#nbKind button').forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-selected', String(b.dataset.v === v)); });
   $('#newNotebook .nb-body').hidden = v === 'design'; $('#nbDesignPick').hidden = v !== 'design'; $('#nbCreate').hidden = v === 'design';
 }
-$$('#nbKind button').forEach((b) => b.addEventListener('click', () => { if (b.dataset.v === 'design') { setNbKind('design'); createForDesign(); } else setNbKind(b.dataset.v); }));
+$$('#nbKind button').forEach((b) => b.addEventListener('click', () => { if (b.dataset.v === 'design') createForDesign(); else setNbKind(b.dataset.v); }));
 $('#nbDesignGo').addEventListener('click', () => createForDesign());
 async function createForDesign() {
+  // (the designs come up at once, over everything: the notebook they go into is made behind them —
+  // never the old sheet, an empty notebook, then the designs)
+  if (createForDesign.busy) return; createForDesign.busy = true;
+  try {
+    $('#newNotebook').hidden = true; setNbKind('nb'); hidePanel();
+    openLayGallery(); $('#layGal').classList.add('lg-wait');
+    await createForDesign0();
+  } finally { createForDesign.busy = false; $('#layGal') && $('#layGal').classList.remove('lg-wait'); }
+}
+async function createForDesign0() {
   const file = { id: uid(), kind: 'paper', template: 'plain', pages: 1, title: tr('Design'), fromDesign: true,
     opts: { staffMm: RASTRAL[3].mm, bars: 0, paper: 'white', header: false, numbers: false, composer: '' } };
   const doc = await openDocument(file);
   const thumb = await makeThumb(doc, { dark: true });
   const score = { id: uid(), fileId: file.id, title: file.title, composer: 'Notebook', pages: doc.pages, added: Date.now(), opened: 0, lastPage: 0, seconds: 0, thumb, kind: 'paper', folder: FOLD.current || undefined };
   await db.put('files', file); await db.put('scores', score);
-  $('#newNotebook').hidden = true; setNbKind('nb');
   await refreshLibrary(); await openScore(score.id);
   LG.fresh = score.id;
-  setTimeout(() => { if (V.score && V.score.id === score.id) { if (!V.inking) setInking(true); openLayGallery(); } }, 500);
+  // (closed while the notebook was being made: nothing is left behind)
+  if ($('#layGal').hidden) { await freshDesignLeft(); return; }
+  if (V.score && V.score.id === score.id) { if (!V.inking) setInking(true); openLayGallery(); }
 }
 // (closed without choosing: the empty notebook made for the design is taken away again)
 async function freshDesignLeft() {

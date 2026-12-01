@@ -1470,12 +1470,53 @@ export function drawBackground(ctx, s, W, H) {
   const dark = /^#([0-4])/.test(s.c || '');
   ctx.fillStyle = ctx.strokeStyle = dark ? 'rgba(255,255,255,.16)' : 'rgba(30,40,70,.12)';
   const step = W / 28;
-  if (s.pat === 'dots') for (let y = step; y < H; y += step) for (let x = step; x < W; x += step) { ctx.beginPath(); ctx.arc(x, y, Math.max(1, W / 700), 0, Math.PI * 2); ctx.fill(); }
+  if (s.pb) { /* (the writing paper in a box: below) */ }
+  else if (s.pat === 'dots') for (let y = step; y < H; y += step) for (let x = step; x < W; x += step) { ctx.beginPath(); ctx.arc(x, y, Math.max(1, W / 700), 0, Math.PI * 2); ctx.fill(); }
   else if (s.pat === 'grid') { ctx.lineWidth = Math.max(1, W / 1400); for (let x = step; x < W; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); } for (let y = step; y < H; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); } }
   else if (s.pat === 'lines') { ctx.lineWidth = Math.max(1, W / 1200); for (let y = step * 3; y < H - step; y += step * 1.2) { ctx.beginPath(); ctx.moveTo(W * 0.06, y); ctx.lineTo(W * 0.94, y); ctx.stroke(); } }
   else if (s.pat === 'stripes') { ctx.lineWidth = step * 0.5; for (let x = -H; x < W; x += step * 1.6) { ctx.beginPath(); ctx.moveTo(x, H); ctx.lineTo(x + H, 0); ctx.stroke(); } }
   else if (s.pat === 'grain') { const P = ctx.createPattern(grainTile(dark ? 1 : 0), 'repeat'); if (P) { ctx.save(); ctx.fillStyle = P; ctx.fillRect(0, 0, W, H); ctx.restore(); } }
   else if (s.pat === 'staves') { ctx.lineWidth = Math.max(1, W / 1100); const sp = W / 110; for (let y = H * 0.1; y < H * 0.92; y += sp * 11) for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.moveTo(W * 0.07, y + k * sp); ctx.lineTo(W * 0.93, y + k * sp); ctx.stroke(); } }
+  if (s.pb) paperInBox(ctx, s, W, H, dark);
+  ctx.globalAlpha = 1;
+}
+// The writing paper of a design's further pages: lines, squares, dots, staves… inside the design's
+// frame (s.pb: the box, as parts of the page), in its own colour (s.pc). Part of the page itself —
+// never moved, chosen or rubbed out by mistake. The squares are true squares, the box filled with
+// whole ones and centred in it.
+function paperInBox(ctx, s, W, H, dark) {
+  const [bx0, by0, bx1, by1] = s.pb, X0 = bx0 * W, Y0 = by0 * H, X1 = bx1 * W, Y1 = by1 * H, BW = X1 - X0, BH = Y1 - Y0;
+  const col = s.pc || (dark ? 'rgba(255,255,255,.22)' : 'rgba(40,60,110,.22)');
+  const strong = s.pc2 || col;
+  const thin = Math.max(1, W / 1500), mid = Math.max(1, W / 900);
+  ctx.save(); ctx.globalAlpha = 1; ctx.strokeStyle = ctx.fillStyle = col; ctx.lineCap = 'butt';
+  const hl = (x0, x1, y, lw, c = col) => { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x0, Math.round(y) + 0.5); ctx.lineTo(x1, Math.round(y) + 0.5); ctx.stroke(); };
+  const vl = (x, y0, y1, lw, c = col) => { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, y0); ctx.lineTo(Math.round(x) + 0.5, y1); ctx.stroke(); };
+  const cell = W / 38;   // (about 5 mm on an A4 page)
+  const grid = (c, every) => {
+    const nx = Math.floor(BW / c), ny = Math.floor(BH / c), ox = X0 + (BW - nx * c) / 2, oy = Y0 + (BH - ny * c) / 2;
+    for (let i = 0; i <= nx; i++) vl(ox + i * c, oy, oy + ny * c, every && i % every === 0 ? mid : thin, every && i % every === 0 ? strong : col);
+    for (let j = 0; j <= ny; j++) hl(ox, ox + nx * c, oy + j * c, every && j % every === 0 ? mid : thin, every && j % every === 0 ? strong : col);
+  };
+  const ruled = (x0, x1, gap) => { for (let y = Y0 + gap; y <= Y1 + 0.5; y += gap) hl(x0, x1, y, thin); };
+  const gapL = W / 26;   // (about 8 mm)
+  switch (s.pat) {
+    case 'squares': grid(cell, 0); break;
+    case 'graph': grid(W / 76, 5); break;
+    case 'dotgrid': { const nx = Math.floor(BW / cell), ny = Math.floor(BH / cell), ox = X0 + (BW - nx * cell) / 2, oy = Y0 + (BH - ny * cell) / 2, r = Math.max(1, W / 650);
+      for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) { ctx.beginPath(); ctx.arc(ox + i * cell, oy + j * cell, r, 0, Math.PI * 2); ctx.fill(); } break; }
+    case 'lines': ruled(X0, X1, gapL); break;
+    case 'columns': { const g = BW * 0.06, w = (BW - g) / 2; ruled(X0, X0 + w, gapL); ruled(X0 + w + g, X1, gapL); break; }
+    case 'cornell': { const cx = X0 + BW * 0.3, sy = Y1 - BH * 0.2; for (let y = Y0 + gapL; y < sy - gapL * 0.4; y += gapL) hl(cx + W * 0.01, X1, y, thin);
+      vl(cx, Y0, sy, mid, strong); hl(X0, X1, sy, mid, strong); for (let y = sy + gapL; y <= Y1 + 0.5; y += gapL) hl(X0, X1, y, thin); break; }
+    case 'todo': { const b = gapL * 0.5; for (let y = Y0 + gapL; y <= Y1 + 0.5; y += gapL * 1.15) { ctx.lineWidth = mid; ctx.strokeStyle = strong; ctx.strokeRect(Math.round(X0) + 0.5, Math.round(y - b * 1.15) + 0.5, b, b); hl(X0 + b * 1.8, X1, y, thin); } break; }
+    case 'staves': { const sp = W / 120, block = sp * 4, gap = sp * 7.5, n = Math.max(1, Math.floor((BH + gap) / (block + gap))), oy = Y0 + (BH - (n * block + (n - 1) * gap)) / 2;
+      for (let k = 0; k < n; k++) for (let l = 0; l < 5; l++) hl(X0, X1, oy + k * (block + gap) + l * sp, Math.max(1, W / 1000), strong); break; }
+    case 'music': { const sp = W / 120, block = sp * 4, gapS = gapL; const y0 = Y0 + BH * 0.02; let y = y0; let k = 0;
+      while (y + block <= Y1) { for (let l = 0; l < 5; l++) hl(X0, X1, y + l * sp, Math.max(1, W / 1000), strong); y += block + gapS * 0.8; for (let m = 0; m < 2 && y <= Y1; m++, y += gapS) hl(X0, X1, y, thin); y += gapS * 0.3; k++; } break; }
+    default: break;
+  }
+  ctx.restore();
 }
 
 // ---------- photo looks (one tap) and photo shapes ----------
