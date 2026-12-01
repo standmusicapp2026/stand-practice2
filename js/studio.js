@@ -1162,6 +1162,28 @@ function straightStrip(L, bmp) {
     q.L = fiveAt(q, Math.min(w - 1, Math.round((s2.sX0 ?? 0) + sp0 * 0.5)), 1);
     q.R = fiveAt(q, Math.max(0, Math.round((s2.sX1 ?? w) - sp0 * 0.5)), -1);
   });
+  // (a barline at the end of a line of music — within a space or so of where its staff was found to
+  // end: a column dark from the staff's top line to its bottom line and not past them — a stem goes
+  // on past — no wider than most of a space; the last column of it)
+  const endBar = (q, e0) => {
+    const cv = q.c, w = cv.width, h = cv.height, xs = Math.max(0, Math.round(e0 - sp0 * 1.2));
+    if (w - xs < 2 || !(globalThis.__endBar ?? 1)) return [e0, e0];
+    const d = cv.getContext('2d').getImageData(xs, 0, w - xs, h).data, ww = w - xs;
+    const lv = (x, y) => (y < 0 || y >= h ? 255 : d[(y * ww + x - xs) * 4]);
+    const isBar = (x) => {
+      const [t0, b0] = q.R && Math.abs(x - q.R.x) < sp0 * 3 ? [q.R[0], q.R[4]] : q.lines(x), yT = Math.round(t0), yB = Math.round(b0);
+      if (!(yB - yT > sp0 * 3)) return false;
+      let n = 0; for (let y = yT + 1; y < yB; y++) if (lv(x, y) < 160) n++;
+      const o = sp0 * 0.7; return n >= (yB - yT - 1) * 0.9 && lv(x, Math.round(t0 - o)) >= 160 && lv(x, Math.round(b0 + o)) >= 160;
+    };
+    let r = -1; for (let x = w - 1; x >= xs; x--) if (isBar(x)) { r = x; break; }
+    if (r < 0) return [e0, e0];
+    let l = r; while (l - 1 >= xs && isBar(l - 1)) l--;
+    if (r - l + 1 > sp0 * 0.8) return [e0, e0];
+    // (its first and last columns: the staff ends at it — the few columns after it, where the staff was
+    // taken to end, are paper, and showed as a white gap through the lines)
+    return [l, r];
+  };
   // each line placed so its staff carries on from the one before (measured; else as worked out)
   const midOf = (q, side) => { const m = side === 'L' ? q.L : q.R; if (m) return m[2]; const [t, bb] = q.lines(side === 'L' ? 0 : q.c.width - 1); return (t + bb) / 2; };
   const off = [0];
@@ -1208,9 +1230,14 @@ function straightStrip(L, bmp) {
     g.strokeStyle = `rgb(${look.v},${look.v},${look.v})`; g.lineWidth = look.t; g.lineCap = 'butt';
     for (let i = 0; i + 1 < L.segs.length; i++) {
       const A = L.segs[i], B = L.segs[i + 1], qa = outs[i], qb = outs[i + 1];
-      const ea = Math.round(A.sX1 ?? A.w) - 1, eb = Math.round(B.sX0 ?? 0);
-      const xa = A.sx + ea, xb = B.sx + eb;
-      g.fillStyle = '#fff'; g.fillRect(xa + 1, 0, Math.max(0, xb - xa - 1), CH0);
+      // (the line of music's own last barline kept whole: where the staff was found to end can be a
+      // little short of it — a scan, a photo — and the join then wiped it out. The staff carried on
+      // from just after it; a line with none at its end is joined where its staff ends, as before)
+      // (the staff carried on from the barline's first column — through its soft edge, else a pale seam
+      // showed between it and the lines — the paper after its last column made white)
+      const [ea, ef] = endBar(qa, Math.round(A.sX1 ?? A.w) - 1), eb = Math.round(B.sX0 ?? 0);
+      const xa = A.sx + ea, xb = B.sx + eb, xf = A.sx + ef;
+      g.fillStyle = '#fff'; g.fillRect(xf + 1, 0, Math.max(0, xb - xf - 1), CH0);
       const [aT, aB] = qa.lines(ea), [bT, bB] = qb.lines(eb);
       if (qa.R && qb.L && qa.R.col && qb.L.col && xb > xa) {
         // (the page's own staff carried across: each line as it is at the end of one line of music,
@@ -1218,7 +1245,9 @@ function straightStrip(L, bmp) {
         // darkness and thickness at both ends, no join to be seen)
         const gw = Math.max(1, Math.ceil(xb + 1 - xa)), gh = CH0, hs = sp0 * 0.3;
         const gc = document.createElement('canvas'); gc.width = gw; gc.height = gh;
-        const gg2 = gc.getContext('2d'), im = gg2.createImageData(gw, gh), dd = im.data; dd.fill(255);
+        // (clear where it draws no line: laid over the end of the line before, it never paints its last
+        // column — the barline there — white; the paper under it is white already)
+        const gg2 = gc.getContext('2d'), im = gg2.createImageData(gw, gh), dd = im.data; for (let o = 0; o < dd.length; o += 4) { dd[o] = dd[o + 1] = dd[o + 2] = 255; dd[o + 3] = 0; }
         const px = (col, y) => (y >= 0 && y < col.length ? col[y] : 255);   // (the line with its own soft edge, as on the page)
         const samp = (col, y) => { const y0 = Math.floor(y), f = y - y0; return px(col, y0) * (1 - f) + px(col, y0 + 1) * f; };
         for (let i = 0; i < gw; i++) {
@@ -1227,12 +1256,13 @@ function straightStrip(L, bmp) {
             const ya = A.dy + qa.R[k], yb = B.dy + qb.L[k], yk = ya + ff * (yb - ya);
             for (let y = Math.max(0, Math.floor(yk - hs)); y <= Math.min(gh - 1, Math.ceil(yk + hs)); y++) {
               const dy = y - yk, v = (1 - ff) * samp(qa.R.col, qa.R[k] + dy) + ff * samp(qb.L.col, qb.L[k] + dy);
-              const o = (y * gw + i) * 4; if (v < dd[o]) dd[o] = dd[o + 1] = dd[o + 2] = v;
+              const o = (y * gw + i) * 4; if (v < dd[o]) { dd[o] = dd[o + 1] = dd[o + 2] = v; dd[o + 3] = 255; }
             }
           }
         }
         gg2.putImageData(im, 0, 0);
-        g.drawImage(gc, xa, 0);
+        // (only ever darker: over the barline, the lines' soft edges never lighten it)
+        g.globalCompositeOperation = 'darken'; g.drawImage(gc, xa, 0); g.globalCompositeOperation = 'source-over';
         continue;
       }
       for (let k = 0; k < 5; k++) {
