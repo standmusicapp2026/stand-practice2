@@ -36,14 +36,34 @@ final class StandFolderImport: NSObject, UIDocumentPickerDelegate {
 
     // Folders and files in one go (the first "Bring your library"): whatever is chosen — another
     // app's folder, several folders, PDFs, an archive — comes in, folders as folders.
-    func pickAny(from vc: UIViewController, onList: @escaping ([String: Any]) -> Void) {
+    func pickAny(from vc: UIViewController, start: String = "", onList: @escaping ([String: Any]) -> Void) {
         self.onList = onList
         filesMode = false
         anyMode = true
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder, .item], asCopy: false)
         picker.delegate = self
         picker.allowsMultipleSelection = true
+        if let u = Self.startURL(start) { picker.directoryURL = u }
         vc.present(picker, animated: true)
+    }
+    // Where Files opens: "On My iPad" (Stand's own folder there — one step back, the folders of the
+    // other apps: forScore, piaScore…), or, to bring a backup back, iCloud Drive › Stand, where
+    // backups are saved. Files opens where it was last if the place is not there.
+    static func startURL(_ start: String) -> URL? {
+        let fm = FileManager.default
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        switch start {
+        case "ipad": return docs
+        case "backup":
+            // (iCloud Drive › Stand: the folder the backups are saved to — on a new iPad, or Stand put
+            // back, nothing is left in Stand's own folder)
+            let home = URL(fileURLWithPath: NSHomeDirectory())
+            var root = home
+            while root.pathComponents.count > 1, root.lastPathComponent != "mobile" { root.deleteLastPathComponent() }
+            let cloud = root.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+            return cloud.appendingPathComponent("Stand", isDirectory: true)
+        default: return nil
+        }
     }
     private var anyMode = false
     private var looseDir: URL?
@@ -53,6 +73,7 @@ final class StandFolderImport: NSObject, UIDocumentPickerDelegate {
         filesMode = false
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
         picker.delegate = self
+        if let u = Self.startURL("ipad") { picker.directoryURL = u }
         // (one folder or several: inside a folder, "Open" takes that folder; in a list, "Select"
         // then the folders, then "Open")
         picker.allowsMultipleSelection = true

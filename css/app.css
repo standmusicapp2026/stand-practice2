@@ -3092,9 +3092,34 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
 .ap-design canvas { width: 86px; height: auto; border-radius: 4px; box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgba(0,0,0,.08); background: #fff; }
 .ap-design button:active canvas { transform: scale(.97); }
 /* a folder inside a folder: the same folder, lighter */
-.card.folder.sub .folder-tile { background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-solid, #fff)); border-color: color-mix(in srgb, var(--accent) 18%, transparent); }
-.card.folder.sub .folder-tile svg { color: color-mix(in srgb, var(--accent-text) 70%, #fff); }
+/* a folder inside a folder: a soft, light green */
+.card.folder.sub .folder-tile { background: #dff3e4; border-color: #c3e6cc; }
+.card.folder.sub .folder-tile svg { color: #3f9a5c; }
+.card.folder.sub .folder-count { color: #2f7a48; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .card.folder.sub .folder-tile { background: #1f3a29; border-color: #2c5139; } :root:not([data-theme="light"]) .card.folder.sub .folder-tile svg { color: #8fd3a5; } :root:not([data-theme="light"]) .card.folder.sub .folder-count { color: #a9e0bb; } }
+:root[data-theme="dark"] .card.folder.sub .folder-tile { background: #1f3a29; border-color: #2c5139; }
+:root[data-theme="dark"] .card.folder.sub .folder-tile svg { color: #8fd3a5; }
 /* a line drawn over a photo being worked on: above the photo's picture (which sits over the page) */
 .over-photo { position: fixed; z-index: 9; pointer-events: none; }
 .over-photo svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .over-photo .paint-trail { z-index: auto; }
+
+/* (a text box chosen: a finger a little above or below its words still moves it) */
+.sel-box.tb::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; bottom: -14px; }
+
+/* changing a melody or rhythm by touch: a row of lengths in the music font, then the other tools */
+.ex-touch { display: grid; gap: 8px; margin: 4px 0 10px; }
+.ex-touch .hint { margin: 0; }
+.ex-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.ex-tools .btn.small { min-width: 44px; min-height: 40px; justify-content: center; }
+.ex-tools .btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ex-tools .mus-b { font-family: Bravura, serif; font-size: 26px; line-height: 1; padding-top: 0; padding-bottom: 14px; overflow: visible; }
+.ex-tools .acc { font-size: 19px; }
+.ex-typed { margin-top: 2px; }
+.ex-typed > summary { cursor: pointer; color: var(--muted, #6b7280); font-size: 14px; padding: 6px 0; }
+.ex-dlg .sd-paper canvas { touch-action: none; }
+
+/* the text bar's undo and redo, at its start, as in Pages and Keynote */
+.tb-bar .tb-hist { width: 36px; padding: 0; justify-content: center; }
+.tb-bar .tb-hist svg { width: 19px; height: 19px; }
+.tb-bar .tb-hist:disabled { opacity: .35; }

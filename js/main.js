@@ -442,6 +442,8 @@ function renderGrid() {
     const f0 = folderOf(inFolder), up = f0.parent && folderOf(f0.parent);
     $('#folderTitle').textContent = up ? up.name + ' › ' + f0.name : f0.name;
     $('#folderBack span').textContent = tr(up ? up.name : 'All scores');
+    // (one level of folders: a folder inside a folder has none of its own)
+    $('#folderNew').hidden = !!up;
   }
   // (folders in the library; inside a folder, the folders in it — one level, in a lighter colour)
   if (!q) for (const f of [...FOLD.list].filter((x) => (x.parent && folderOf(x.parent) ? x.parent : null) === inFolder).sort((a, b) => a.name.localeCompare(b.name))) grid.append(folderCard(f));
@@ -686,6 +688,8 @@ function openFolderSheet(mode, id) {
   if (mode !== 'move') setTimeout(() => $('#folderName').focus(), 80);
 }
 $('#newFolder').addEventListener('click', () => openFolderSheet('new'));
+// (inside a folder: a folder in it, at once)
+$('#folderNew').addEventListener('click', () => { if (LIB.editing) setLibEditing(false); openFolderSheet('new'); });
 $('#folderBack').addEventListener('click', () => { if (LIB.editing) setLibEditing(false); const f = folderOf(FOLD.current); FOLD.current = f && f.parent && folderOf(f.parent) ? f.parent : null; renderGrid(); });
 $('#libNewFolder').addEventListener('click', () => openFolderSheet('new'));
 $('#folderRename').addEventListener('click', () => openFolderSheet('rename', FOLD.current));
@@ -694,7 +698,8 @@ $('#folderSave').addEventListener('click', async () => {
   if (!name) { toast('Give the folder a name.'); return; }
   if (FP.mode === 'new') {
     // (made inside a folder: a folder in it; inside a folder that is itself in one, next to it)
-    const cur = FP.withSel ? null : folderOf(FOLD.current), parent = cur ? (cur.parent && folderOf(cur.parent) ? cur.parent : cur.id) : null;
+    // (also with scores chosen in it — Select, New folder — or one dragged onto another: as at home)
+    const cur = folderOf(FOLD.current), parent = cur ? (cur.parent && folderOf(cur.parent) ? cur.parent : cur.id) : null;
     const f = { id: uid(), name, created: Date.now(), ...(parent ? { parent } : {}) };
     FOLD.list.push(f); FOLD.current = f.id;
     if (FP.withSel) {
@@ -1431,10 +1436,20 @@ $('#brFiles')?.addEventListener('click', () => {
 // (Bring your library: straight to Files — folders and files in one go — the steps only when the app can't)
 function bringNow() {
   const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
-  if (h && (window.standCaps || {}).pickAny) { h.postMessage({ any: true }); toast(tr('Choose the other app’s folder (open it, then Open), or the scores themselves.'), 8000); }
+  if (h && (window.standCaps || {}).pickAny) { h.postMessage({ any: true, start: 'ipad' }); toast(tr('Choose the other app’s folder (open it, then Open), or the scores themselves.'), 8000); }
   else showPanel('bring');
 }
+// (Bring back a backup: straight to Files, in iCloud Drive › Stand where backups are saved; the
+// backup panel only without the app)
+function restoreNow() {
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
+  if (h && (window.standCaps || {}).pickStart) { hidePanel(); h.postMessage({ any: true, start: 'backup' }); toast(tr('Choose the Stand folder with the backup (Open), or the backup’s files.'), 8000); return true; }
+  return false;
+}
 $('#bringBtn')?.addEventListener('click', bringNow);
+$('#emptyRestore')?.addEventListener('click', () => { if (!restoreNow()) { showPanel('backup'); $('#bkFiles').hidden = true; renderBackup(); } });
+// (in the app, Restore opens Files in iCloud Drive › Stand: the browser's own chooser opens anywhere)
+$('#bkInputBtn')?.addEventListener('click', (e) => { if (restoreNow()) e.preventDefault(); });
 $('#bkBring')?.addEventListener('click', () => showPanel('bring'));
 window.__bring = { bringItems, bringArchive, brFolderName };
 // Files arriving from the iPad app: a PDF caught while browsing IMSLP, or "Open in Stand" from Files.
@@ -4007,6 +4022,7 @@ document.addEventListener('pointerdown', (e) => {
 function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
 function syncInkBar() {
   requestAnimationFrame(fitInkbar);
+  if (!$('#tbBar').hidden) syncTbHist();
   const nb = NBK();
   $('#inkbar').classList.toggle('nb', nb);
   if (nb) inkBarBack();   // (in a notebook the writing tools always stay)
@@ -4075,7 +4091,7 @@ function fillInkPop() {
   sw.classList.toggle('wide', nb);
   // any colour, and the ones chosen that way lately
   $('#customColWrap').hidden = !nb;
-  $('#inkCustom').value = /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#16181d';
+  if (document.activeElement !== $('#inkCustom')) $('#inkCustom').value = /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#16181d';
   const rc = $('#recentCols'); rc.textContent = ''; rc.hidden = !nb || !INK.recent.length;
   for (const c of INK.recent) { const b = el('button'); b.style.setProperty('--c', c); b.classList.toggle('on', c === cur); b.addEventListener('click', () => pick(c)); rc.append(b); }
   INK._pick = pick;
@@ -4132,10 +4148,12 @@ $('#inkAlpha').addEventListener('input', (e) => { const tool = INK.tool === 'hl'
 $('#inkPress').addEventListener('input', (e) => { const st = styleFor('pen'); st.pv = +e.target.value / 100; $('#pressVal').textContent = st.pv ? e.target.value + '%' : tr('Off'); drawInkPreview(); persistInk(); });
 $('#shapeFill').addEventListener('change', (e) => { INK.shapeFill = e.target.checked; persistInk(); });
 $('#steady').addEventListener('input', (e) => { INK.steady = +e.target.value; $('#steadyVal').textContent = INK.steady ? INK.steady : 'Off'; persistInk(); });
-$('#inkCustom').addEventListener('change', (e) => {
-  const c = e.target.value; INK.recent = [c, ...INK.recent.filter((x) => x !== c)].slice(0, 6);
-  if (INK._pick) INK._pick(c);
-});
+liveColour($('#inkCustom'), (c) => {
+  // (used at once, the panel drawn again when the picker closes)
+  const tool = INK.tool === 'hl' ? 'hl' : 'pen';
+  if (tool === 'hl') { INK.hl.c = c; INK.hlSlots[INK.hlSlot] = c; } else { INK.slots[INK.slot] = c; if (NBK()) styleFor('pen').c = c; }
+  syncInkBar(); persistInk();
+}, () => { const c = $('#inkCustom').value; INK.recent = [c, ...INK.recent.filter((x) => x !== c)].slice(0, 6); persistInk(); if (!$('#inkPop').hidden) fillInkPop(); });
 $('#inkColorBtn').addEventListener('click', () => { const p = $('#inkPop'); const open = p.hidden; closeInkPops(); p.hidden = !open; if (open) fillInkPop(); });
 $$('.slot').forEach((b, i) => b.addEventListener('click', () => {
   if (INK.tool === 'hl') { INK.hlSlot = i; INK.hl.c = INK.hlSlots[i]; syncInkBar(); persistInk(); return; }
@@ -4486,7 +4504,10 @@ function makeSelection(entry, idx) {
   if (Sel.crop && pic) { box.classList.add('cropping'); }
   // four corners to resize (from the opposite corner); a photo also turns by its top handle
   if (!locked) {
-    for (const c of ['nw', 'ne', 'sw', 'se']) { const h = el('div', 'sel-handle ' + c); h.dataset.c = c; box.append(h); }
+    // (a text box: one corner to make it bigger and its two sides for its width — four corners on a
+    // line of words covered its first letter, and a finger on the words took a handle, not the box)
+    for (const c of tb ? ['se'] : ['nw', 'ne', 'sw', 'se']) { const h = el('div', 'sel-handle ' + c); h.dataset.c = c; box.append(h); }
+    if (tb) box.classList.add('tb');
     if (tb || (shp && shp.k !== 'line')) for (const c of ['e', 'w']) { const h = el('div', 'sel-side ' + c); h.dataset.c = c; box.append(h); }
     // (a shape's height on its own; a photo's sides crop it straight away, as in Canva)
     if (shp && shp.k !== 'line' && shp.k !== 'mus') for (const c of ['n', 's']) { const h = el('div', 'sel-side ' + c); h.dataset.c = c; box.append(h); }
@@ -4510,7 +4531,7 @@ function makeSelection(entry, idx) {
     rg.addEventListener('input', () => { picEdit((s) => { const cr = s.cr || [0, 0, 1, 1]; return zoomPicture(s, (+rg.value / 100) * Math.max(cr[2] - cr[0], cr[3] - cr[1])); }); cropGhost(entry, selPic(), pageSize(entry.inner.getBoundingClientRect())); });
     z.append(rg); bar.prepend(z); placeSelection();
   }
-  if (tb && NBK()) { $('#tbBar').hidden = false; $('#inkbar').classList.add('under'); syncTbBar(); }
+  if (tb && NBK()) { $('#tbBar').hidden = false; $('#inkbar').classList.add('under'); syncTbBar(); syncTbHist(); }
   let drag = null;
   const pagePx = (e, r) => { const f = fracOf(e.clientX, e.clientY, r), PS = pageSize(r); return [f[0] * PS[0], f[1] * PS[1]]; };
   box.addEventListener('pointerdown', (e) => {
@@ -5152,6 +5173,19 @@ function lockSelection(on) {
 }
 // the look of a chosen shape
 function selShape() { return Sel.entry && Sel.idx.length === 1 && Sel.entry.layer.items[Sel.idx[0]].t === 'shape' ? Sel.entry.layer.items[Sel.idx[0]] : null; }
+// ---------- any colour: the iPad's own colour picker ----------
+// The picker stays open while it is used — its grid, its spectrum dragged with a finger, its sliders:
+// the colour is used as it changes, and the panel is drawn again only once the picker closes. (Drawn
+// again at each change, the colour well was taken away from under the picker, or the typing went
+// back to the words, and iOS closed the picker at the first touch.)
+const colourOpen = () => { const a = document.activeElement; return !!(a && a.tagName === 'INPUT' && a.type === 'color'); };
+function liveColour(input, apply, after) {
+  let last = input.value, dirty = false;
+  const use = () => { if (input.value === last) return; last = input.value; dirty = true; apply(input.value); };
+  input.addEventListener('input', use); input.addEventListener('change', use);
+  input.addEventListener('blur', () => { if (dirty && after) { dirty = false; setTimeout(after, 0); } });
+}
+window.__colourOpen = colourOpen;
 // ---------- the eyedropper: any colour on the page, by tapping it ----------
 // (what is drawn on the page under the finger: the paper, the photos and the markings, in their order)
 function colourAt(x, y) {
@@ -5204,7 +5238,7 @@ function dsControls(box, cur, set) {
     b.addEventListener('click', () => { const n = { ...ds, c }; set(n); dsControls(box, n, set); }); cols.append(b);
   }
   const pick = el('input'); pick.type = 'color'; pick.className = 'tp-pick'; pick.value = /^#[0-9a-f]{6}$/i.test(ds.c || '') ? ds.c : '#000000'; pick.setAttribute('aria-label', 'Any shadow colour');
-  pick.addEventListener('change', () => { const n = { ...ds, c: pick.value }; set(n); dsControls(box, n, set); }); cols.append(pick);
+  { let n = ds; liveColour(pick, (c) => { n = { ...ds, c }; set(n); }, () => dsControls(box, n, set)); } cols.append(pick);
   cols.append(eyeBtn((c) => { const n = { ...ds, c }; set(n); }));
   box.append(cols);
   const live = { ...ds };
@@ -5693,6 +5727,8 @@ function setBackground(ch) {
   const cur = before.find((x) => x.t === 'bg');
   const rest = before.filter((x) => x.t !== 'bg');
   const bg = ch ? { t: 'bg', c: '#ffffff', c2: '', pat: '', a: 1, ...(cur || {}), ...ch } : null;
+  // (another pattern chosen: the writing paper of a design page gives way to it, over the whole page)
+  if (bg && 'pat' in ch) { delete bg.pb; delete bg.pc; delete bg.pc2; }
   const after = bg ? [bg, ...rest] : rest;
   entry.layer.setItems(after); pushUndo(entry.layer.key, before, after.slice());
   $$('#insPats button').forEach((b) => b.classList.toggle('on', bg && b.dataset.v === (bg.pat || '')));
@@ -7607,7 +7643,10 @@ function buildLayGallery() {
   $('#lgSearch').addEventListener('input', (e) => { LG.q = e.target.value; lgRender(); });
   $('#lgPrevClose').addEventListener('click', () => { $('#lgPrev').hidden = true; });
   $('#lgPrev').addEventListener('click', (e) => { if (e.target.id === 'lgPrev') $('#lgPrev').hidden = true; });
-  $('#lgUse').addEventListener('click', async () => { const L = LG.prev; $('#lgPrev').hidden = true; g.hidden = true; if (L) await useLayout(L, LG.size || ''); });
+  $('#lgUse').addEventListener('click', async () => { const L = LG.prev;
+    // (a design chosen in the first moment, while its notebook is still being made: used once it is there)
+    for (let i = 0; i < 100 && createForDesign.busy; i++) await new Promise((r) => setTimeout(r, 50));
+    $('#lgPrev').hidden = true; g.hidden = true; if (L) await useLayout(L, LG.size || ''); });
   LG.sizer = sizePicker($('#lgSize'), '', (k) => { LG.size = k; if (LG.prev) lgPrevSize(); }, true);
 }
 function openLayGallery() {
@@ -7746,8 +7785,44 @@ function addTextBox(k, txt) {
   clearSelection();
   INK.tool = 'tbox'; syncInkBar();
   TB.style = k;
-  const it = tbFromStyle(k, 0.1, k === 'title' || k === 'poster' ? 0.08 : 0.3, txt);
+  let it = tbFromStyle(k, 0.1, k === 'title' || k === 'poster' ? 0.08 : 0.3, txt);
   it.x = +((1 - it.w) / 2).toFixed(4);
+  // The box from the T button: in the look of the page — the words already on it (a design's text),
+  // else the design's type, light on dark paper — and put where you are looking, on a free part of
+  // the page, never over what is there.
+  if (k === 'body' && !txt) {
+    const items = entry.layer.items;
+    // (words to read on the page — not a title, not a small line in spaced capitals)
+    const texts = items.filter((s) => s.t === 'tb' && !s.curve && !s.lock && (s.txt || '').trim());
+    const src = texts.filter((s) => (s.fs || 0) >= 0.013 && (s.fs || 0) < 0.03 && !(s.caps && (s.ls || 0) > 0.1) && !s.rot).sort((a, b) => (b.txt || '').length - (a.txt || '').length)[0];
+    if (src) { const { t: _t, x: _x, y: _y, w: _w, h: _h, txt: _tx, rot: _r, grp: _g, fit: _f, list: _l, mh: _m, ...look } = src; it = { ...it, ...look, fx: look.fx === 'hollow' ? '' : look.fx || '' }; }
+    else {
+      const D = designOf(); if (D) it = inFonts([it], D.font)[0];
+      it.fs = 0.02; it.caps = 0; it.ls = 0; it.b = 0;
+      // (in the type the page is set in: the one most of its words use)
+      const ffs = {}; for (const x of texts) if (x.ff) ffs[x.ff] = (ffs[x.ff] || 0) + 1;
+      const ff = Object.keys(ffs).sort((a, b) => ffs[b] - ffs[a])[0]; if (ff) it.ff = ff;
+      // (the colour the page writes in; light on dark paper)
+      const bg = items.find((x) => x.t === 'bg'), dark = bg && typeof bg.c === 'string' && /^#/.test(bg.c) && rgbHsl(hexRgb(bg.c))[2] < 0.42;
+      const cs = texts.map((x) => x.c).filter((c) => typeof c === 'string' && /^#/.test(c) && (rgbHsl(hexRgb(c))[2] > 0.6) === !!dark);
+      it.c = cs[0] || (dark ? '#f4f2ee' : '#16181d');
+    }
+    it.w = 0.5; it.x = 0.25; it.al = it.al === 'right' ? 'left' : it.al || 'left';
+    const r = entry.inner.getBoundingClientRect();
+    const top = Math.max(r.top, 80), bottom = Math.min(r.bottom, (window.visualViewport ? visualViewport.height : innerHeight) - 100);
+    const fy0 = clamp((top - r.top) / r.height, 0.03, 0.9), fy1 = clamp((bottom - r.top) / r.height, fy0 + 0.05, 0.97);
+    const h = Math.max(0.03, (it.fs || 0.022) * (it.lh || 1.35) * 1.5);
+    const boxes = items.filter((x) => x.t !== 'bg' && !x.hidden).map((x) => { try { return itemBounds(x); } catch { return null; } })
+      .filter((b) => b && (b.x1 - b.x0) * (b.y1 - b.y0) < 0.6);   // (a photo filling the page is not in the way)
+    const free = (y) => !boxes.some((b) => b.x0 < 0.77 && b.x1 > 0.23 && b.y0 < y + h + 0.01 && b.y1 > y - 0.01);
+    const mid = (fy0 + fy1) / 2 - h / 2; let y = mid;
+    let found = false;
+    for (const [a0, a1] of [[fy0, fy1], [0.03, 0.95]]) {
+      for (let d = 0; d < 1 && !found; d += 0.02) { if (mid - d >= a0 && mid - d + h <= a1 && free(mid - d)) { y = mid - d; found = true; } else if (mid + d >= a0 && mid + d + h <= a1 && free(mid + d)) { y = mid + d; found = true; } }
+      if (found) break;
+    }
+    it.y = +clamp(y, 0.02, 0.95 - h).toFixed(4);
+  }
   startTextBox(entry, null, -1, it, !txt);
 }
 let tbEdit = null;
@@ -7760,14 +7835,23 @@ function startTextBox(entry, p, hitIdx, fresh, sample) {
   const ta = el('textarea', 'tb-edit'); ta.rows = 1;
   ta.value = item.txt || (sample ? 'Your text' : ''); ta.placeholder = 'Type, or write here with the Pencil'; ta.spellcheck = true; ta.setAttribute('autocapitalize', 'sentences');
   $('#score').append(ta);
-  tbEdit = { entry, item, hit, ta, before: items.slice() };
+  tbEdit = { entry, item, hit, ta, before: items.slice(), hist: [ta.value], fut: [], histT: 0 };
   item.txt = ta.value;
   placeTextBox(); syncTbBar();
-  ta.addEventListener('input', () => { tbEdit && (tbEdit.item.txt = ta.value); placeTextBox(); });
+  ta.addEventListener('input', () => {
+    if (!tbEdit) return; tbEdit.item.txt = ta.value; placeTextBox();
+    // (the words as they were, kept a word at a time, for the arrows of the text bar)
+    const t = tbEdit; t.fut = [];
+    const lastH = t.hist[t.hist.length - 1], gap = performance.now() - t.histT;
+    if (lastH !== ta.value && (gap > 900 || /\s$/.test(ta.value) || Math.abs(ta.value.length - lastH.length) > 1)) { t.hist.push(ta.value); if (t.hist.length > 200) t.hist.shift(); }
+    else if (t.hist.length > 1 && gap <= 900) t.hist[t.hist.length - 1] = ta.value;
+    else if (lastH !== ta.value) t.hist.push(ta.value);
+    t.histT = performance.now(); syncTbHist();
+  });
   ta.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') finishTextBox(); });
   ta.focus();
   if (sample) ta.select();
-  $('#tbBar').hidden = false; $('#inkbar').classList.add('under');
+  $('#tbBar').hidden = false; $('#inkbar').classList.add('under'); syncTbHist();
 }
 // The keyboard over the lower part of the screen (the iPad sideways, above all): the page is lifted
 // while words are typed, so the box being written stays above the keyboard; it comes down after.
@@ -7830,6 +7914,28 @@ function placeTextBox(fromLift) {
   if (!live && t.hit >= 0 && t.entry.layer.liveOf !== t.hit) { t.entry.layer.liveOf = t.hit; t.entry.layer.redraw(); }
 }
 const lh = (it) => it.lh || 1.28;
+// The arrows of the text bar: while words are typed, back and on through the typing; with nothing
+// left to undo in the words, the page's own undo (the box itself, what was done before).
+function syncTbHist() {
+  const t = tbEdit;
+  $('#tbUndo').disabled = !(t ? t.hist.length > 1 || V.undo.length : V.undo.length);
+  $('#tbRedo').disabled = !(t ? t.fut.length || (!t.fut.length && t.hist.length <= 1 && V.redo.length) : V.redo.length);
+}
+function tbSetWords(v) { const t = tbEdit; if (!t) return; t.ta.value = v; t.item.txt = v; placeTextBox(); try { t.ta.focus({ preventScroll: true }); const n = v.length; t.ta.setSelectionRange(n, n); } catch {} }
+$('#tbUndo').addEventListener('pointerdown', (e) => e.preventDefault());
+$('#tbRedo').addEventListener('pointerdown', (e) => e.preventDefault());
+$('#tbUndo').addEventListener('click', () => {
+  const t = tbEdit;
+  if (t && t.hist.length > 1) { t.fut.push(t.hist.pop()); tbSetWords(t.hist[t.hist.length - 1]); t.histT = 0; syncTbHist(); return; }
+  if (t) finishTextBox();
+  undo(); syncTbHist();
+});
+$('#tbRedo').addEventListener('click', () => {
+  const t = tbEdit;
+  if (t && t.fut.length) { const v = t.fut.pop(); t.hist.push(v); tbSetWords(v); t.histT = 0; syncTbHist(); return; }
+  if (t) finishTextBox();
+  redo(); syncTbHist();
+});
 function finishTextBox() {
   const t = tbEdit; if (!t) return; tbEdit = null;
   if (kbLift) { kbLift = 0; stage.style.transform = ''; }
@@ -7866,13 +7972,13 @@ function syncTbBar() {
   $('#tbBox').classList.toggle('on', !!it.bg);
   $('#tbSizeVal').textContent = Math.round(it.fs * 1000);
   $('#tbEditBtn').hidden = !!tbEdit;
-  if (!$('#textPop').hidden && !window.__sliding) fillTextPop();   // (never under a finger moving one of its sliders)
+  if (!$('#textPop').hidden && !window.__sliding && !colourOpen()) fillTextPop();   // (never under a finger moving one of its sliders)
 }
 // change the look of the box being edited, or of the chosen one (one undo step)
 function tbChange(ch) {
   // (a box that keeps to its place: asked bigger or smaller, its place grows or shrinks with it)
   { const cur = tbCur(); if (ch.fs && cur && cur.mh && cur.fs) ch = { ...ch, mh: +(cur.mh * clamp(ch.fs, 0.008, 0.25) / cur.fs).toFixed(5) }; }
-  if (tbEdit) { Object.assign(tbEdit.item, ch); if (ch.fs) tbEdit.item.fs = clamp(ch.fs, 0.008, 0.25); placeTextBox(); syncTbBar(); if (!window.__sliding) tbEdit.ta.focus({ preventScroll: true }); return; }
+  if (tbEdit) { Object.assign(tbEdit.item, ch); if (ch.fs) tbEdit.item.fs = clamp(ch.fs, 0.008, 0.25); placeTextBox(); syncTbBar(); if (!window.__sliding && !colourOpen()) tbEdit.ta.focus({ preventScroll: true }); return; }
   if (!selTb()) return;
   if (ch.fs) ch.fs = clamp(ch.fs, 0.008, 0.25);
   editSelection((s) => measureTextBox({ ...s, ...ch }), true);
@@ -7913,7 +8019,7 @@ function fillTextPop() {
       const row = el('div', 'tp-cols');
       for (const c of list) { const b = el('button', 'tp-col' + ((it[key] || '') === c ? ' on' : '')); b.style.setProperty('--c', c || 'transparent'); if (!c) b.classList.add('none'); b.addEventListener('click', () => { tbChange({ [key]: c, ...(key === 'bg' && !c ? { pad: 0 } : {}) }); fillTextPop(); }); row.append(b); }
       const pick = el('input'); pick.type = 'color'; pick.className = 'tp-pick'; pick.value = /^#[0-9a-f]{6}$/i.test(it[key] || '') ? it[key] : '#16181d';
-      pick.addEventListener('change', () => { tbChange({ [key]: pick.value }); fillTextPop(); }); row.append(pick);
+      liveColour(pick, (c) => tbChange({ [key]: c }), () => { if (!$('#textPop').hidden) fillTextPop(); }); row.append(pick);
       row.append(eyeBtn((c) => { tbChange({ [key]: c }); openTextPop('colour'); }));
       body.append(row);
     };
@@ -8073,7 +8179,7 @@ function syncTapePop() {
     cols.append(b);
   }
   const pk = el('input'); pk.type = 'color'; pk.className = 'tp-pick'; pk.value = /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#f4a3a3';
-  pk.addEventListener('change', () => { INK.tape.c = pk.value; persistInk(); syncTapePop(); }); cols.append(pk);
+  liveColour(pk, (c) => { INK.tape.c = c; persistInk(); }, () => syncTapePop()); cols.append(pk);
   $('#tapeAlpha').value = Math.round((INK.tape.a ?? 1) * 100);
 }
 $('#tapeAlpha').addEventListener('input', (e) => { INK.tape.a = +e.target.value / 100; persistInk(); syncTapePop(); });
@@ -8501,6 +8607,11 @@ function watchHold(g, e) {
     let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot((pts[i][0] - pts[i - 1][0]) * r.width, (pts[i][1] - pts[i - 1][1]) * r.height);
     const a = pts[0], b = pts[pts.length - 1];
     const chord = Math.hypot((b[0] - a[0]) * r.width, (b[1] - a[1]) * r.height);
+    // (never a letter: a small stroke held still a moment — an "o", an "e", the end of a word written
+    // slowly — stays as written; only a line or a shape the size of a drawing is made clean)
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of pts) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+    const span = Math.max((x1 - x0) * r.width, (y1 - y0) * r.height);
+    if (span < 56 || len < 60) return;
     // (a highlighter has no shapes: gone over back and forth, it is still made one straight band)
     if (chord < 30 || (len > chord * 1.25 && g.item.t === 'pen')) {
       // a loop: a circle, box or triangle becomes a clean one
@@ -8515,7 +8626,7 @@ function watchHold(g, e) {
     }
     g.straight = { a: [a[0], a[1]], pr: pts.reduce((m, p) => m + p[2], 0) / pts.length };
     straightLine(g, b); g.predicted = null; scheduleLive();
-  }, 480);
+  }, 650);
 }
 function straightLine(g, end) {
   const r = g.rect, a = g.straight.a;
@@ -9478,6 +9589,10 @@ async function addPaperPage(tpl, opt = {}) {
     if (items) await saveItems(V.score.id + ':' + orig, items);
   }
   await db.put('files', V.file);
+  // (a notebook whose pages were set — a design's, some deleted or moved — keeps the new ones in that
+  // set too: else the next save of it put the set back as it was, and each page added took the place
+  // of the one before)
+  if (V.score.pageMap) { if (PAGES_SET.has(V.score.id)) PAGES_SET.set(V.score.id, V.score.pageMap.slice()); await db.put('scores', V.score).catch(() => {}); }
   V.base = await openDocument(V.file);
   await reopenDoc();
   V.score.thumb = V.score.thumb || null;
@@ -10039,10 +10154,20 @@ function contPages(p0, dims) {
   const lc = (p0.find((x) => x.t === 'shape' && x.k === 'line' && x.lc) || {}).lc || '#cfc8bd';
   const dark = bg[0] && typeof bg[0].c === 'string' && /^#/.test(bg[0].c) && rgbHsl(hexRgb(bg[0].c))[2] < 0.4;
   const lineC = dark ? 'rgba(255,255,255,.28)' : lc;
-  const A = dims[1] / dims[0], top = 0.1, bot = 0.92, gap = 0.032 * A / 1.414;
-  const lines = []; for (let y = top + 0.04; y < bot; y += gap) lines.push(rule(0.08, +y.toFixed(4), 0.84, lineC, 0.0008));
-  const grid = []; const g = 0.04; for (let x = 0.08; x <= 0.921; x += g) grid.push(vrule(+x.toFixed(4), top, bot - top, lineC, dims[0] > dims[1])); for (let y = top; y <= bot + 1e-6; y += g / A) grid.push(rule(0.08, +y.toFixed(4), 0.84, lineC, 0.0006));
-  return [{ label: tr('Blank in this design'), items: [...bg, ...frame] }, { label: tr('Lines in this design'), items: [...bg, ...frame, ...lines] }, { label: tr('Squares in this design'), items: [...bg, ...frame, ...grid] }];
+  // (the writing paper: drawn as part of the page, inside the frame, in the design's line colour)
+  const fb = frame.map((x) => { try { return itemBounds(x); } catch { return null; } }).filter(Boolean);
+  let bx0 = 0.08, by0 = 0.09, bx1 = 0.92, by1 = 0.93;
+  for (const b of fb) {
+    if (b.y1 < 0.3 && b.x1 - b.x0 > 0.5) by0 = Math.max(by0, b.y1 + 0.03);       // a band along the top
+    if (b.y0 > 0.7 && b.x1 - b.x0 > 0.5) by1 = Math.min(by1, b.y0 - 0.03);       // along the bottom
+    if (b.x1 < 0.3 && b.y1 - b.y0 > 0.5) bx0 = Math.max(bx0, b.x1 + 0.03);       // down the left
+    if (b.x0 > 0.7 && b.y1 - b.y0 > 0.5) bx1 = Math.min(bx1, b.x0 - 0.03);       // down the right
+  }
+  const pb = [bx0, by0, bx1, by1].map((v) => +v.toFixed(4));
+  const pc = dark ? 'rgba(255,255,255,.24)' : (lc === '#cfc8bd' ? 'rgba(60,70,100,.20)' : lc), pc2 = dark ? 'rgba(255,255,255,.4)' : (lc === '#cfc8bd' ? 'rgba(60,70,100,.38)' : lc);
+  const P = (label, pat) => ({ label: tr(label), items: [...bg.map((b) => ({ ...b, pat, pb, pc, pc2 })), ...frame] });
+  return [{ label: tr('Blank in this design'), items: [...bg, ...frame] }, P('Lines in this design', 'lines'), P('Squares in this design', 'squares'),
+    P('Dots', 'dotgrid'), P('Graph paper', 'graph'), P('Staves', 'staves'), P('Staves and lines', 'music'), P('Two columns', 'columns'), P('Notes with a margin', 'cornell'), P('To do', 'todo')];
 }
 async function addDesignPage(D, c) {
   const items = layFit(inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L)), D.L, D.key);
@@ -12860,6 +12985,27 @@ async function finishNativeVideo(st, name, given) {
   NV.saving = false;
   sendFace();
   if (ev.type !== 'done' || !ev.video) { toast(ev.type === 'error' ? 'The video could not be saved.' : 'That was too short to keep.'); return null; }
+  // (kept as a file by the app, played from there in parts: a video of a few minutes was copied whole
+  // into the page and played from memory, and the video stopped)
+  if (ev.media && /^\/__media\//.test(ev.video)) {
+    try {
+      const type = /\.(mp4|m4v)$/i.test(ev.video) ? 'video/mp4' : 'video/quicktime';
+      let audio = null;
+      if (ev.audio) { try { const ar = await fetch(ev.audio); if (ar.ok) audio = await decodeVideoAudio(await ar.blob()); } catch {} }
+      let thumb = null; if (ev.thumb) { try { const r2 = await fetch(ev.thumb); if (r2.ok) thumb = await r2.blob(); } catch {} }
+      for (const p of [ev.audio, ev.thumb]) if (p) try { NATIVE.standDone.postMessage({ path: p }); } catch {}
+      const dur = audio ? audio.data.length / audio.sr : (ev.dur || (performance.now() - st.t0) / 1000);
+      if (dur < 0.4) { try { NATIVE.standVideoIn.postMessage({ cmd: 'forget', path: ev.video }); } catch {} toast('That was too short to keep.'); return null; }
+      const take = { id: uid(), kind: 'video', mime: type, scoreId: st.scoreId, page: st.page, name, created: Date.now(), mirror: !!ev.mirror, thumb, fav: false };
+      await db.put('files', { id: 'video:' + take.id, path: ev.video, type, size: ev.size || 0 });
+      if (audio && audio.data.length > audio.sr * 0.3) {
+        take.sr = audio.sr; take.dur = audio.data.length / audio.sr; take.peaks = computePeaks(audio.data); take.peak = peakOf(audio.data); take.pcm = true;
+        await db.put('files', { id: 'audio:' + take.id, data: audio.data });
+      } else { take.pcm = false; take.dur = ev.dur || dur; }
+      $('#toast').hidden = true;
+      return take;
+    } catch (e) { console.error(e); toast('The video could not be saved.'); return null; }
+  }
   try {
     const res = await fetch(ev.video); if (!res.ok) throw new Error('missing video');
     const blob = new Blob([await res.blob()], { type: 'video/quicktime' });
@@ -13178,7 +13324,7 @@ $('#takeImportFile').addEventListener('change', async (e) => {
 // =====================================================================
 // Recordings & player
 // =====================================================================
-const player = new Player();
+const player = new Player(); window.__player = player;   // (tests)
 // Away from Stand (the lock screen, Control Center, the headphones' button): what plays, by name,
 // with a play/pause that stops the metronome and drone and starts them again where they were
 // (see nowplaying.js); a scale, a take or a piece playing is stopped by it too.
@@ -13927,19 +14073,30 @@ function setNbKind(v) {
   $$('#nbKind button').forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-selected', String(b.dataset.v === v)); });
   $('#newNotebook .nb-body').hidden = v === 'design'; $('#nbDesignPick').hidden = v !== 'design'; $('#nbCreate').hidden = v === 'design';
 }
-$$('#nbKind button').forEach((b) => b.addEventListener('click', () => { if (b.dataset.v === 'design') { setNbKind('design'); createForDesign(); } else setNbKind(b.dataset.v); }));
+$$('#nbKind button').forEach((b) => b.addEventListener('click', () => { if (b.dataset.v === 'design') createForDesign(); else setNbKind(b.dataset.v); }));
 $('#nbDesignGo').addEventListener('click', () => createForDesign());
 async function createForDesign() {
+  // (the designs come up at once, over everything: the notebook they go into is made behind them —
+  // never the old sheet, an empty notebook, then the designs)
+  if (createForDesign.busy) return; createForDesign.busy = true;
+  try {
+    $('#newNotebook').hidden = true; setNbKind('nb'); hidePanel();
+    openLayGallery(); $('#layGal').classList.add('lg-wait');
+    await createForDesign0();
+  } finally { createForDesign.busy = false; $('#layGal') && $('#layGal').classList.remove('lg-wait'); }
+}
+async function createForDesign0() {
   const file = { id: uid(), kind: 'paper', template: 'plain', pages: 1, title: tr('Design'), fromDesign: true,
     opts: { staffMm: RASTRAL[3].mm, bars: 0, paper: 'white', header: false, numbers: false, composer: '' } };
   const doc = await openDocument(file);
   const thumb = await makeThumb(doc, { dark: true });
   const score = { id: uid(), fileId: file.id, title: file.title, composer: 'Notebook', pages: doc.pages, added: Date.now(), opened: 0, lastPage: 0, seconds: 0, thumb, kind: 'paper', folder: FOLD.current || undefined };
   await db.put('files', file); await db.put('scores', score);
-  $('#newNotebook').hidden = true; setNbKind('nb');
   await refreshLibrary(); await openScore(score.id);
   LG.fresh = score.id;
-  setTimeout(() => { if (V.score && V.score.id === score.id) { if (!V.inking) setInking(true); openLayGallery(); } }, 500);
+  // (closed while the notebook was being made: nothing is left behind)
+  if ($('#layGal').hidden) { await freshDesignLeft(); return; }
+  if (V.score && V.score.id === score.id) { if (!V.inking) setInking(true); openLayGallery(); }
 }
 // (closed without choosing: the empty notebook made for the design is taken away again)
 async function freshDesignLeft() {
@@ -16066,6 +16223,16 @@ function toolsFor(inst) {
 function shownTools() {
   // Passages came later: shown to people who had already chosen their tools too
   if (Array.isArray(S.tools) && !S.toolsStudy) { S.toolsStudy = true; if (!S.tools.includes('study')) S.tools.push('study'); saveSettings(); }
+  // (any tool that comes in a later version is chosen too, for an instrument it is for: the ones you
+  // took away stay away, as they were known when you did)
+  if (Array.isArray(S.tools)) {
+    const known = new Set(Array.isArray(S.toolsSeen) ? S.toolsSeen : TOOLS.map(([k]) => k));
+    const fresh = toolsFor(S.instrument || 'other').filter((k) => !known.has(k) && !S.tools.includes(k));
+    if (fresh.length || !Array.isArray(S.toolsSeen)) {
+      for (const k of fresh) S.tools.push(k);
+      S.toolsSeen = TOOLS.map(([k]) => k); saveSettings();
+    }
+  }
   return Array.isArray(S.tools) ? S.tools : TOOLS.map(([k]) => k);
 }
 function applyTools() {
@@ -16150,19 +16317,23 @@ function showWelcome() {
   // a swipe moves between the pages, as on a new iPhone
   let sx = null, sy = 0;
   // (touches as touches: a scrolling page cancels a pointer, never a touch)
-  const sStart = (x, y, t) => { sx = t.closest('select, .chips') ? null : x; sy = y; };
-  const sEnd = (x, y) => { if (sx == null) return; const dx = x - sx, dy = y - sy; sx = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(step + (dx < 0 ? 1 : -1)); };
+  // (and a tap anywhere on a page that is not a button, a list or a choice goes on to the next page)
+  let tapOk = false;
+  const sStart = (x, y, t) => { sx = t.closest('select, .chips, .tool-grid') ? null : x; sy = y; tapOk = !t.closest('button, select, input, label, a, textarea, .chips, .tool-grid, #welTools'); };
+  const sEnd = (x, y) => { if (sx == null) return; const dx = x - sx, dy = y - sy; sx = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(step + (dx < 0 ? 1 : -1));
+    else if (tapOk && Math.hypot(dx, dy) < 12 && step < pages.length - 1) go(step + 1); };
   w.ontouchstart = (e) => { const t = e.touches[0]; if (e.touches.length === 1) sStart(t.clientX, t.clientY, e.target); else sx = null; };
   w.ontouchend = (e) => { const t = e.changedTouches[0]; if (t) sEnd(t.clientX, t.clientY); };
   w.onpointerdown = (e) => { if (e.pointerType === 'mouse') sStart(e.clientX, e.clientY, e.target); };
   w.onpointerup = (e) => { if (e.pointerType === 'mouse') sEnd(e.clientX, e.clientY); };
-  const done = () => { setInstrument(sel.value || 'other'); S.tools = chosen; S.welcomed = true; saveSettings(); applyTools(); w.hidden = true; };
+  const done = () => { setInstrument(sel.value || 'other'); S.tools = chosen; S.toolsSeen = TOOLS.map(([k]) => k); S.welcomed = true; saveSettings(); applyTools(); w.hidden = true; };
   $('#welGo').onclick = () => {
     done();
     if (PHONE) { if (!S.phoneToured) setTimeout(() => startTour({ phone: true, skipFirst: true, onDone: () => { S.phoneToured = true; saveSettings(); } }), 250); }
     else if (!S.toured) setTimeout(() => startTour({ skipFirst: true, onDone: () => { S.toured = true; saveSettings(); } }), 250);
   };
-  $('#welRestore').onclick = () => { done(); showPanel('backup'); $('#bkFiles').hidden = true; renderBackup(); };
+  $('#welRestore').onclick = () => { done(); if (!restoreNow()) { showPanel('backup'); $('#bkFiles').hidden = true; renderBackup(); } };
   // the first score, straight from here (the tour waits for another time: it would cover the picker)
   $('#welFiles').onclick = () => { done(); };
   $('#welScan').onclick = () => { done(); $('#scanBtn').click(); };

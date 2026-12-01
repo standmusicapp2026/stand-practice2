@@ -40,6 +40,8 @@ export const PAPER_TYPES = {
   lined: { label: 'Lined', kind: 'lined' },
   dots: { label: 'Dot grid', kind: 'dots' },
   grid: { label: 'Squared', kind: 'grid' },
+  graph: { label: 'Graph paper', kind: 'graph' },
+  columns: { label: 'Two columns', kind: 'columns' },
   plain: { label: 'Plain', kind: 'plain' },
   cornell: { label: 'Cornell notes', kind: 'cornell' },
   todo: { label: 'To-do list', kind: 'todo' },
@@ -51,7 +53,7 @@ export const PAPER_TYPES = {
 // the papers in two groups, as they are offered
 export const PAPER_GROUPS = [
   ['Staff paper', ['treble', 'bass', 'alto', 'tenor', 'blank', 'piano', 'duo', 'violinpiano', 'cellopiano', 'voicepiano', 'quartet', 'satb', 'tab', 'tabonly', 'wide', 'lesson']],
-  ['Other paper', ['lined', 'dots', 'grid', 'plain', 'cornell', 'todo', 'week', 'log', 'storyboard']],
+  ['Other paper', ['lined', 'grid', 'dots', 'graph', 'columns', 'plain', 'cornell', 'todo', 'week', 'log', 'storyboard']],
 ];
 // Rastral sizes (staff height in mm), as engravers name them.
 export const RASTRAL = [
@@ -205,14 +207,27 @@ function drawPlain(ctx, kind, o, pi) {
     ctx.strokeStyle = '#b9c3d6'; ctx.lineWidth = 0.5; ctx.beginPath();
     for (let y = y0 + step; y <= y1; y += step) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
     ctx.stroke();
-  } else if (kind === 'grid') {
-    ctx.strokeStyle = '#d6dbe6'; ctx.lineWidth = 0.4; ctx.beginPath();
-    for (let y = y0; y <= y1 + 0.1; y += 5 * MM) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
-    for (let x = x0; x <= x1 + 0.1; x += 5 * MM) { ctx.moveTo(x, y0); ctx.lineTo(x, y1); }
+  } else if (kind === 'grid' || kind === 'graph') {
+    // (true squares, only whole ones, centred between the margins; the lines a touch firmer, every
+    // fifth stronger on graph paper)
+    const c = kind === 'grid' ? 5 * MM : 2 * MM, every = kind === 'graph' ? 5 : 0;
+    const nx = Math.floor((x1 - x0) / c), ny = Math.floor((y1 - y0) / c), ox = (PAGE_W - nx * c) / 2, oy = y0 + ((y1 - y0) - ny * c) / 2;
+    for (const strong of [false, true]) {
+      if (strong && !every) break;
+      ctx.strokeStyle = strong ? '#aab6cc' : (kind === 'grid' ? '#cdd4e2' : '#dde2ec'); ctx.lineWidth = strong ? 0.6 : 0.4; ctx.beginPath();
+      for (let i = 0; i <= nx; i++) if (!every || (i % every === 0) === strong) { ctx.moveTo(ox + i * c, oy); ctx.lineTo(ox + i * c, oy + ny * c); }
+      for (let j = 0; j <= ny; j++) if (!every || (j % every === 0) === strong) { ctx.moveTo(ox, oy + j * c); ctx.lineTo(ox + nx * c, oy + j * c); }
+      ctx.stroke();
+    }
+  } else if (kind === 'columns') {
+    const g = 8 * MM, w = (x1 - x0 - g) / 2;
+    ctx.strokeStyle = '#b9c3d6'; ctx.lineWidth = 0.5; ctx.beginPath();
+    for (let y = y0 + step; y <= y1; y += step) { ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); ctx.moveTo(x0 + w + g, y); ctx.lineTo(x1, y); }
     ctx.stroke();
   } else if (kind === 'dots') {
     ctx.fillStyle = '#9aa5ba';
-    for (let y = y0; y <= y1 + 0.1; y += 5 * MM) for (let x = x0; x <= x1 + 0.1; x += 5 * MM) { ctx.beginPath(); ctx.arc(x, y, 0.75, 0, Math.PI * 2); ctx.fill(); }
+    const c = 5 * MM, nx = Math.floor((x1 - x0) / c), ny = Math.floor((y1 - y0) / c), ox = (PAGE_W - nx * c) / 2, oy = y0 + ((y1 - y0) - ny * c) / 2;
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { ctx.beginPath(); ctx.arc(ox + i * c, oy + j * c, 0.75, 0, Math.PI * 2); ctx.fill(); }
   } else if (kind === 'cornell') {
     // a cue column, notes, and a summary at the foot
     const cx = x0 + (x1 - x0) * 0.28, sy = y1 - 45 * MM;
