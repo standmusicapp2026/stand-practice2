@@ -438,8 +438,13 @@ function renderGrid() {
   $('#emptyLib').hidden = scores.length > 0;
   $('.lib-bar').hidden = scores.length === 0;
   $('#folderBar').hidden = !inFolder;
-  if (inFolder) $('#folderTitle').textContent = folderOf(inFolder).name;
-  if (!q && !inFolder) for (const f of [...FOLD.list].sort((a, b) => a.name.localeCompare(b.name))) grid.append(folderCard(f));
+  if (inFolder) {
+    const f0 = folderOf(inFolder), up = f0.parent && folderOf(f0.parent);
+    $('#folderTitle').textContent = up ? up.name + ' › ' + f0.name : f0.name;
+    $('#folderBack span').textContent = tr(up ? up.name : 'All scores');
+  }
+  // (folders in the library; inside a folder, the folders in it — one level, in a lighter colour)
+  if (!q) for (const f of [...FOLD.list].filter((x) => (x.parent && folderOf(x.parent) ? x.parent : null) === inFolder).sort((a, b) => a.name.localeCompare(b.name))) grid.append(folderCard(f));
   for (const s of list) {
     const b = el('button', 'card');
     const th = el('div', 'thumb');
@@ -624,8 +629,9 @@ function fixThumb(s) {
   }).catch(() => {});
 }
 function folderCard(f) {
-  const n = scores.filter((s) => folderShown(s) === f.id).length;
-  const b = el('button', 'card folder');
+  const kids = new Set([f.id, ...FOLD.list.filter((x) => x.parent === f.id).map((x) => x.id)]);
+  const n = scores.filter((s) => kids.has(folderShown(s))).length;
+  const b = el('button', 'card folder' + (f.parent ? ' sub' : ''));
   b.dataset.folder = f.id;
   const th = el('div', 'thumb folder-tile');
   th.append(icon('i-folder'), el('span', 'folder-count num', String(n)));
@@ -665,7 +671,8 @@ function openFolderSheet(mode, id) {
       renderGrid();
       toast(target ? `Moved to ${folderOf(target).name}.` : 'Moved to the library.');
     };
-    const rows = [['', FOLD.current ? 'Out of the folder (the library)' : 'Library (no folder)'], ...[...FOLD.list].filter((x) => x.id !== FOLD.current).sort((a, b) => a.name.localeCompare(b.name)).map((x) => [x.id, x.name])];
+    const full = (x) => (x.parent && folderOf(x.parent) ? folderOf(x.parent).name + ' › ' + x.name : x.name);
+    const rows = [['', FOLD.current ? 'Out of the folder (the library)' : 'Library (no folder)'], ...[...FOLD.list].filter((x) => x.id !== FOLD.current).sort((a, b) => full(a).localeCompare(full(b))).map((x) => [x.id, full(x)])];
     for (const [val, label] of rows) {
       const b = el('button', 'folder-row', label);
       b.addEventListener('click', () => choose(val || null));
@@ -679,14 +686,16 @@ function openFolderSheet(mode, id) {
   if (mode !== 'move') setTimeout(() => $('#folderName').focus(), 80);
 }
 $('#newFolder').addEventListener('click', () => openFolderSheet('new'));
-$('#folderBack').addEventListener('click', () => { if (LIB.editing) setLibEditing(false); FOLD.current = null; renderGrid(); });
+$('#folderBack').addEventListener('click', () => { if (LIB.editing) setLibEditing(false); const f = folderOf(FOLD.current); FOLD.current = f && f.parent && folderOf(f.parent) ? f.parent : null; renderGrid(); });
 $('#libNewFolder').addEventListener('click', () => openFolderSheet('new'));
 $('#folderRename').addEventListener('click', () => openFolderSheet('rename', FOLD.current));
 $('#folderSave').addEventListener('click', async () => {
   const name = $('#folderName').value.trim().slice(0, 40);
   if (!name) { toast('Give the folder a name.'); return; }
   if (FP.mode === 'new') {
-    const f = { id: uid(), name, created: Date.now() };
+    // (made inside a folder: a folder in it; inside a folder that is itself in one, next to it)
+    const cur = FP.withSel ? null : folderOf(FOLD.current), parent = cur ? (cur.parent && folderOf(cur.parent) ? cur.parent : cur.id) : null;
+    const f = { id: uid(), name, created: Date.now(), ...(parent ? { parent } : {}) };
     FOLD.list.push(f); FOLD.current = f.id;
     if (FP.withSel) {
       const ids = [...LIB.sel];
@@ -702,9 +711,12 @@ $('#folderSave').addEventListener('click', async () => {
 $('#folderDelete').addEventListener('click', async () => {
   if (!FP.armed) { FP.armed = true; $('#folderDelete').textContent = 'Tap again to delete'; setTimeout(() => { FP.armed = false; $('#folderDelete').textContent = 'Delete folder'; }, 3000); return; }
   // the scores in it go back to the library; nothing is deleted
-  for (const sc of scores.filter((x) => x.folder === FP.id)) await setFolder(sc, null);
+  // (into the folder it was in, if it was in one; folders in it come up a level)
+  const gone = folderOf(FP.id), up = gone && gone.parent && folderOf(gone.parent) ? gone.parent : null;
+  for (const sc of scores.filter((x) => x.folder === FP.id)) await setFolder(sc, up);
+  for (const f of FOLD.list) if (f.parent === FP.id) delete f.parent;
   FOLD.list = FOLD.list.filter((f) => f.id !== FP.id);
-  FOLD.current = null; saveFolders(); hidePanel(); renderGrid();
+  FOLD.current = up; saveFolders(); hidePanel(); renderGrid();
 });
 $('#libMove').addEventListener('click', () => { if (LIB.sel.size) openFolderSheet('move'); });
 // inside a folder: the selected scores go back to the library, out of any folder
