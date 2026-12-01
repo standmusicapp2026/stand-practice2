@@ -2853,7 +2853,7 @@ async function showTempoMarks(token, entries) {
       e.inner.append(b);
     }
     // (the time signature where the marks are, read quietly ahead, so a tap starts at once)
-    if (marks.length) { const ix = e.index; setTimeout(() => { if (V.score === sc) tempoQuiet().then(() => pageTimes(ix)).catch(() => {}); }, 3000); }
+    if (marks.length) { const ix = e.index; setTimeout(() => { if (V.score === sc) tempoQuiet().then(() => pageTimes(ix)).catch(() => {}); }, 1200); }
   }
 }
 // The tempo a change makes ("Più mosso", "a tempo", "Tempo I"): from the marks before it, in this
@@ -2878,7 +2878,7 @@ async function pageTimes(i) {
   if (kept[key]) return kept[key];
   const rk = fk + '|' + key;
   if (!METER.reading.has(rk)) METER.reading.set(rk, (async () => {
-    const [pw, ph] = doc.sizes[i] || [1, 1.414], W = 1600, H = Math.round(W * ph / pw);
+    const [pw, ph] = doc.sizes[i] || [1, 1.414], W = globalThis.__meterW || 1200, H = Math.round(W * ph / pw);
     const c = document.createElement('canvas');
     try { await doc.render(i, c, W, H); } catch { c.width = c.height = 0; return null; }
     let r = await readElsewhere(c).catch(() => null);
