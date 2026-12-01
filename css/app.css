@@ -3107,14 +3107,21 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
 /* (a text box chosen: a finger a little above or below its words still moves it) */
 .sel-box.tb::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; bottom: -14px; }
 
-/* changing a melody or rhythm by touch: a row of lengths in the music font, then the other tools */
-.ex-touch { display: grid; gap: 8px; margin: 4px 0 10px; }
+/* changing a melody or rhythm by touch: even rows of square buttons — the lengths, the dot and the
+   rest; the steps and accidentals; then moving between notes and adding or taking away */
+.ex-touch { display: grid; gap: 8px; margin: 6px 0 12px; }
 .ex-touch .hint { margin: 0; }
-.ex-tools { display: flex; flex-wrap: wrap; gap: 6px; }
-.ex-tools .btn.small { min-width: 44px; min-height: 40px; justify-content: center; }
+.ex-tools { display: grid; gap: 6px; }
+.ex-g7 { grid-template-columns: repeat(7, 1fr); }
+.ex-g5 { grid-template-columns: repeat(5, 1fr); }
+.ex-acts { grid-template-columns: 44px 44px 1fr 1fr 1fr; }
+.ex-tools .btn.small { min-width: 0; height: 44px; min-height: 44px; padding: 0 6px; justify-content: center; align-items: center; display: flex; font-size: 14px; white-space: nowrap; }
+.ex-tools .btn.small svg { margin: 0; }
+.ex-tools .mus-b canvas { display: block; pointer-events: none; }
 .ex-tools .btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
-.ex-tools .mus-b { font-family: Bravura, serif; font-size: 26px; line-height: 1; padding-top: 0; padding-bottom: 14px; overflow: visible; }
-.ex-tools .acc { font-size: 19px; }
+.ex-tools .acc { font-size: 20px; }
+.ex-tools .ex-del { color: #c0392b; }
+.ex-tools .btn:disabled { opacity: .4; }
 .ex-typed { margin-top: 2px; }
 .ex-typed > summary { cursor: pointer; color: var(--muted, #6b7280); font-size: 14px; padding: 6px 0; }
 .ex-dlg .sd-paper canvas { touch-action: none; }
