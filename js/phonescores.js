@@ -1230,6 +1230,11 @@ export function initPhoneScores({ askIpad, toast, connected, share, readInfo }) 
     $('#phPlay').hidden = false; orient('landscape'); ppQuiet();
     window.__phonePlay = { active: true, wink: (eye) => ppStep(eye === 'right' ? 1 : -1) };
     if (window.__sendFace) window.__sendFace();
+    // (the iPhone turned sideways first: drawn while it was still upright, the lines were drawn for
+    // the upright screen and stretched across the sideways one, squashed, until the next page)
+    const t0 = performance.now();
+    while (innerWidth < innerHeight && performance.now() - t0 < 1200 && PP.open) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     await ppDraw();
     readyAll(PP.st);
   }
@@ -1240,6 +1245,11 @@ export function initPhoneScores({ askIpad, toast, connected, share, readInfo }) 
     drawPage();
   }
   $('#phvPlay').addEventListener('click', ppOpen);
+  // (the screen's size changed while Play is open — turned, or the bars of iOS came and went: drawn again
+  // at its new size, never stretched)
+  { let rz = 0, last = '';
+    const again = () => { const c = $('#phpC'); if (!PP.open || !c) return; const k = c.clientWidth + 'x' + c.clientHeight; if (k === last) return; last = k; clearTimeout(rz); rz = setTimeout(ppDraw, 90); };
+    addEventListener('resize', again); try { new ResizeObserver(again).observe($('#phpC')); } catch {} }
   $('#phpClose').addEventListener('click', (e) => { e.stopPropagation(); ppClose(); });
   for (const b of document.querySelectorAll('#phpN button')) b.addEventListener('click', (e) => { e.stopPropagation(); try { localStorage.setItem('standPlayN', b.dataset.n); } catch {} PP.snap = true; ppDraw(); ppQuiet(); });
   {
