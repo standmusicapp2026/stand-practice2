@@ -4090,7 +4090,7 @@ function fillInkPop() {
   sw.classList.toggle('wide', nb);
   // any colour, and the ones chosen that way lately
   $('#customColWrap').hidden = !nb;
-  $('#inkCustom').value = /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#16181d';
+  if (document.activeElement !== $('#inkCustom')) $('#inkCustom').value = /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#16181d';
   const rc = $('#recentCols'); rc.textContent = ''; rc.hidden = !nb || !INK.recent.length;
   for (const c of INK.recent) { const b = el('button'); b.style.setProperty('--c', c); b.classList.toggle('on', c === cur); b.addEventListener('click', () => pick(c)); rc.append(b); }
   INK._pick = pick;
@@ -4147,10 +4147,12 @@ $('#inkAlpha').addEventListener('input', (e) => { const tool = INK.tool === 'hl'
 $('#inkPress').addEventListener('input', (e) => { const st = styleFor('pen'); st.pv = +e.target.value / 100; $('#pressVal').textContent = st.pv ? e.target.value + '%' : tr('Off'); drawInkPreview(); persistInk(); });
 $('#shapeFill').addEventListener('change', (e) => { INK.shapeFill = e.target.checked; persistInk(); });
 $('#steady').addEventListener('input', (e) => { INK.steady = +e.target.value; $('#steadyVal').textContent = INK.steady ? INK.steady : 'Off'; persistInk(); });
-$('#inkCustom').addEventListener('change', (e) => {
-  const c = e.target.value; INK.recent = [c, ...INK.recent.filter((x) => x !== c)].slice(0, 6);
-  if (INK._pick) INK._pick(c);
-});
+liveColour($('#inkCustom'), (c) => {
+  // (used at once, the panel drawn again when the picker closes)
+  const tool = INK.tool === 'hl' ? 'hl' : 'pen';
+  if (tool === 'hl') { INK.hl.c = c; INK.hlSlots[INK.hlSlot] = c; } else { INK.slots[INK.slot] = c; if (NBK()) styleFor('pen').c = c; }
+  syncInkBar(); persistInk();
+}, () => { const c = $('#inkCustom').value; INK.recent = [c, ...INK.recent.filter((x) => x !== c)].slice(0, 6); persistInk(); if (!$('#inkPop').hidden) fillInkPop(); });
 $('#inkColorBtn').addEventListener('click', () => { const p = $('#inkPop'); const open = p.hidden; closeInkPops(); p.hidden = !open; if (open) fillInkPop(); });
 $$('.slot').forEach((b, i) => b.addEventListener('click', () => {
   if (INK.tool === 'hl') { INK.hlSlot = i; INK.hl.c = INK.hlSlots[i]; syncInkBar(); persistInk(); return; }
@@ -5170,6 +5172,19 @@ function lockSelection(on) {
 }
 // the look of a chosen shape
 function selShape() { return Sel.entry && Sel.idx.length === 1 && Sel.entry.layer.items[Sel.idx[0]].t === 'shape' ? Sel.entry.layer.items[Sel.idx[0]] : null; }
+// ---------- any colour: the iPad's own colour picker ----------
+// The picker stays open while it is used — its grid, its spectrum dragged with a finger, its sliders:
+// the colour is used as it changes, and the panel is drawn again only once the picker closes. (Drawn
+// again at each change, the colour well was taken away from under the picker, or the typing went
+// back to the words, and iOS closed the picker at the first touch.)
+const colourOpen = () => { const a = document.activeElement; return !!(a && a.tagName === 'INPUT' && a.type === 'color'); };
+function liveColour(input, apply, after) {
+  let last = input.value, dirty = false;
+  const use = () => { if (input.value === last) return; last = input.value; dirty = true; apply(input.value); };
+  input.addEventListener('input', use); input.addEventListener('change', use);
+  input.addEventListener('blur', () => { if (dirty && after) { dirty = false; setTimeout(after, 0); } });
+}
+window.__colourOpen = colourOpen;
 // ---------- the eyedropper: any colour on the page, by tapping it ----------
 // (what is drawn on the page under the finger: the paper, the photos and the markings, in their order)
 function colourAt(x, y) {
@@ -5222,7 +5237,7 @@ function dsControls(box, cur, set) {
     b.addEventListener('click', () => { const n = { ...ds, c }; set(n); dsControls(box, n, set); }); cols.append(b);
   }
   const pick = el('input'); pick.type = 'color'; pick.className = 'tp-pick'; pick.value = /^#[0-9a-f]{6}$/i.test(ds.c || '') ? ds.c : '#000000'; pick.setAttribute('aria-label', 'Any shadow colour');
-  pick.addEventListener('change', () => { const n = { ...ds, c: pick.value }; set(n); dsControls(box, n, set); }); cols.append(pick);
+  { let n = ds; liveColour(pick, (c) => { n = { ...ds, c }; set(n); }, () => dsControls(box, n, set)); } cols.append(pick);
   cols.append(eyeBtn((c) => { const n = { ...ds, c }; set(n); }));
   box.append(cols);
   const live = { ...ds };
@@ -7925,13 +7940,13 @@ function syncTbBar() {
   $('#tbBox').classList.toggle('on', !!it.bg);
   $('#tbSizeVal').textContent = Math.round(it.fs * 1000);
   $('#tbEditBtn').hidden = !!tbEdit;
-  if (!$('#textPop').hidden && !window.__sliding) fillTextPop();   // (never under a finger moving one of its sliders)
+  if (!$('#textPop').hidden && !window.__sliding && !colourOpen()) fillTextPop();   // (never under a finger moving one of its sliders)
 }
 // change the look of the box being edited, or of the chosen one (one undo step)
 function tbChange(ch) {
   // (a box that keeps to its place: asked bigger or smaller, its place grows or shrinks with it)
   { const cur = tbCur(); if (ch.fs && cur && cur.mh && cur.fs) ch = { ...ch, mh: +(cur.mh * clamp(ch.fs, 0.008, 0.25) / cur.fs).toFixed(5) }; }
-  if (tbEdit) { Object.assign(tbEdit.item, ch); if (ch.fs) tbEdit.item.fs = clamp(ch.fs, 0.008, 0.25); placeTextBox(); syncTbBar(); if (!window.__sliding) tbEdit.ta.focus({ preventScroll: true }); return; }
+  if (tbEdit) { Object.assign(tbEdit.item, ch); if (ch.fs) tbEdit.item.fs = clamp(ch.fs, 0.008, 0.25); placeTextBox(); syncTbBar(); if (!window.__sliding && !colourOpen()) tbEdit.ta.focus({ preventScroll: true }); return; }
   if (!selTb()) return;
   if (ch.fs) ch.fs = clamp(ch.fs, 0.008, 0.25);
   editSelection((s) => measureTextBox({ ...s, ...ch }), true);
@@ -7972,7 +7987,7 @@ function fillTextPop() {
       const row = el('div', 'tp-cols');
       for (const c of list) { const b = el('button', 'tp-col' + ((it[key] || '') === c ? ' on' : '')); b.style.setProperty('--c', c || 'transparent'); if (!c) b.classList.add('none'); b.addEventListener('click', () => { tbChange({ [key]: c, ...(key === 'bg' && !c ? { pad: 0 } : {}) }); fillTextPop(); }); row.append(b); }
       const pick = el('input'); pick.type = 'color'; pick.className = 'tp-pick'; pick.value = /^#[0-9a-f]{6}$/i.test(it[key] || '') ? it[key] : '#16181d';
-      pick.addEventListener('change', () => { tbChange({ [key]: pick.value }); fillTextPop(); }); row.append(pick);
+      liveColour(pick, (c) => tbChange({ [key]: c }), () => { if (!$('#textPop').hidden) fillTextPop(); }); row.append(pick);
       row.append(eyeBtn((c) => { tbChange({ [key]: c }); openTextPop('colour'); }));
       body.append(row);
     };
@@ -8132,7 +8147,7 @@ function syncTapePop() {
     cols.append(b);
   }
   const pk = el('input'); pk.type = 'color'; pk.className = 'tp-pick'; pk.value = /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#f4a3a3';
-  pk.addEventListener('change', () => { INK.tape.c = pk.value; persistInk(); syncTapePop(); }); cols.append(pk);
+  liveColour(pk, (c) => { INK.tape.c = c; persistInk(); }, () => syncTapePop()); cols.append(pk);
   $('#tapeAlpha').value = Math.round((INK.tape.a ?? 1) * 100);
 }
 $('#tapeAlpha').addEventListener('input', (e) => { INK.tape.a = +e.target.value / 100; persistInk(); syncTapePop(); });
