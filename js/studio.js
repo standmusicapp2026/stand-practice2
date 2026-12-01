@@ -1613,7 +1613,9 @@ function finishSync(o, L, from, A, B, fitT, byBar, best) {
     // (the end of the last bar: where the pace puts it, not past the last note heard by much)
     const lastPlayed = Math.max(...best.evs.map((e) => e.t || 0)) + 0.6;
     const pace = (times[nb - 1] - times[0]) / Math.max(1, nb - 1);
-    times[nb] = Math.min(ST.P.trim.b, Math.max(times[nb - 1] + pace * 0.5, Math.min(Math.max(fitT[nb], lastPlayed), times[nb - 1] + pace * 1.5)));
+    // (fewer bars chosen than were played: the music after the last bar is not its last note held —
+    // the end as the following found it)
+    times[nb] = Math.min(ST.P.trim.b, Math.max(times[nb - 1] + pace * 0.5, Math.min(best.part ? fitT[nb] : Math.max(fitT[nb], lastPlayed), times[nb - 1] + pace * 1.5)));
     // (from a bar: that bar starts where it was put, the ones before are kept)
     if (from) times[0] = o.times[from];
     for (let k = 1; k <= nb; k++) if (times[k] < times[k - 1] + 0.12) times[k] = times[k - 1] + 0.12;
@@ -2212,6 +2214,13 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
       partOf = PW;
       for (const c of cands) if (c.agIn != null) c.agree = c.agIn;
       best = { ...pb.r, agree: pb.agIn };
+    } else if (best.cov < (globalThis.__partCovB ?? 0.7) && best.agIn > best.agree + PM && (globalThis.__part ?? 1)) {
+      // (the best way over all of the playing already leaves much of it outside the bars, and fits
+      // clearly better within them: the chosen bars are part of a longer playing all the same — their
+      // ends are not drawn out to the playing's own)
+      partOf = PW;
+      for (const c of cands) if (c.agIn != null) c.agree = c.agIn;
+      best = { ...best, agree: best.agIn };
     }
   }
   // (the pace bends through the piece — a slow opening, then quick: the recording's clock bent by the
@@ -2573,6 +2582,35 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
       if (((globalThis.__introAcfAll ?? 1) && tb - ta >= (globalThis.__introAcfAllN ?? 6) * p) || cp > cg + (globalThis.__introAcfM ?? 0)) { let c = tot; for (let k = 0; k < k0; k++) { T[k] = Math.max(ta + 0.02 * k, tb - c * lp); c -= w[k]; } }
     }
   }
+  // (fewer bars chosen than were played: the first and the last chosen bar have music on their far
+  // side too — the playing before and after — and were drawn out over it, or pulled into it. The last,
+  // when clearly longer or shorter than the bars before it, is made as long as they are; the first, when
+  // clearly longer than the bars after it, too, and then begins where its own first notes are struck,
+  // when that is near)
+  if (partOf && nb >= 5 && (globalThis.__partEnds ?? 1)) {
+    // (by the bars' written lengths when the time signatures say so: a bar of 2/4 among bars of 4/4 half
+    // as long — the lengths read from the notes are not sure enough)
+    const tls = L.bars.map((b) => b.tl).filter((v) => v > 0).sort((p, q) => p - q), mtl = tls.length ? tls[tls.length >> 1] : 0;
+    const wOf = (k) => { const v = L.bars[k] && L.bars[k].tl; return mtl > 0 && v > 0 ? v / mtl : 1; };
+    const per = (ks) => { const u = ks.map((k) => (T[k + 1] - T[k]) / wOf(k)).sort((p, q) => p - q); return u[u.length >> 1]; };
+    const PE = globalThis.__partEndR ?? 1.15;
+    const uE = per([nb - 4, nb - 3, nb - 2]), wantE = uE * wOf(nb - 1);
+    if (T[nb] - T[nb - 1] > PE * wantE || T[nb] - T[nb - 1] < wantE / PE) T[nb] = T[nb - 1] + wantE;
+    const uS = per([1, 2, 3]), wantS = uS * wOf(0);
+    // (the first only when drawn out: a first bar shorter than those after it can be a pickup)
+    let capped = false;
+    // (not when it begins with the playing itself: nothing before it to have been drawn into)
+    if (k0 === 0 && T[1] - T[0] > PE * wantS && !(soundOn != null && Math.abs(T[0] - soundOn) < 0.5)) { T[0] = Math.max(fr[0].t, T[1] - wantS); capped = true; }
+    const ms = sn0[0];
+    if (ms && capped && (globalThis.__partSnap ?? 1)) {
+      const NP = SAL_HI - SAL_LO + 1, w = Math.min(0.9, 0.3 * (T[1] - T[0]));
+      const strike = (j) => { let v = 0; for (let q = j; q < Math.min(fr.length, j + 3); q++) for (const mm of ms) { const pp = mm - SAL_LO; if (pp >= 0 && pp < NP) v += fr[q].on[pp]; } return v / ms.length; };
+      let bj = -1, bv = 0, cur = 0;
+      for (let j = 0; j < fr.length; j++) { const t = fr[j].t; if (t < T[0] - w) continue; if (t > T[0] + w) break; const v = strike(j); if (Math.abs(t - T[0]) <= 0.05) cur = Math.max(cur, v); if (v > bv) { bv = v; bj = j; } }
+      if (bj >= 0 && bv > 0.15 && bv > cur * (globalThis.__partSnapR ?? 1.5) && fr[bj].t < T[1] - 0.3 * wantS) T[0] = fr[bj].t;
+    }
+    if (globalThis.__salDbg) globalThis.__salDbg.push(['partEnds', +uS.toFixed(3), +uE.toFixed(3), +T[0].toFixed(2), +T[nb].toFixed(2)]);
+  }
   // the notes as heard: each note's first step, the moment it was matched
   const evs = [];
   const sn = best.sn;
@@ -2612,7 +2650,7 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
   // a touch earlier, as the hand placed none of them)
   const LEAD = globalThis.__tLead ?? 0.04;
   if (ai && LEAD > 0 && !(anch && anch.length)) for (let k = 0; k < T.length; k++) if (T[k] != null) T[k] = Math.max(0, T[k] - LEAD);
-  return { T, evs, conf: confOut, cost: best.cost, shift: best.shift, pace: best.pace, clef, good: best.heard, how: ai ? 'ai' : 'pitches', risk: riskOut };
+  return { T, evs, conf: confOut, cost: best.cost, shift: best.shift, pace: best.pace, clef, good: best.heard, how: ai ? 'ai' : 'pitches', risk: riskOut, part: !!partOf };
 }
 // How sure each bar is, by the evidence: its written notes heard at their places, against the same
 // notes with the bar moved half a bar or a bar either way. A bar whose notes sound where it was put,
