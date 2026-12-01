@@ -3118,3 +3118,8 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
 .ex-typed { margin-top: 2px; }
 .ex-typed > summary { cursor: pointer; color: var(--muted, #6b7280); font-size: 14px; padding: 6px 0; }
 .ex-dlg .sd-paper canvas { touch-action: none; }
+
+/* the text bar's undo and redo, at its start, as in Pages and Keynote */
+.tb-bar .tb-hist { width: 36px; padding: 0; justify-content: center; }
+.tb-bar .tb-hist svg { width: 19px; height: 19px; }
+.tb-bar .tb-hist:disabled { opacity: .35; }

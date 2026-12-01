@@ -4022,6 +4022,7 @@ document.addEventListener('pointerdown', (e) => {
 function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
 function syncInkBar() {
   requestAnimationFrame(fitInkbar);
+  if (!$('#tbBar').hidden) syncTbHist();
   const nb = NBK();
   $('#inkbar').classList.toggle('nb', nb);
   if (nb) inkBarBack();   // (in a notebook the writing tools always stay)
@@ -4530,7 +4531,7 @@ function makeSelection(entry, idx) {
     rg.addEventListener('input', () => { picEdit((s) => { const cr = s.cr || [0, 0, 1, 1]; return zoomPicture(s, (+rg.value / 100) * Math.max(cr[2] - cr[0], cr[3] - cr[1])); }); cropGhost(entry, selPic(), pageSize(entry.inner.getBoundingClientRect())); });
     z.append(rg); bar.prepend(z); placeSelection();
   }
-  if (tb && NBK()) { $('#tbBar').hidden = false; $('#inkbar').classList.add('under'); syncTbBar(); }
+  if (tb && NBK()) { $('#tbBar').hidden = false; $('#inkbar').classList.add('under'); syncTbBar(); syncTbHist(); }
   let drag = null;
   const pagePx = (e, r) => { const f = fracOf(e.clientX, e.clientY, r), PS = pageSize(r); return [f[0] * PS[0], f[1] * PS[1]]; };
   box.addEventListener('pointerdown', (e) => {
@@ -7834,14 +7835,23 @@ function startTextBox(entry, p, hitIdx, fresh, sample) {
   const ta = el('textarea', 'tb-edit'); ta.rows = 1;
   ta.value = item.txt || (sample ? 'Your text' : ''); ta.placeholder = 'Type, or write here with the Pencil'; ta.spellcheck = true; ta.setAttribute('autocapitalize', 'sentences');
   $('#score').append(ta);
-  tbEdit = { entry, item, hit, ta, before: items.slice() };
+  tbEdit = { entry, item, hit, ta, before: items.slice(), hist: [ta.value], fut: [], histT: 0 };
   item.txt = ta.value;
   placeTextBox(); syncTbBar();
-  ta.addEventListener('input', () => { tbEdit && (tbEdit.item.txt = ta.value); placeTextBox(); });
+  ta.addEventListener('input', () => {
+    if (!tbEdit) return; tbEdit.item.txt = ta.value; placeTextBox();
+    // (the words as they were, kept a word at a time, for the arrows of the text bar)
+    const t = tbEdit; t.fut = [];
+    const lastH = t.hist[t.hist.length - 1], gap = performance.now() - t.histT;
+    if (lastH !== ta.value && (gap > 900 || /\s$/.test(ta.value) || Math.abs(ta.value.length - lastH.length) > 1)) { t.hist.push(ta.value); if (t.hist.length > 200) t.hist.shift(); }
+    else if (t.hist.length > 1 && gap <= 900) t.hist[t.hist.length - 1] = ta.value;
+    else if (lastH !== ta.value) t.hist.push(ta.value);
+    t.histT = performance.now(); syncTbHist();
+  });
   ta.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') finishTextBox(); });
   ta.focus();
   if (sample) ta.select();
-  $('#tbBar').hidden = false; $('#inkbar').classList.add('under');
+  $('#tbBar').hidden = false; $('#inkbar').classList.add('under'); syncTbHist();
 }
 // The keyboard over the lower part of the screen (the iPad sideways, above all): the page is lifted
 // while words are typed, so the box being written stays above the keyboard; it comes down after.
@@ -7904,6 +7914,28 @@ function placeTextBox(fromLift) {
   if (!live && t.hit >= 0 && t.entry.layer.liveOf !== t.hit) { t.entry.layer.liveOf = t.hit; t.entry.layer.redraw(); }
 }
 const lh = (it) => it.lh || 1.28;
+// The arrows of the text bar: while words are typed, back and on through the typing; with nothing
+// left to undo in the words, the page's own undo (the box itself, what was done before).
+function syncTbHist() {
+  const t = tbEdit;
+  $('#tbUndo').disabled = !(t ? t.hist.length > 1 || V.undo.length : V.undo.length);
+  $('#tbRedo').disabled = !(t ? t.fut.length || (!t.fut.length && t.hist.length <= 1 && V.redo.length) : V.redo.length);
+}
+function tbSetWords(v) { const t = tbEdit; if (!t) return; t.ta.value = v; t.item.txt = v; placeTextBox(); try { t.ta.focus({ preventScroll: true }); const n = v.length; t.ta.setSelectionRange(n, n); } catch {} }
+$('#tbUndo').addEventListener('pointerdown', (e) => e.preventDefault());
+$('#tbRedo').addEventListener('pointerdown', (e) => e.preventDefault());
+$('#tbUndo').addEventListener('click', () => {
+  const t = tbEdit;
+  if (t && t.hist.length > 1) { t.fut.push(t.hist.pop()); tbSetWords(t.hist[t.hist.length - 1]); t.histT = 0; syncTbHist(); return; }
+  if (t) finishTextBox();
+  undo(); syncTbHist();
+});
+$('#tbRedo').addEventListener('click', () => {
+  const t = tbEdit;
+  if (t && t.fut.length) { const v = t.fut.pop(); t.hist.push(v); tbSetWords(v); t.histT = 0; syncTbHist(); return; }
+  if (t) finishTextBox();
+  redo(); syncTbHist();
+});
 function finishTextBox() {
   const t = tbEdit; if (!t) return; tbEdit = null;
   if (kbLift) { kbLift = 0; stage.style.transform = ''; }
