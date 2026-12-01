@@ -407,7 +407,7 @@ async function openDocumentOne(file, known) {
         HEAVY.active++;
         try { await pg.render({ canvasContext: c.getContext('2d', { alpha: false }), viewport: pg.getViewport({ scale: sc }), background: 'rgb(255,255,255)' }).promise; }
         catch { c.width = c.height = 0; return null; } finally { HEAVY.active--; }
-        if (looksBlack(c) || looksBlank(c)) { c.width = c.height = 0; return null; }
+        if (looksBlack(c) || looksBlank(c) || looksFlat(c)) { c.width = c.height = 0; return null; }
         if (performance.now() - t0 > HEAVY_MS * 0.6) {
           const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
           if (b && !gone) { await lightPut(fid, 0, b); if (lightHave) lightHave.add(0); }
@@ -529,6 +529,18 @@ export function looksBlack(src, w = 24, h = 32) {
     return sum / (d.length / 4) / 3 < 14;
   } catch { return false; }
 }
+// A picture of one flat colour — grey, beige, anything but white paper — is a page that did not draw
+// (the iPad, short of memory, leaves a canvas grey): never kept as a cover.
+export function looksFlat(src, w = 24, h = 32) {
+  try {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data; let s = 0, s2 = 0; const n = d.length / 4;
+    for (let i = 0; i < d.length; i += 4) { const l = (d[i] + d[i + 1] + d[i + 2]) / 3; s += l; s2 += l * l; }
+    const m = s / n, sd = Math.sqrt(Math.max(0, s2 / n - m * m));
+    return m <= 238 && sd < 3;
+  } catch { return false; }
+}
 export async function makeThumb(doc, { dark = false } = {}) {
   const [pw, ph] = doc.sizes[0];
   const w = 360, h = Math.round((w * ph) / pw);
@@ -536,7 +548,7 @@ export async function makeThumb(doc, { dark = false } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const c = document.createElement('canvas');
     try { await doc.render(0, c, w, h); } catch { c.width = c.height = 0; await new Promise((r) => setTimeout(r, 800)); continue; }
-    if ((!dark && looksBlack(c)) || (attempt === 0 && looksBlank(c))) { c.width = c.height = 0; await new Promise((r) => setTimeout(r, 800)); continue; }
+    if ((!dark && (looksBlack(c) || looksFlat(c))) || (attempt === 0 && looksBlank(c))) { c.width = c.height = 0; await new Promise((r) => setTimeout(r, 800)); continue; }
     const b = await new Promise((res) => c.toBlob((x) => res(x), 'image/jpeg', 0.82));
     c.width = c.height = 0;
     return b;
@@ -546,7 +558,7 @@ export async function makeThumb(doc, { dark = false } = {}) {
   if (!dark && doc.pages > 1) for (let k = 1; k < Math.min(doc.pages, 4); k++) {
     const [qw, qh] = doc.sizes[k] || [pw, ph], c = document.createElement('canvas');
     try { await doc.render(k, c, w, Math.round((w * qh) / qw)); } catch { c.width = c.height = 0; continue; }
-    if (looksBlank(c) || looksBlack(c)) { c.width = c.height = 0; continue; }
+    if (looksBlank(c) || looksBlack(c) || looksFlat(c)) { c.width = c.height = 0; continue; }
     const b = await new Promise((res) => c.toBlob((x) => res(x), 'image/jpeg', 0.82));
     c.width = c.height = 0;
     return b;

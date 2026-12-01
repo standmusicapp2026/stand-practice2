@@ -13,7 +13,7 @@ import { drawNotebookPage, drawCover, PAPER_GROUPS, PAPER_TYPES, RASTRAL, COVER_
 import { usableFiles, filesAsPictures } from './addpages.js';
 import { initNotes, renderNotes, noteId, openNote, closeAllNotes } from './notes.js';
 import { cleanLines, cleanEdges, eraseCrossings } from './picker-lines.js';
-import { openDocument, sizesKey, makeThumb, looksBlack, looksBlank, readScoreInfo, findComposer, findSplit, PAPERS, mapDoc, contentBox, unionBox, commonGaps, pageGaps } from './score.js';
+import { openDocument, sizesKey, makeThumb, looksBlack, looksBlank, looksFlat, readScoreInfo, findComposer, findSplit, PAPERS, mapDoc, contentBox, unionBox, commonGaps, pageGaps } from './score.js';
 import { openCropper, openCutter, openGluer } from './pagetools.js';
 import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, SHAPE_GROUPS, SHAPE_ASPECT, DS_PRESETS, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad, tbFitFs, testPicture, putMask, pictureBlob } from './inkx.js';
 import { ELEMENTS, ELEMENT_CATS, elementAspect } from './elements.js';
@@ -581,7 +581,7 @@ function thumbURL(s) {
     // once kept the iPad busy for seconds just after it opened)
     THCK.q.push(() => new Promise((res) => {
       const im = new Image();
-      im.onload = () => { try { if (s.kind !== 'paper' && looksBlack(im)) fixThumb(s); } catch {} res(); };
+      im.onload = () => { try { if (s.kind !== 'paper' && (looksBlack(im) || looksFlat(im))) fixThumb(s); } catch {} res(); };
       im.onerror = () => { fixThumb(s); res(); };
       im.src = u;
     }));
@@ -602,7 +602,7 @@ async function runThumbChecks() {
 const loadsWell = (blob, dark) => new Promise((res) => {
   if (!blob) { res(false); return; }
   const u = URL.createObjectURL(blob), im = new Image();
-  im.onload = () => { const ok = dark || !looksBlack(im); URL.revokeObjectURL(u); res(ok); };
+  im.onload = () => { const ok = dark || (!looksBlack(im) && !looksFlat(im)); URL.revokeObjectURL(u); res(ok); };
   im.onerror = () => { URL.revokeObjectURL(u); res(false); };
   im.src = u;
 });
@@ -2064,6 +2064,8 @@ async function closeScore() {
   step(() => leaveScoreView());
   step(() => { wakeLock && wakeLock.release(); });
   wakeLock = null;
+  // (its cover is looked at again: one left grey when it was brought in is drawn again now)
+  if (sc) thumbChecked.delete(sc.id);
   await refreshLibrary();
   if (sc && V.fileKindClosed === 'paper') nbCoverRefresh(sc.id).then(() => nbFirstPageThumb(sc.id));
   // (the name shown at home is the one just given: if not, a line in the report says so)
