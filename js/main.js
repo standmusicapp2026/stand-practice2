@@ -13973,20 +13973,38 @@ $('#nbCreate').addEventListener('click', async () => {
 // Listen: performances on YouTube, Spotify and Apple Music, saved links, play-along
 // =====================================================================
 const PERFORMERS = {
-  cello: ['Jacqueline du Pré', 'Mstislav Rostropovich', 'Yo-Yo Ma', 'Pablo Casals', 'Pierre Fournier', 'Steven Isserlis', 'Sol Gabetta', 'Mischa Maisky', 'Truls Mørk', 'Gautier Capuçon'],
-  violin: ['Jascha Heifetz', 'David Oistrakh', 'Itzhak Perlman', 'Hilary Hahn', 'Anne-Sophie Mutter', 'Janine Jansen', 'Isabelle Faust', 'Joshua Bell'],
-  viola: ['Tabea Zimmermann', 'Yuri Bashmet', 'Antoine Tamestit', 'Kim Kashkashian', 'William Primrose'],
-  bass: ['Gary Karr', 'Edgar Meyer', 'Božo Paradžik', 'Catalin Rotaru'],
-  flute: ['Emmanuel Pahud', 'Jean-Pierre Rampal', 'James Galway', 'Sharon Bezaly'],
-  clarinet: ['Sabine Meyer', 'Martin Fröst', 'Andreas Ottensamer', 'Jack Brymer'],
-  oboe: ['Albrecht Mayer', 'Heinz Holliger', 'François Leleux'],
-  piano: ['Martha Argerich', 'András Schiff', 'Krystian Zimerman', 'Maurizio Pollini', 'Glenn Gould', 'Daniil Trifonov'],
-  guitar: ['Andrés Segovia', 'Julian Bream', 'John Williams', 'Ana Vidović'],
-  voice: ['Cecilia Bartoli', 'Dietrich Fischer-Dieskau', 'Jessye Norman', 'Jonas Kaufmann'],
+  cello: ['Sol Gabetta', 'Steven Isserlis', 'Jean-Guihen Queyras', 'Truls Mørk', 'Gautier Capuçon', 'Alisa Weilerstein', 'Kian Soltani', 'Sheku Kanneh-Mason', 'Pablo Ferrández', 'Daniel Müller-Schott', 'Yo-Yo Ma', 'Mischa Maisky', 'Mstislav Rostropovich', 'Jacqueline du Pré', 'Pablo Casals'],
+  violin: ['Hilary Hahn', 'Janine Jansen', 'Isabelle Faust', 'Patricia Kopatchinskaja', 'Augustin Hadelich', 'Leonidas Kavakos', 'Vilde Frang', 'Lisa Batiashvili', 'Christian Tetzlaff', 'Frank Peter Zimmermann', 'Anne-Sophie Mutter', 'David Oistrakh', 'Jascha Heifetz'],
+  viola: ['Tabea Zimmermann', 'Antoine Tamestit', 'Timothy Ridout', 'Lawrence Power', 'Nils Mönkemeyer', 'Maxim Rysanov', 'Kim Kashkashian', 'Yuri Bashmet'],
+  bass: ['Božo Paradžik', 'Dominik Wagner', 'Roman Patkoló', 'Edgar Meyer', 'Rinat Ibragimov', 'Gary Karr'],
+  flute: ['Emmanuel Pahud', 'Adriana Ferreira', 'Silvia Careddu', 'Mathieu Dufour', 'Denis Bouriakov', 'Juliette Hurel', 'Magali Mosnier', 'Andrea Lieberknecht', 'Sharon Bezaly', 'Jean-Pierre Rampal'],
+  piccolo: ['Jean-Louis Beaumadier', 'Nicola Mazzanti'],
+  clarinet: ['Sabine Meyer', 'Martin Fröst', 'Andreas Ottensamer', 'Sharon Kam', 'Paul Meyer', 'Jörg Widmann', 'Annelien Van Wauwe', 'Pablo Barragán'],
+  oboe: ['Albrecht Mayer', 'François Leleux', 'Ramón Ortega Quero', 'Cristina Gómez Godoy', 'Lucas Macías Navarro', 'Heinz Holliger'],
+  bassoon: ['Sophie Dervaux', 'Dag Jensen', 'Theo Plath', 'Klaus Thunemann'],
+  saxophone: ['Claude Delangle', 'Arno Bornkamp', 'Asya Fateyeva', 'Valentine Michaud'],
+  recorder: ['Michala Petri', 'Maurice Steger', 'Dorothee Oberlinger', 'Lucie Horsch'],
+  horn: ['Radek Baborák', 'Stefan Dohr', 'Felix Klieser', 'Sarah Willis', 'Dennis Brain'],
+  trumpet: ['Håkan Hardenberger', 'Alison Balsom', 'Sergei Nakariakov', 'Lucienne Renaudin Vary', 'Maurice André'],
+  trombone: ['Christian Lindberg', 'Jörgen van Rijen', 'Michel Becquet'],
+  euphonium: ['Steven Mead'],
+  tuba: ['Øystein Baadsvik', 'Andreas Martin Hofmeir'],
+  piano: ['Martha Argerich', 'András Schiff', 'Krystian Zimerman', 'Mitsuko Uchida', 'Grigory Sokolov', 'Igor Levit', 'Daniil Trifonov', 'Yuja Wang', 'Seong-Jin Cho', 'Glenn Gould'],
+  organ: ['Olivier Latry', 'Iveta Apkalna', 'Ton Koopman', 'Marie-Claire Alain'],
+  harpsichord: ['Mahan Esfahani', 'Jean Rondeau', 'Pierre Hantaï', 'Andreas Staier', 'Trevor Pinnock'],
+  gamba: ['Jordi Savall', 'Paolo Pandolfo', 'Vittorio Ghielmi'],
+  lute: ['Thomas Dunford', 'Hopkinson Smith', 'Paul O’Dette'],
+  harp: ['Xavier de Maistre', 'Emmanuel Ceysson', 'Anneleen Lenaerts', 'Isabelle Moretti'],
+  guitar: ['Pablo Sáinz-Villegas', 'Ana Vidović', 'Miloš Karadaglić', 'Xuefei Yang', 'Julian Bream', 'John Williams', 'Andrés Segovia'],
+  mandolin: ['Avi Avital', 'Chris Thile'],
+  accordion: ['Ksenija Sidorova', 'Martynas Levickis', 'Teodoro Anzellotti'],
+  percussion: ['Martin Grubinger', 'Evelyn Glennie'],
+  voice: ['Cecilia Bartoli', 'Joyce DiDonato', 'Jonas Kaufmann', 'Christian Gerhaher', 'Philippe Jaroussky', 'Elīna Garanča', 'Anna Netrebko', 'Dietrich Fischer-Dieskau', 'Jessye Norman'],
   other: [],
 };
 const LS = { who: '' };
-function listenQuery() { const q = $('#lsQuery').value.trim(); const who = $('#lsCustom').value.trim() || LS.who; return (q + (who ? ' ' + who : '')).trim(); }
+// (Masterclasses: the same piece, a masterclass on it — given by that player when one is chosen)
+function listenQuery() { const q = $('#lsQuery').value.trim(); const who = $('#lsCustom').value.trim() || LS.who; return (q + (who ? ' ' + who : '') + (LS.mc ? ' masterclass' : '')).trim(); }
 function serviceLinks(q) {
   const e = encodeURIComponent(q);
   return [
@@ -14131,8 +14149,10 @@ function ytPicks(state) {
   if (!YF.all && sorted.length > first) { const m2 = el('button', 'yp-showmore', 'Show more'); m2.type = 'button'; m2.addEventListener('click', () => { YF.all = true; ytPicks('list'); }); box.append(m2); }
   box.append(more());
 }
+$$('#lsKind button').forEach((b) => b.addEventListener('click', () => { LS.mc = !!b.dataset.v; renderListen(); ytClear(); }));
 function renderListen() {
   const box = $('#lsWho'); box.textContent = '';
+  $$('#lsKind button').forEach((b) => b.classList.toggle('on', !!b.dataset.v === !!LS.mc));
   const list = ['Any', ...(PERFORMERS[S.instrument] || [])];
   for (const n of list) {
     const b = el('button', n === (LS.who || 'Any') ? 'on' : '', n);
