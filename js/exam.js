@@ -3,7 +3,7 @@
 // is (ex) beside its music (m); tapping it opens a small chooser with the music as it will look, and
 // whatever is chosen is spelled the way a musician writes it (a minor third above B is D, not C𝄪;
 // every bar of a rhythm adds up to its time signature).
-import { engrave, drawMusic, midiOf, majorFifths } from './engrave.js';
+import { engrave, drawMusic, midiOf, majorFifths, keyAccs, CLEFS, parsePitch, pitchStr } from './engrave.js';
 import { rhythm } from './edlayouts.js';
 import { tr } from './i18n.js';
 import { noteName } from './scaledlg.js';
@@ -192,6 +192,67 @@ export function exName(ex) {
   }
 }
 
+// ---------- changing a melody or a rhythm by touch ----------
+// The notes as a list (a bar line, a new line, or a note or rest with its length, dot, tie, stem,
+// words, and whether it is in a triplet), and back to the line of text, the quavers and semiquavers
+// beamed beat by beat as a musician writes them.
+export function exItems(ex) {
+  const out = []; let trip = false;
+  const str = ex.kind === 'rhythm' ? ex.r : ex.s;
+  for (let tok of String(str || '').trim().split(/\s+/)) {
+    if (!tok) continue;
+    if (BARS.has(tok)) { out.push({ bar: tok }); continue; }
+    if (tok === '/') { out.push({ brk: 1 }); continue; }
+    const t3 = /^3\[/.test(tok); if (t3) trip = true;
+    const close = /\](\{[^}]*\})?$/.test(tok);
+    if (ex.kind === 'rhythm') {
+      tok = tok.replace(/^3?\[/, '').replace(/\]$/, '');
+      const tie = tok.endsWith('~'); if (tie) tok = tok.slice(0, -1);
+      const dot = tok.endsWith('.'); if (dot) tok = tok.slice(0, -1);
+      const rest = tok.startsWith('r'); if (rest) tok = tok.slice(1);
+      if (!(tok in BEATS)) return null;
+      out.push({ rest, d: tok, dot: dot ? 1 : 0, tie: tie ? 1 : 0, tu: trip ? 3 : 0 });
+    } else {
+      const r = melTok(tok); if (!r) return null; const n = r.n;
+      out.push({ rest: !!n.r, hide: n.hide ? 1 : 0, p: n.p || null, d: n.r || n.d, dot: n.dot ? 1 : 0, tie: n.tie ? 1 : 0, stem: n.stem || 0, lab: n.lab ?? null, tu: trip ? 3 : 0 });
+    }
+    if (close) trip = false;
+  }
+  return out;
+}
+export function exWrite(ex, items) {
+  const [tn, td] = String(ex.time || '4/4').split('/').map(Number);
+  const beat = td === 8 && tn % 3 === 0 ? 1.5 : td === 2 ? 2 : td === 8 ? 0.5 : 1;
+  const len = (it) => BEATS[it.d] * (it.dot ? 1.5 : 1) * (it.tu ? 2 / 3 : 1);
+  const mk = items.map(() => ({ open: '', close: '' }));
+  const beamable = (x) => x && !x.bar && !x.brk && !x.rest && !x.tu && (x.d === '8' || x.d === '16');
+  let pos = 0, i = 0;
+  while (i < items.length) {
+    const it = items[i];
+    if (it.bar || it.brk) { if (it.bar) pos = 0; i++; continue; }
+    if (it.tu) { let j = i; while (j < items.length && items[j].tu && !items[j].bar && !items[j].brk && j - i < 3) j++;
+      if (j - i > 1) { mk[i].open = '3['; mk[j - 1].close = ']'; } else items[i].tu = 0;
+      for (let k = i; k < j; k++) pos += len(items[k]); i = j; continue; }
+    if (beamable(it)) { const b0 = Math.floor(pos / beat + 1e-6); let j = i, p = pos;
+      while (j < items.length && beamable(items[j]) && Math.floor(p / beat + 1e-6) === b0) { p += len(items[j]); j++; }
+      if (j - i > 1) { mk[i].open = '['; mk[j - 1].close = ']'; }
+      pos = p; i = j; continue; }
+    pos += len(it); i++;
+  }
+  const toks = items.map((it, k) => {
+    if (it.bar) return it.bar; if (it.brk) return '/';
+    const tail = (it.dot ? '.' : '') + (it.stem ? (it.stem > 0 ? '^' : '_') : '') + (it.tie ? '~' : '') + mk[k].close;
+    if (ex.kind === 'rhythm') return mk[k].open + (it.rest ? 'r' : '') + it.d + (it.dot ? '.' : '') + (it.tie ? '~' : '') + mk[k].close;
+    const head = it.rest ? (it.hide ? 'x' : 'r') + '/' + it.d : (Array.isArray(it.p) ? it.p.join('+') : it.p) + '/' + it.d;
+    return mk[k].open + head + tail + (it.lab != null ? '{' + String(it.lab).replace(/\n/g, ',').replace(/ /g, '_') + '}' : '');
+  });
+  return toks.join(' ');
+}
+const MID_P = { treble: 'B4', bass: 'D3', alto: 'C4', tenor: 'A3' };
+// a pitch moved by steps of the scale (into the key's own sharps and flats), or put on a line or space
+function stepPitch(p, k, key) { const q = parsePitch(p); if (!q) return p; let d = q.o * 7 + q.L + k; const L = ((d % 7) + 7) % 7, o = Math.floor(d / 7); return pitchStr(L, keyAccs(key ?? 0)[L], o); }
+function pitchAt(step, clef, key) { const d = (CLEFS[clef] || CLEFS.treble).bottom + step, L = ((d % 7) + 7) % 7, o = Math.floor(d / 7); return pitchStr(L, keyAccs(key ?? 0)[L], o); }
+
 // ---------- the chooser ----------
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 function seg(items, on, pick, cls = '') {
@@ -220,12 +281,19 @@ export function openExamDialog(start) {
       const m = exMusic(ex.kind === 'chord' ? { ...ex, hide: 0, sym: 0 } : ex), L = engrave(m), dpr = Math.min(3, window.devicePixelRatio || 1);
       const W = Math.min(paper.clientWidth - 24 || 300, ex.kind === 'rhythm' || ex.kind === 'melody' ? 520 : 210), H = Math.round(W * (L.hs / L.ws));
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
-      const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.translate(W / 2, H / 2); drawMusic(g, m, W, H, '#1d1d1f');
+      const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      // (the note chosen to change: a soft mark behind it)
+      const k = Math.min(W / L.ws, H / L.hs); geo = { L, W, H, k, ox: W / 2 - (L.ws * k) / 2, oy: H / 2 - (L.hs * k) / 2 };
+      if (ed && ed.sel >= 0) { const c = colAt(ed.sel); if (c) { g.fillStyle = 'rgba(46,100,230,.16)'; const x = geo.ox + (c.x - 1.3) * k, y = geo.oy + (c.sys.base - 5) * k; g.beginPath(); g.roundRect ? g.roundRect(x, y, 2.6 * k, 6 * k, 0.6 * k) : g.rect(x, y, 2.6 * k, 6 * k); g.fill(); } }
+      g.save(); g.translate(W / 2, H / 2); drawMusic(g, m, W, H, '#1d1d1f'); g.restore();
       what.textContent = exName(ex);
       const bad = (ex.kind === 'rhythm' && (wrongBars(ex.r, ex.time) || [1]).length > 0) || (ex.kind === 'melody' && (melWrong(ex) || [1]).length > 0);
       what.classList.toggle('warn', bad); keep.disabled = bad;
     };
     const keep = el('button', 'btn primary', tr('Keep'));
+    let geo = null, ed = null;
+    // (the place of the n-th note or rest in the music drawn: its system and its middle)
+    const colAt = (n) => { if (!geo) return null; let i = 0; for (const sys of geo.L.systems) for (const c of sys.cols) { if (c.kind !== 'note' && c.kind !== 'rest') continue; if (i === n) return { x: c.x, sys }; i++; } return null; };
     // a note: its letter, its sharp or flat, and its octave
     const noteRow = (get, set, dbl = false) => {
       const wrap = el('div', 'ex-note');
@@ -254,6 +322,83 @@ export function openExamDialog(start) {
       draw();
     });
     let refresh = () => {};
+    // (the line of text, for whoever wants to type it: folded away under the buttons)
+    const typed = (...kids) => { const d = el('details', 'ex-typed'); d.append(el('summary', '', tr('Type the notes instead'))); d.append(...kids); return d; };
+    // Tap a note on the staff to choose it (tap it again higher or lower to move it there); the
+    // buttons give it another length, a dot, make it a rest, move it a step, sharpen or flatten it,
+    // add a note after it, take it away, or add a bar at the end.
+    function touchEditor(inp) {
+      const mel = ex.kind === 'melody';
+      ed = { sel: -1 };
+      const items = () => exItems(ex) || [];
+      const notesOf = (its) => its.map((x, i) => (x.bar || x.brk ? -1 : i)).filter((i) => i >= 0);
+      const commit = (its, sel) => { const str = exWrite(ex, its); if (mel) ex.s = str; else ex.r = str; inp.value = str; ed.sel = sel; draw(); sync(); };
+      const cur = () => { const its = items(), ns = notesOf(its); return { its, ns, i: ns[ed.sel] ?? -1 }; };
+      const lastPitch = (its, before) => { for (let j = before; j >= 0; j--) if (its[j] && its[j].p) return Array.isArray(its[j].p) ? its[j].p[0] : its[j].p; return MID_P[ex.clef || 'treble'] || 'B4'; };
+      const wrap = el('div', 'ex-touch');
+      const hint = el('p', 'hint', tr(mel ? 'Tap a note to change it. Tap it again higher or lower to move it there.' : 'Tap a note to change it.'));
+      const g1 = el('div', 'ex-tools'), g2 = el('div', 'ex-tools'), g3 = el('div', 'ex-tools');
+      const DUR = [['w', '\uE1D2', 'Whole'], ['h', '\uE1D3', 'Half'], ['q', '\uE1D5', 'Quarter'], ['8', '\uE1D7', 'Eighth'], ['16', '\uE1D9', 'Sixteenth']];
+      const btn = (label, f, cls = '', aria = '') => { const b = el('button', 'btn small ' + cls, label); b.type = 'button'; if (aria) b.setAttribute('aria-label', tr(aria)); b.addEventListener('click', f); return b; };
+      const durB = DUR.map(([d, gch, name]) => { const b = btn(gch, () => { const c = cur(); if (c.i < 0) return; c.its[c.i] = { ...c.its[c.i], d, ...(d === 'w' || d === '16' ? { dot: 0 } : {}) }; commit(c.its, ed.sel); }, 'mus-b', name); b.dataset.d = d; b.setAttribute('translate', 'no'); return b; });
+      const dotB = btn('\uE1E7', () => { const c = cur(); if (c.i < 0) return; c.its[c.i] = { ...c.its[c.i], dot: c.its[c.i].dot ? 0 : 1 }; commit(c.its, ed.sel); }, 'mus-b', 'Dotted');
+      const restB = btn(tr('Rest'), () => { const c = cur(); if (c.i < 0) return; const it = c.its[c.i];
+        c.its[c.i] = it.rest ? { ...it, rest: false, hide: 0, p: it.p || lastPitch(c.its, c.i - 1) } : { ...it, rest: true, tie: 0 }; commit(c.its, ed.sel); });
+      g1.append(...durB, dotB, restB);
+      const move = (k) => { const c = cur(); if (c.i < 0 || c.its[c.i].rest) return; const it = c.its[c.i];
+        c.its[c.i] = { ...it, p: Array.isArray(it.p) ? it.p.map((q) => stepPitch(q, k, ex.key)) : stepPitch(it.p, k, ex.key) }; commit(c.its, ed.sel); };
+      const acc = (a) => { const c = cur(); if (c.i < 0 || c.its[c.i].rest) return; const it = c.its[c.i];
+        const f = (q) => { const z = parsePitch(q); return !z ? q : a === 0 && keyAccs(ex.key ?? 0)[z.L] ? LET[z.L] + 'n' + z.o : pitchStr(z.L, a, z.o); };
+        c.its[c.i] = { ...it, p: Array.isArray(it.p) ? it.p.map(f) : f(it.p) }; commit(c.its, ed.sel); };
+      if (mel) g2.append(btn('▲', () => move(1), '', 'Higher'), btn('▼', () => move(-1), '', 'Lower'), btn('♭', () => acc(-1), 'acc'), btn('♮', () => acc(0), 'acc'), btn('♯', () => acc(1), 'acc'));
+      const prevB = btn('‹', () => { const c = cur(); if (ed.sel > 0) { ed.sel--; draw(); sync(); } void c; }, '', 'Previous note');
+      const nextB = btn('›', () => { const c = cur(); if (ed.sel < c.ns.length - 1) { ed.sel++; draw(); sync(); } }, '', 'Next note');
+      const addB = btn(tr('Add a note'), () => { const c = cur(); const at = c.i < 0 ? c.its.length : c.i + 1; const src = c.i >= 0 ? c.its[c.i] : { d: 'q' };
+        const n = { rest: false, d: src.d || 'q', dot: src.dot || 0, tie: 0, stem: 0, lab: null, tu: 0, ...(mel ? { p: src.p && !src.rest ? (Array.isArray(src.p) ? src.p[0] : src.p) : lastPitch(c.its, at - 1) } : {}) };
+        c.its.splice(at, 0, n); commit(c.its, notesOf(c.its).indexOf(at)); });
+      const delB = btn(tr('Delete'), () => { const c = cur(); if (c.i < 0 || c.ns.length < 2) return; c.its.splice(c.i, 1);
+        // (two bar lines left side by side: one goes)
+        for (let j = c.its.length - 1; j > 0; j--) if (c.its[j].bar === '|' && c.its[j - 1].bar) c.its.splice(j, 1);
+        commit(c.its, Math.max(0, ed.sel - 1)); }, 'danger');
+      const barB = btn(tr('Add a bar'), () => { const its = cur().its;
+        // (before the closing bar line, if there is one)
+        let end = its.length; if (end && its[end - 1].bar && its[end - 1].bar !== '|') end--;
+        const ins = []; if (end > 0 && !its[end - 1].bar) ins.push({ bar: '|' });
+        // (an empty bar: rests that fill it, ready to be made notes)
+        const first = end + ins.length;
+        let left = barLen(ex.time || '4/4');
+        // (a whole bar's rest where a bar is four crotchets long, as music is written)
+        if (left === 4) { ins.push({ rest: true, d: 'w', dot: 0, tie: 0, tu: 0, lab: null, stem: 0 }); left = 0; }
+        for (const [d, v, dot] of [['h', 3, 1], ['h', 2, 0], ['q', 1.5, 1], ['q', 1, 0], ['8', 0.5, 0], ['16', 0.25, 0]]) while (left >= v - 1e-6) { ins.push({ rest: true, d, dot, tie: 0, tu: 0, lab: null, stem: 0 }); left -= v; }
+        its.splice(end, 0, ...ins);
+        commit(its, notesOf(its).indexOf(first)); });
+      g3.append(prevB, nextB, addB, delB, barB);
+      wrap.append(hint, g1); if (mel) wrap.append(g2); wrap.append(g3);
+      const sync = () => { const c = cur(); const it = c.i >= 0 ? c.its[c.i] : null;
+        for (const b of durB) b.classList.toggle('on', !!it && it.d === b.dataset.d);
+        dotB.classList.toggle('on', !!it && !!it.dot); restB.classList.toggle('on', !!it && !!it.rest);
+        for (const b of [...wrap.querySelectorAll('button')]) if (b !== addB && b !== barB) b.disabled = !it; };
+      cv.addEventListener('pointerdown', (e) => {
+        if (!geo) return; e.preventDefault();
+        const r = cv.getBoundingClientRect(), mx = (e.clientX - r.left - geo.ox) / geo.k, my = (e.clientY - r.top - geo.oy) / geo.k;
+        let best = -1, bd = 1e9, bsys = null, i = 0;
+        for (const sys of geo.L.systems) for (const c of sys.cols) { if (c.kind !== 'note' && c.kind !== 'rest') continue;
+          const inSys = my >= sys.y0 && my <= sys.y1, d = Math.abs(c.x - mx) + (inSys ? 0 : 1000);
+          if (d < bd) { bd = d; best = i; bsys = sys; } i++; }
+        if (best < 0) return;
+        const again = best === ed.sel;
+        ed.sel = best;
+        // (tapped again, higher or lower: the note goes there)
+        if (again && mel && bsys) { const c = cur(); const it = c.its[c.i];
+          const step = Math.round(2 * (bsys.base - my)), p = pitchAt(step, ex.clef || 'treble', ex.key);
+          if (it) { c.its[c.i] = { ...it, rest: false, hide: 0, p: Array.isArray(it.p) && !it.rest ? it.p : p }; if (!Array.isArray(it.p) || it.rest) { commit(c.its, best); return; } } }
+        draw(); sync();
+      });
+      cv.style.touchAction = 'none'; cv.style.cursor = 'pointer';
+      requestAnimationFrame(() => { ed.sel = notesOf(items()).length - 1; draw(); sync(); });
+      inp.addEventListener('input', () => { const n = notesOf(items()).length; if (ed.sel >= n) ed.sel = n - 1; sync(); });
+      return wrap;
+    }
     if (ex.kind === 'chord') {
       body.append(field('Root', noteRow(() => ex.root, (n) => { ex.root = n; })));
       // (triads, and the sevenths too where the paper has them: a chord symbol or a seventh chord)
@@ -301,7 +446,7 @@ export function openExamDialog(start) {
       const ts = seg(['2/4', '3/4', '4/4', '2/2', '3/8', '6/8', '9/8', '12/8'].map((v) => [v, v]), ex.time, (v) => { ex.time = v; if ((wrongBars(ex.r, ex.time) || [1]).length) { ex.r = newRhythm(ex.time, bars()); inp.value = ex.r; } draw(); });
       const help = el('p', 'hint', tr('w whole · h half · q quarter · 8 eighth · 16 sixteenth · a dot after for dotted · r before for a rest · [ ] beamed · 3[ ] a triplet · | a bar line'));
       const row = el('div', 'ex-row'); row.append(inp, nw);
-      body.append(field('Time', ts), field('Rhythm', row), help);
+      body.append(touchEditor(inp), field('Time', ts), typed(field('Rhythm', row), help));
     } else if (ex.kind === 'melody') {
       // the notes as a line of text, the key, the time and the clef (the notes keep their pitches)
       const inp = el('textarea'); inp.className = 'ex-rhythm ex-melody'; inp.rows = 3; inp.value = ex.s; inp.spellcheck = false; inp.autocomplete = 'off'; inp.setAttribute('translate', 'no');
@@ -314,7 +459,7 @@ export function openExamDialog(start) {
       if (ex.time && !times.includes(ex.time)) times.push(ex.time);
       const ts = seg(times.map((v) => [v, v]), ex.time, (v) => { ex.time = v; draw(); });
       const help = el('p', 'hint', tr('Each note: its name and octave, / and its length (D4/q, F#4/h., Bb3/8) · r/q a rest · C4+E4+G4/h a chord · [ ] beamed · 3[ ] a triplet · ~ a tie · | a bar line · |. the end'));
-      body.append(field('Notes', inp), help, field('Key', sel), field('Time', ts), field('Clef', clefSeg()));
+      body.append(touchEditor(inp), typed(field('Notes', inp), help), field('Key', sel), field('Time', ts), field('Clef', clefSeg()));
     }
     const row = el('div', 'ask-row'), no = el('button', 'btn', tr('Cancel'));
     row.append(no, keep); box.append(row); back.append(box); document.body.append(back);
