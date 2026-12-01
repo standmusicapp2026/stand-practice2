@@ -223,12 +223,12 @@ async function addScore(opt = {}) {
     busy(null);
     stackLines();
     saveSoon(); renderSide(); renderTimeline(); frame();
-    // first the line looked over (its bars, and what is shown of it), then lined up with the playing
-    reviewLine(o, () => {
-      o.reviewed = true; saveSoon(); renderSide();
-      if (ST.pcm) { if (second && scoreLines().length === 2) syncBoth(); else autoSync(o); }
-      else { ST.tab = 'timing'; renderSide(); D.toast(`${o.layout.bars.length} bars. Tap along to line them up with the video.`, 4500); }
-    });
+    // straight on to the playing: the bars as Stand found them and the line cleaned by itself (no
+    // screen to look over first). To check the bars or wipe something more away: the score panel's
+    // "Check the bars and cleaning", any time later
+    o.reviewed = true; saveSoon(); renderSide();
+    if (ST.pcm) { if (second && scoreLines().length === 2) syncBoth(); else autoSync(o); }
+    else { ST.tab = 'timing'; renderSide(); D.toast(`${o.layout.bars.length} bars. Tap along to line them up with the video.`, 4500); }
   } catch (err) { console.error(err); busy(null); D.toast('That part of the score could not be read.'); }
 }
 // The score's lines on the video: one, or two (a part on each). A second line looks like the first
@@ -477,7 +477,7 @@ async function prepareOverlay(o) {
 async function buildStrip(o) {
   const st = await buildStripRaw(o);
   // the music made clean for the video: deep black ink, white paper, smooth sharp edges, enough pixels
-  if ((globalThis.__cleanStrip ?? 1) && o.layout.sp) try { const s0 = o.layout.segs && o.layout.segs[0]; cleanStrip(st, o.layout.sp, s0 && s0.staff !== undefined ? ((s0.dy ?? 0) + s0.staff) * (st.k || 1) : null); } catch (e) { console.warn('clean strip', e); }
+  if ((globalThis.__cleanStrip ?? 1) && o.layout.sp) try { const s0 = o.layout.segs && o.layout.segs[0]; cleanStrip(st, o.layout.sp, s0 && s0.staff !== undefined ? ((s0.dy ?? 0) + s0.staff) * (st.k || 1) : null, spaceWanted(o)); } catch (e) { console.warn('clean strip', e); }
   return st;
 }
 // The line of music cleaned, as an engraver's print looks: deep ink, white paper, every outline smooth.
@@ -601,7 +601,21 @@ function gblur(src, W, H, sig) {
   for (let q = 0; q < 3; q++) { boxBlur(out, t, W, H, r, true); boxBlur(t, out, W, H, r, false); }
   return out;
 }
-function cleanStrip(st, sp0, top0 = null) {
+// How many pixels a staff space should have in the line kept for the video: as many as the finished
+// video shows it with (its size, how many bars at a time), so it is never drawn bigger than it was
+// made — between 30 (as before) and 46 (more costs memory and time on the iPad)
+function spaceWanted(o) {
+  try {
+    const L = o.layout, n = L.bars.length; if (!L.sp || !n) return 30;
+    const f = FORMATS[ST.P && ST.P.format] || FORMATS['9:16'], W = f[0] || 1920;
+    const band = o.band !== false && (o.mode || 'scroll') === 'scroll';
+    const boxW = band ? W : W * (o.size || 0.9);
+    const view = o.mode === 'static' || o.mode === 'lines' ? L.width / Math.max(1, (L.segs || []).length) : (L.width / n) * Math.max(1, o.perView || 4);
+    const want = (boxW / Math.max(1, view)) * L.sp * (globalThis.__spaceK ?? 1);
+    return Math.max(30, Math.min(globalThis.__spaceMax ?? 46, want));
+  } catch { return 30; }
+}
+function cleanStrip(st, sp0, top0 = null, want = 30) {
   const T0 = performance.now(), __TM = (globalThis.__cleanT = []);
   const src = st.canvas, W0 = src.width, H0 = src.height, k0 = st.k || 1;
   const sp = sp0 * k0;
@@ -616,7 +630,7 @@ function cleanStrip(st, sp0, top0 = null) {
     st.squares = Math.min(1, Math.max(0, (0.6 - mid / Math.max(1, ink)) / 0.4)); }
   const LIMIT = /iPhone|iPod/.test(navigator.userAgent) ? 8e6 : 14e6;
   // bigger: a staff space of about 30 pixels (and more where the scan's dots are coarse)
-  let f = Math.min(4, Math.max(1, 30 / sp));
+  let f = Math.min(4, Math.max(1, want / sp));
   f = Math.min(f, Math.sqrt(LIMIT / (W0 * H0)), 32000 / W0);
   if (f < 1.08) f = 1;
   const W = Math.round(W0 * f), H = Math.round(H0 * f), spF = sp * f;
@@ -833,12 +847,15 @@ function cleanStrip(st, sp0, top0 = null) {
   // solid ink, white paper, a narrow smooth edge (about a pixel and a half of the line as drawn). A thin
   // stroke (a slur's end, a hairline of a digit or a letter) is fainter than a wide one once smoothed: it is
   // judged by its own darkness nearby, at half of it, so it keeps its printed width instead of breaking up.
-  const half = 0.09, A = new Float32Array(N);
+  // (the edge about a pixel and a half wide however the line was smoothed: soft enough to stay smooth
+  // when the line is shown a little bigger, never a hard step from paper to ink)
+  const half = (globalThis.__edgeW ?? 1) ? Math.min(0.2, Math.max(0.09, 1.5 / (5.01 * sig))) : 0.09, A = new Float32Array(N);
   let peak = null;
   if (globalThis.__halfPeak ?? 1) { peak = maxFilter(dk, W, H, Math.max(2, Math.round(0.12 * spF))); }
   for (let i = 0; i < N; i++) {
     const mid = peak ? Math.min(0.5, Math.max(0.2, 0.5 * peak[i])) : 0.5;
-    let a = (dk[i] - (mid - half)) / (2 * half); a = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
+    const lo = Math.max(0.08, mid - half), hi = mid + half;
+    let a = (dk[i] - lo) / (hi - lo); a = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
     A[i] = peak && peak[i] < 0.28 ? 0 : a;
   }
   __TM.push(['peak', Math.round(performance.now() - T0)]);
@@ -882,7 +899,7 @@ function cleanStrip(st, sp0, top0 = null) {
   src.width = src.height = 0;
   st.canvas = c; st.k = k0 * f; st.grain = grain;
   if (st.mask) st.mask.width = st.mask.height = 0;
-  st.mask = inkMask(c); st.tinted && st.tinted.clear();
+  st.mask = inkMask(c); st.tinted && st.tinted.clear(); dropMips(st);
   globalThis.__cleanMs = Math.round(performance.now() - T0);
   globalThis.__cleanInfo = { soft: +soft.toFixed(2), lost: +st.lost.toFixed(4), made: +st.made.toFixed(4), gentle: st.gentle, deblur: !!isSoft, staff: ls.length };
 }
@@ -946,7 +963,7 @@ function applyErase(st, strokes) {
   if (needOrig) { orig = document.createElement('canvas'); orig.width = st.canvas.width; orig.height = st.canvas.height; orig.getContext('2d').drawImage(st.canvas, 0, 0); }
   for (const k of strokes) paintStroke(st.canvas, k, orig);
   if (orig) orig.width = orig.height = 0;
-  inkMask(st.canvas, st.mask); st.tinted.clear();
+  inkMask(st.canvas, st.mask); st.tinted.clear(); dropMips(st);
 }
 // The long line, laid straight and whole. Every mark on the picture (a note, a slur, a dynamic, a
 // fingering) is a piece of ink: each piece goes with the line of music it belongs to (the staff it
@@ -1231,6 +1248,25 @@ function straightStrip(L, bmp) {
   // the ink alone: dark becomes opaque, paper becomes clear
   return { canvas: c, mask: inkMask(c), tinted: new Map(), k: K };
 }
+// The line at the size it is drawn: itself, or a copy halved once or more (each halving averages four
+// pixels into one: no stairs, no broken thin lines). Kept with the line, made when first needed.
+function stripLevel(st, img, px) {
+  if ((globalThis.__stripMips ?? 1) === 0 || !(px > 0) || px >= 0.7) return img;
+  // (the smallest copy still at least as big as what is drawn from it)
+  const L = Math.min(5, Math.floor(Math.log2(1 / px) + 1e-6));
+  if (L <= 0) return img;
+  if (!st.mips) st.mips = new Map();
+  let lv = st.mips.get(img);
+  if (!lv || lv.w !== img.width || lv.h !== img.height) { lv = { w: img.width, h: img.height, c: [img] }; st.mips.set(img, lv); }
+  while (lv.c.length <= L) {
+    const a = lv.c[lv.c.length - 1], c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(a.width / 2)); c.height = Math.max(1, Math.round(a.height / 2));
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(a, 0, 0, c.width, c.height); lv.c.push(c);
+  }
+  return lv.c[L];
+}
+function dropMips(st) { if (st && st.mips) { for (const lv of st.mips.values()) for (const c of lv.c.slice(1)) c.width = c.height = 0; st.mips.clear(); } }
 function tintedMask(st, color) {
   if (st.tinted.has(color)) return st.tinted.get(color);
   const t = document.createElement('canvas'); t.width = st.mask.width; t.height = st.mask.height;
@@ -1858,6 +1894,11 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
   // (the playing may also pass three steps at a moment anywhere, at a price: a pace that jumps — a
   // slow opening, then quick — more than the steps held to the pace allow. Only when every pace is
   // tried: at the one pace the key is first looked for, a slow piece would rush through its page)
+  // (the playing may end before the page does — a take of the first lines with the whole page chosen,
+  // or a recording cut while the music plays: the page's steps not played are left, at a price each,
+  // instead of the whole page squeezed into what was recorded. Only when every pace is tried)
+  const cutNow = cutTail != null && fr0[fr0.length - 1].t >= cutTail - 0.05;
+  const CS = !fast3 ? 0 : cutNow ? (globalThis.__cutStop ?? 0.5) : (globalThis.__stopAll ?? 0.5), E = CS > 0 ? new Float32Array(n + 1).fill(1e9) : null, EJ = E ? new Int32Array(n + 1) : null;
   const F3 = fast3 && (globalThis.__fast3 ?? 1), F3P = globalThis.__fast3P ?? 0.1, SP2 = globalThis.__stepP2 ?? 0, SP3 = globalThis.__stepP3 ?? 0;
   for (let j = 0; j <= m; j++) D1[j] = j * SKIP * 0.5;   // (the music may begin later)
   const pk = sn.pick || 0;   // (a pickup: the playing may begin at its notes, the bar's start unplayed)
@@ -1881,13 +1922,26 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
       D0[j] = v; P[i * W + j] = how;
     }
     const t = D3; D3 = D2; D2 = D1; D1 = D0; D0 = t;
+    if (E) {
+      if (cutNow) { E[i] = D1[m]; EJ[i] = m; }
+      else { let bv = 1e9, bjj = m; for (let j2 = 1; j2 <= m; j2++) { const v = D1[j2] + (m - j2) * SKIP * 0.5; if (v < bv) { bv = v; bjj = j2; } } E[i] = bv; EJ[i] = bjj; }
+    }
   }
   // (a recording cut while the music plays: what sounds after the page's end is the music going on, so
   // leaving it out costs less — else the last bars are drawn out over it)
   const TK = cutTail != null && fr0[fr0.length - 1].t >= cutTail - 0.05 ? (globalThis.__cutSkip ?? 1) : 1;
   let bj = m, bc = 1e9; for (let j = 1; j <= m; j++) { const v = D1[j] + (m - j) * SKIP * 0.5 * TK; if (v < bc) { bc = v; bj = j; } }
+  let iE = n;
+  // (only where what was played fits clearly better than the whole page does at this pace: a page squeezed
+  // into a recording that stopped early fits badly all along; a key or a pace that is wrong fits
+  // badly anyway, and is never made to look better by playing less of the page)
+  if (E) { const full = bc / n, Q = globalThis.__stopQ ?? 0.75;
+    for (let i2 = Math.max(PSTEPS * 2, Math.ceil(n * (globalThis.__stopMin ?? 0.35))); i2 <= n - Math.max((globalThis.__stopBars ?? 2) * PSTEPS, n * (globalThis.__stopLeft ?? 0.2)); i2++) {
+      if (E[i2] / i2 > Q * full) continue;
+      const v = E[i2] + (n - i2) * CS; if (v < bc) { bc = v; iE = i2; bj = EJ[i2]; }
+    } }
   const at = new Float64Array(n).fill(-1), sc = new Float32Array(n);
-  let i = n, j = bj, cells = 0;
+  let i = iE, j = bj, cells = 0;
   while (i > 0 && j > 0) {
     at[i - 1] = fr[j - 1].t; sc[i - 1] = rows[i - 1][j - 1];
     const h = P[i * W + j];
@@ -1910,7 +1964,12 @@ function pacedSalience(sn, nb, fr0, pace, onw, anch, fast3) {
   if (anch) for (const a of anch) if (a.k >= 0 && a.k <= nb) pts.push({ k: a.k, f: 0, t: a.t, w: 40 });
   const T = smoothFit(pts, nb, globalThis.__sfLam ?? 0.08);
   if (T && anch) fixAnchors(T, anch, nb);
-  return T ? { T, at, sc, cost: per, costN: bc / n, heard: heard / Math.max(1, notes) } : null;
+  // (the page left unfinished: the bars not played go on at the pace of those played)
+  if (T && iE < n) {
+    const kP = Math.max(1, Math.floor(iE / PSTEPS)), d = []; for (let k = 0; k < kP; k++) d.push(T[k + 1] - T[k]); d.sort((a, b) => a - b);
+    const md = Math.max(0.12, d[d.length >> 1] || 1); for (let k = kP + 1; k <= nb; k++) T[k] = T[k - 1] + md;
+  }
+  return T ? { T, at, sc, cost: per, costN: bc / n, heard: heard / Math.max(1, notes), stop: iE <= n - PSTEPS } : null;
 }
 // Following the playing by what sounds at each pitch: the clef and the key the instrument sounds in
 // tried (as written, an octave either way, a B-flat or E-flat instrument...), and the pace; the best
@@ -3177,17 +3236,24 @@ function drawScore(g, W, H, o, t) {
   const x = cx - boxW / 2, y = cy - boxH / 2;
   // only the part of the strip that exists (an endless line starts and ends in blank paper)
   const sx0 = Math.max(0, vx0), sx1 = Math.min(L.width, vx1);
-  const blit = joint ? (img) => {
+  // (the line is kept large, and is drawn much smaller on the video and the screen: it is taken from a
+  // copy halved as often as needed, each halving averaging its pixels, so the music comes out smooth and
+  // sharp — drawn down several times in one step, WebKit took a pixel here and there, and the edges
+  // came out in stairs, thin lines broken)
+  const dev = (() => { try { const m = g.getTransform(); return Math.hypot(m.a, m.b) || 1; } catch { return 1; } })();
+  const level = (img) => { const lv = stripLevel(st, img, (boxH / (vh * SK)) * dev); return [lv, lv.width / img.width]; };
+  const blit = joint ? (img0) => {
     // bar by bar, each into its place on the shared grid (cut at the edges of the view)
+    const [img, r] = level(img0), K2 = SK * r;
     const ja = g.globalAlpha; g.globalAlpha = ja * inkA;
     bars.forEach((bb, k) => {
       const c0 = joint.cx[k], c1 = c0 + joint.cw[k], d0 = Math.max(c0, vx0), d1 = Math.min(c1, vx1);
       if (d1 <= d0) return;
       const s0 = bb.x0 + ((d0 - c0) / (c1 - c0)) * (bb.x1 - bb.x0), s1 = bb.x0 + ((d1 - c0) / (c1 - c0)) * (bb.x1 - bb.x0);
-      if (s1 - s0 > 0.5) g.drawImage(img, s0 * SK, 0, (s1 - s0) * SK, vh * SK, x + (d0 - vx0) * scale, y, (d1 - d0) * scale, boxH);
+      if (s1 - s0 > 0.5) g.drawImage(img, s0 * K2, 0, (s1 - s0) * K2, Math.min(img.height, vh * K2), x + (d0 - vx0) * scale, y, (d1 - d0) * scale, boxH);
     });
     g.globalAlpha = ja;
-  } : (img) => { if (sx1 > sx0 && inkA > 0.001) { const a0 = g.globalAlpha; g.globalAlpha = a0 * inkA; g.drawImage(img, sx0 * SK, 0, (sx1 - sx0) * SK, vh * SK, x + (sx0 - vx0) * scale, y, (sx1 - sx0) * scale, boxH); ; g.globalAlpha = a0; } };
+  } : (img0) => { if (sx1 > sx0 && inkA > 0.001) { const [img, r] = level(img0), K2 = SK * r; const a0 = g.globalAlpha; g.globalAlpha = a0 * inkA; g.drawImage(img, sx0 * K2, 0, Math.min(img.width - sx0 * K2, (sx1 - sx0) * K2), Math.min(img.height, vh * K2), x + (sx0 - vx0) * scale, y, (sx1 - sx0) * scale, boxH); g.globalAlpha = a0; } };
   o._box = { x: x - pad, y: y - pad, w: boxW + pad * 2, h: boxH + pad * 2, W, H };
   g.save(); g.globalAlpha = (o.opacity ?? 1) * alpha;
   if (o.look !== 'lines') {
@@ -3853,7 +3919,10 @@ function renderScoreTab(side) {
   side.append(place);
   const line = sec('The line of music');
   if (o.reviewed) {
-    line.append(el('p', 'hint', 'Its bars and what it shows were looked over when it was chosen. To look again, choose the score again.'));
+    line.append(el('p', 'hint', 'Stand found its bars and cleaned it when it was chosen. To see where each bar begins, or to wipe away something more:'));
+    const ck = el('button', 'btn'); ck.id = 'stCheckLine'; ck.append(el('span', '', 'Check the bars and cleaning'));
+    ck.addEventListener('click', () => checkLine(o));
+    line.append(ck);
     const again = el('button', 'btn'); again.append(el('span', '', 'Choose the score again'));
     again.addEventListener('click', () => addScore(o.line === 2 ? { second: true } : {}));
     line.append(again);
@@ -3976,8 +4045,8 @@ function renderTimingTab(side) {
     nudgeBar(o, k, clamp(v, lo, hi) - T[k], { stay: true }); });
   bs.append(atLine);
   bs.append(el('p', 'hint', 'Tap a bar on the timeline to choose it, or drag its start there. Hold still a moment on it to look closer.'));
-  if (!o.reviewed) { const eb = el('button', 'btn small ghost'); eb.append(el('span', '', 'A bar missing, or one too many? Edit the bars'));
-    eb.addEventListener('click', () => openBars(o)); bs.append(eb); }
+  { const eb = el('button', 'btn small ghost'); eb.append(el('span', '', 'A bar missing, or one too many? Edit the bars'));
+    eb.addEventListener('click', () => (o.reviewed ? checkLine(o) : openBars(o))); bs.append(eb); }
   if (show('bar')) side.append(bs);
 }
 const fmt2 = (s) => { const neg = s < 0; s = Math.abs(s); const m = Math.floor(s / 60), r = s - m * 60; return (neg ? '−' : '') + m + ':' + r.toFixed(2).padStart(5, '0'); };
@@ -4130,6 +4199,12 @@ function renderFormat(side) {
 function reviewLine(o, then) {
   const rv = { review: true, then, go: (v) => (v === 'clean' ? openEraser(o, rv) : openBars(o, rv)) };
   openBars(o, rv);
+}
+// (later, from the score panel: the same two views, for the line as it is now; Done goes back to the
+// Studio — the bars left as they were keep their times, as when the bars are edited)
+function checkLine(o) {
+  pause();
+  reviewLine(o, () => { saveSoon(); renderSide(); renderTimeline(); frame(); });
 }
 const reviewSwitch = (rv, now, save) => seg([['bars', 'Bars'], ['clean', 'Clean']], now, (v) => { if (v === now) return; save(); rv.go(v); });
 async function openEraser(o, rv = null) {
@@ -4859,10 +4934,9 @@ async function exportNative({ share = true, noOver = false } = {}) {
     if (isVideo) {
       const vf = await db.get('files', 'video:' + ST.take.id);
       if (vf && vf.path) { post({ op: 'src', part: 'path', path: vf.path }); srcInfo = await outNext(id, ['src']); }
-      else if (vf && vf.data) {
-        srcInfo = await outUpload(id, 'src', vf.data, ST.take.mime && /mp4/.test(ST.take.mime) ? 'v.mp4' : 'v.mov');
-        if (srcInfo.fps > 1) fps = Math.max(24, Math.min(60, Math.round(srcInfo.fps)));
-      }
+      else if (vf && vf.data) srcInfo = await outUpload(id, 'src', vf.data, ST.take.mime && /mp4/.test(ST.take.mime) ? 'v.mp4' : 'v.mov');
+      // (the video's own frame rate, wherever it is kept: a video kept as a file of the app was made at 30)
+      if (srcInfo && srcInfo.fps > 1) fps = Math.max(24, Math.min(60, Math.round(srcInfo.fps)));
     }
     if (cancelled) return false;
     // (the film at the video's own frame rate)
