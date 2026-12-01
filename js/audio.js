@@ -424,6 +424,9 @@ export async function acquireMic() {
   if (micStream && micStream.getAudioTracks().some((t) => t.readyState !== 'live')) { micStream = null; micSource = null; }
   if (micSource && micSource.context !== c) { try { micSource = c.createMediaStreamSource(micStream); } catch { micStream = null; micSource = null; } }
   if (micSource) return micSource;
+  // (a video playing: the microphone waits until it stops — see videoHoldsMic)
+  while (videoHold) { await videoHold; }
+  if (micSource) return micSource;
   if (!micPending) {
     setSession('play-and-record'); micAskedAt = performance.now(); micChangedAt = micAskedAt; alog('microphone opening');
     micPending = navigator.mediaDevices.getUserMedia({
@@ -480,6 +483,24 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
   if (micStream && softOut()) { setTimeout(() => { closeMicNow(); setTimeout(() => softIn(260), 220); }, 45); }
   else closeMicNow();
 });
+// A video playing (Listen): the microphone is put down until it stops. Open, it turns Bluetooth
+// headphones to their telephone sound — the video under water — and their own microphone hears
+// the video, and the tuner goes wild. The tuner and the rest wait, then listen again by themselves.
+let videoHold = null, videoFree = null;
+export function videoHoldsMic(on) {
+  if (on && !videoHold) {
+    videoHold = new Promise((r) => { videoFree = r; });
+    if (micStream) {
+      alog('microphone put down for a video');
+      micStream.getTracks().forEach((t) => t.stop());
+      try { micSource.disconnect(); } catch {}
+      micStream = null; micSource = null; clearTimeout(micLinger);
+      setSession('playback'); afterMicChange('closed');
+      if (micUsers > 0) window.dispatchEvent(new Event('stand-mic-lost'));
+    }
+  } else if (!on && videoHold) { const f = videoFree; videoHold = null; videoFree = null; f(); }
+}
+export const micWaitsForVideo = () => !!videoHold;
 export function closeMicNow() {
   clearTimeout(micLinger);
   if (micUsers === 0 && micStream) {

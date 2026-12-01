@@ -3126,7 +3126,24 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
 .ex-typed > summary { cursor: pointer; color: var(--muted, #6b7280); font-size: 14px; padding: 6px 0; }
 .ex-dlg .sd-paper canvas { touch-action: none; }
 
-/* the text bar's undo and redo, at its start, as in Pages and Keynote */
-.tb-bar .tb-hist { width: 36px; padding: 0; justify-content: center; }
-.tb-bar .tb-hist svg { width: 19px; height: 19px; }
-.tb-bar .tb-hist:disabled { opacity: .35; }
+/* in a notebook, undo and redo live at the top with Designs, Text, Photo… always there — not on the
+   tools bar, nor on the text bar */
+#score.nbmode #inkUndo, #score.nbmode #inkRedo { display: none; }
+.tb-btn.nb-hist:disabled { opacity: .35; }
+#score.nbmode .tb-btn.nb-hist + .tb-btn.nb-hist { margin-right: 10px; }
+
+/* the text bar fits the screen, never dragged sideways: the font's name in full; on a narrower iPad
+   the quick colours and Spacing go — the colour button and the panel's own tabs (Effects, Spacing…)
+   still reach them all */
+.tb-bar > * { flex: none; }
+.tb-bar .tb-font { min-width: 64px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; line-height: 34px; }
+@media (max-width: 1100px) {
+  .tb-bar #tbQuick, .tb-bar #tbSpacing { display: none; }
+  .tb-bar .btn.small { padding: 0 8px; }
+  .tb-bar { gap: 2px; }
+}
+@media (max-width: 760px) {
+  .tb-bar .tb-font { max-width: 78px; }
+  .tb-bar .btn.small { padding: 0 7px; }
+  .tb-bar .sep { margin: 0 1px; }
+}
