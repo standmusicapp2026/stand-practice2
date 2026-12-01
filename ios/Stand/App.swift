@@ -234,7 +234,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         for name in ["standShare", "standOpen", "standDone", "standFace", "standTap", "standScan", "standVideo", "standAudio", "standRecognize", "standOrientation", "standSave", "standBusy", "standDiag", "standAwake", "standPickFolder", "standMotion", "standVideoIn", "standVideoOut", "standMedia", "standCutout"] {
             config.userContentController.add(self, name: name)
         }
-        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, pickAny: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', build: '\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
+        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, pickAny: 1, pickStart: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', build: '\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
         config.userContentController.addUserScript(WKUserScript(source: caps, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.websiteDataStore = .default()
 
@@ -580,7 +580,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             if let t = body["testPath"] as? String { StandFolderImport.shared.pickForTest(t) { [weak self] list in self?.send("standFolder", list) }; return }
             // (files: any kind can be chosen — PDFs, pictures, forScore's .4sc and .4sb, .zip —
             // nothing shown greyed out; they come in as if they were a folder)
-            if body["any"] as? Bool == true { StandFolderImport.shared.pickAny(from: self) { [weak self] list in self?.send("standFolder", list) }; return }
+            if body["any"] as? Bool == true { StandFolderImport.shared.pickAny(from: self, start: body["start"] as? String ?? "") { [weak self] list in self?.send("standFolder", list) }; return }
             if body["files"] as? Bool == true { StandFolderImport.shared.pickFiles(from: self) { [weak self] list in self?.send("standFolder", list) }; return }
             StandFolderImport.shared.pick(from: self) { [weak self] list in self?.send("standFolder", list) }
         case "standAwake":

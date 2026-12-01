@@ -270,7 +270,7 @@
           <button class="btn small" id="sampleBtn"><svg><use href="#i-play"/></svg><span>Try a sample score</span></button>
           <button class="btn small" id="hearOrchBtn"><svg><use href="#i-headphones"/></svg><span>Hear an orchestra in Compose</span></button>
         </div>
-        <p class="hint">New iPad, or Stand was reinstalled? <button class="linkish" data-panel="backup">Bring back a backup</button></p>
+        <p class="hint">New iPad, or Stand was reinstalled? <button class="linkish" id="emptyRestore">Bring back a backup</button></p>
       </section>
     </section>
 
@@ -1405,7 +1405,7 @@
     <div class="ctl-head"><span>Bring back</span></div>
     <p class="hint">Choose the backup file in iCloud Drive. If a backup has several files, select all of them together.</p>
     <button class="btn" id="bkFromFolder" hidden><svg><use href="#i-download"/></svg><span>Bring back from the Stand folder</span></button>
-    <label class="btn" for="bkInput"><svg><use href="#i-download"/></svg><span>Restore from a backup…</span></label>
+    <label class="btn" for="bkInput" id="bkInputBtn"><svg><use href="#i-download"/></svg><span>Restore from a backup…</span></label>
     <input type="file" id="bkInput" multiple hidden>
   </div>
 </aside>

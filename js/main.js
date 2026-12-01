@@ -1436,10 +1436,20 @@ $('#brFiles')?.addEventListener('click', () => {
 // (Bring your library: straight to Files — folders and files in one go — the steps only when the app can't)
 function bringNow() {
   const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
-  if (h && (window.standCaps || {}).pickAny) { h.postMessage({ any: true }); toast(tr('Choose the other app’s folder (open it, then Open), or the scores themselves.'), 8000); }
+  if (h && (window.standCaps || {}).pickAny) { h.postMessage({ any: true, start: 'ipad' }); toast(tr('Choose the other app’s folder (open it, then Open), or the scores themselves.'), 8000); }
   else showPanel('bring');
 }
+// (Bring back a backup: straight to Files, in iCloud Drive › Stand where backups are saved; the
+// backup panel only without the app)
+function restoreNow() {
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
+  if (h && (window.standCaps || {}).pickStart) { hidePanel(); h.postMessage({ any: true, start: 'backup' }); toast(tr('Choose the Stand folder with the backup (Open), or the backup’s files.'), 8000); return true; }
+  return false;
+}
 $('#bringBtn')?.addEventListener('click', bringNow);
+$('#emptyRestore')?.addEventListener('click', () => { if (!restoreNow()) { showPanel('backup'); $('#bkFiles').hidden = true; renderBackup(); } });
+// (in the app, Restore opens Files in iCloud Drive › Stand: the browser's own chooser opens anywhere)
+$('#bkInputBtn')?.addEventListener('click', (e) => { if (restoreNow()) e.preventDefault(); });
 $('#bkBring')?.addEventListener('click', () => showPanel('bring'));
 window.__bring = { bringItems, bringArchive, brFolderName };
 // Files arriving from the iPad app: a PDF caught while browsing IMSLP, or "Open in Stand" from Files.
@@ -16140,6 +16150,16 @@ function toolsFor(inst) {
 function shownTools() {
   // Passages came later: shown to people who had already chosen their tools too
   if (Array.isArray(S.tools) && !S.toolsStudy) { S.toolsStudy = true; if (!S.tools.includes('study')) S.tools.push('study'); saveSettings(); }
+  // (any tool that comes in a later version is chosen too, for an instrument it is for: the ones you
+  // took away stay away, as they were known when you did)
+  if (Array.isArray(S.tools)) {
+    const known = new Set(Array.isArray(S.toolsSeen) ? S.toolsSeen : TOOLS.map(([k]) => k));
+    const fresh = toolsFor(S.instrument || 'other').filter((k) => !known.has(k) && !S.tools.includes(k));
+    if (fresh.length || !Array.isArray(S.toolsSeen)) {
+      for (const k of fresh) S.tools.push(k);
+      S.toolsSeen = TOOLS.map(([k]) => k); saveSettings();
+    }
+  }
   return Array.isArray(S.tools) ? S.tools : TOOLS.map(([k]) => k);
 }
 function applyTools() {
@@ -16224,19 +16244,23 @@ function showWelcome() {
   // a swipe moves between the pages, as on a new iPhone
   let sx = null, sy = 0;
   // (touches as touches: a scrolling page cancels a pointer, never a touch)
-  const sStart = (x, y, t) => { sx = t.closest('select, .chips') ? null : x; sy = y; };
-  const sEnd = (x, y) => { if (sx == null) return; const dx = x - sx, dy = y - sy; sx = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(step + (dx < 0 ? 1 : -1)); };
+  // (and a tap anywhere on a page that is not a button, a list or a choice goes on to the next page)
+  let tapOk = false;
+  const sStart = (x, y, t) => { sx = t.closest('select, .chips, .tool-grid') ? null : x; sy = y; tapOk = !t.closest('button, select, input, label, a, textarea, .chips, .tool-grid, #welTools'); };
+  const sEnd = (x, y) => { if (sx == null) return; const dx = x - sx, dy = y - sy; sx = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(step + (dx < 0 ? 1 : -1));
+    else if (tapOk && Math.hypot(dx, dy) < 12 && step < pages.length - 1) go(step + 1); };
   w.ontouchstart = (e) => { const t = e.touches[0]; if (e.touches.length === 1) sStart(t.clientX, t.clientY, e.target); else sx = null; };
   w.ontouchend = (e) => { const t = e.changedTouches[0]; if (t) sEnd(t.clientX, t.clientY); };
   w.onpointerdown = (e) => { if (e.pointerType === 'mouse') sStart(e.clientX, e.clientY, e.target); };
   w.onpointerup = (e) => { if (e.pointerType === 'mouse') sEnd(e.clientX, e.clientY); };
-  const done = () => { setInstrument(sel.value || 'other'); S.tools = chosen; S.welcomed = true; saveSettings(); applyTools(); w.hidden = true; };
+  const done = () => { setInstrument(sel.value || 'other'); S.tools = chosen; S.toolsSeen = TOOLS.map(([k]) => k); S.welcomed = true; saveSettings(); applyTools(); w.hidden = true; };
   $('#welGo').onclick = () => {
     done();
     if (PHONE) { if (!S.phoneToured) setTimeout(() => startTour({ phone: true, skipFirst: true, onDone: () => { S.phoneToured = true; saveSettings(); } }), 250); }
     else if (!S.toured) setTimeout(() => startTour({ skipFirst: true, onDone: () => { S.toured = true; saveSettings(); } }), 250);
   };
-  $('#welRestore').onclick = () => { done(); showPanel('backup'); $('#bkFiles').hidden = true; renderBackup(); };
+  $('#welRestore').onclick = () => { done(); if (!restoreNow()) { showPanel('backup'); $('#bkFiles').hidden = true; renderBackup(); } };
   // the first score, straight from here (the tour waits for another time: it would cover the picker)
   $('#welFiles').onclick = () => { done(); };
   $('#welScan').onclick = () => { done(); $('#scanBtn').click(); };
