@@ -4486,7 +4486,10 @@ function makeSelection(entry, idx) {
   if (Sel.crop && pic) { box.classList.add('cropping'); }
   // four corners to resize (from the opposite corner); a photo also turns by its top handle
   if (!locked) {
-    for (const c of ['nw', 'ne', 'sw', 'se']) { const h = el('div', 'sel-handle ' + c); h.dataset.c = c; box.append(h); }
+    // (a text box: one corner to make it bigger and its two sides for its width — four corners on a
+    // line of words covered its first letter, and a finger on the words took a handle, not the box)
+    for (const c of tb ? ['se'] : ['nw', 'ne', 'sw', 'se']) { const h = el('div', 'sel-handle ' + c); h.dataset.c = c; box.append(h); }
+    if (tb) box.classList.add('tb');
     if (tb || (shp && shp.k !== 'line')) for (const c of ['e', 'w']) { const h = el('div', 'sel-side ' + c); h.dataset.c = c; box.append(h); }
     // (a shape's height on its own; a photo's sides crop it straight away, as in Canva)
     if (shp && shp.k !== 'line' && shp.k !== 'mus') for (const c of ['n', 's']) { const h = el('div', 'sel-side ' + c); h.dataset.c = c; box.append(h); }
@@ -7751,8 +7754,44 @@ function addTextBox(k, txt) {
   clearSelection();
   INK.tool = 'tbox'; syncInkBar();
   TB.style = k;
-  const it = tbFromStyle(k, 0.1, k === 'title' || k === 'poster' ? 0.08 : 0.3, txt);
+  let it = tbFromStyle(k, 0.1, k === 'title' || k === 'poster' ? 0.08 : 0.3, txt);
   it.x = +((1 - it.w) / 2).toFixed(4);
+  // The box from the T button: in the look of the page — the words already on it (a design's text),
+  // else the design's type, light on dark paper — and put where you are looking, on a free part of
+  // the page, never over what is there.
+  if (k === 'body' && !txt) {
+    const items = entry.layer.items;
+    // (words to read on the page — not a title, not a small line in spaced capitals)
+    const texts = items.filter((s) => s.t === 'tb' && !s.curve && !s.lock && (s.txt || '').trim());
+    const src = texts.filter((s) => (s.fs || 0) >= 0.013 && (s.fs || 0) < 0.03 && !(s.caps && (s.ls || 0) > 0.1) && !s.rot).sort((a, b) => (b.txt || '').length - (a.txt || '').length)[0];
+    if (src) { const { t: _t, x: _x, y: _y, w: _w, h: _h, txt: _tx, rot: _r, grp: _g, fit: _f, list: _l, mh: _m, ...look } = src; it = { ...it, ...look, fx: look.fx === 'hollow' ? '' : look.fx || '' }; }
+    else {
+      const D = designOf(); if (D) it = inFonts([it], D.font)[0];
+      it.fs = 0.02; it.caps = 0; it.ls = 0; it.b = 0;
+      // (in the type the page is set in: the one most of its words use)
+      const ffs = {}; for (const x of texts) if (x.ff) ffs[x.ff] = (ffs[x.ff] || 0) + 1;
+      const ff = Object.keys(ffs).sort((a, b) => ffs[b] - ffs[a])[0]; if (ff) it.ff = ff;
+      // (the colour the page writes in; light on dark paper)
+      const bg = items.find((x) => x.t === 'bg'), dark = bg && typeof bg.c === 'string' && /^#/.test(bg.c) && rgbHsl(hexRgb(bg.c))[2] < 0.42;
+      const cs = texts.map((x) => x.c).filter((c) => typeof c === 'string' && /^#/.test(c) && (rgbHsl(hexRgb(c))[2] > 0.6) === !!dark);
+      it.c = cs[0] || (dark ? '#f4f2ee' : '#16181d');
+    }
+    it.w = 0.5; it.x = 0.25; it.al = it.al === 'right' ? 'left' : it.al || 'left';
+    const r = entry.inner.getBoundingClientRect();
+    const top = Math.max(r.top, 80), bottom = Math.min(r.bottom, (window.visualViewport ? visualViewport.height : innerHeight) - 100);
+    const fy0 = clamp((top - r.top) / r.height, 0.03, 0.9), fy1 = clamp((bottom - r.top) / r.height, fy0 + 0.05, 0.97);
+    const h = Math.max(0.03, (it.fs || 0.022) * (it.lh || 1.35) * 1.5);
+    const boxes = items.filter((x) => x.t !== 'bg' && !x.hidden).map((x) => { try { return itemBounds(x); } catch { return null; } })
+      .filter((b) => b && (b.x1 - b.x0) * (b.y1 - b.y0) < 0.6);   // (a photo filling the page is not in the way)
+    const free = (y) => !boxes.some((b) => b.x0 < 0.77 && b.x1 > 0.23 && b.y0 < y + h + 0.01 && b.y1 > y - 0.01);
+    const mid = (fy0 + fy1) / 2 - h / 2; let y = mid;
+    let found = false;
+    for (const [a0, a1] of [[fy0, fy1], [0.03, 0.95]]) {
+      for (let d = 0; d < 1 && !found; d += 0.02) { if (mid - d >= a0 && mid - d + h <= a1 && free(mid - d)) { y = mid - d; found = true; } else if (mid + d >= a0 && mid + d + h <= a1 && free(mid + d)) { y = mid + d; found = true; } }
+      if (found) break;
+    }
+    it.y = +clamp(y, 0.02, 0.95 - h).toFixed(4);
+  }
   startTextBox(entry, null, -1, it, !txt);
 }
 let tbEdit = null;
