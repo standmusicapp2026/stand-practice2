@@ -4515,6 +4515,19 @@ function makeSelection(entry, idx) {
     // writing with the Pencil over something chosen writes (it never moves what is chosen);
     // the Pencil moves things only with the lasso tool, or by their handles
     if (e.pointerType === 'pen' && INK.tool !== 'select' && !(e.target.dataset && e.target.dataset.c) && !Sel.crop && !Sel.paint) { clearSelection(); return; }
+    // a second finger on something chosen (not cropping a photo): the page is pinched to zoom, as
+    // anywhere else — what the first finger began (a move, a brush stroke) is let go, nothing changed
+    if (drag && e.pointerType === 'touch' && drag.ids && !drag.ids.has(e.pointerId) && drag.ids.size === 1 && !(Sel.crop && pic)) {
+      const d = drag; drag = null; if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      Sel.dragging = false; clearLive(); hideGuides(entry); if (Sel.bar) Sel.bar.classList.remove('dragging');
+      if (d.trail) d.trail.done();
+      Sel.box = d.b0; if (d.f0) Sel.fr = d.f0; placeSelection(); entry.layer.redraw();
+      const [id0, xy0] = [...d.ids.entries()][0];
+      try { box.releasePointerCapture(id0); } catch {}
+      PT.set(id0, { id: id0, type: 'touch', x: xy0[0], y: xy0[1], palm: false, small: true, t: now() });
+      e.preventDefault();   // (on to the page, which starts the pinch with both fingers)
+      return;
+    }
     e.preventDefault(); e.stopPropagation();
     if (locked) return;
     // a second finger while cropping: pinch to zoom the photo inside its frame
@@ -4861,16 +4874,24 @@ function startPopPaint(behind = null) {
 }
 // The path a cut-out brush has painted, in soft red over the photo while the finger is down (blue when
 // it sends the photo behind); it fades away as the finger lifts.
+// A line being drawn over a photo (the loop round a subject, the brush's trail): shown above the photo
+// drawn while it is worked on (that picture sits over the page), in the page's place on screen.
+function overPhoto(svg, inner) {
+  const top = el('div', 'over-photo'), r = inner.getBoundingClientRect();
+  Object.assign(top.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  top.append(svg); document.body.append(top);
+  return top;
+}
 function paintTrail(inner, PS, behind, wFrac) {
   const NS = 'http://www.w3.org/2000/svg', HS = (1000 * PS[1]) / PS[0];
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'paint-trail'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none');
   const path = document.createElementNS(NS, 'path'); path.setAttribute('fill', 'none'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
   path.setAttribute('stroke', behind ? 'rgba(43,111,214,.42)' : 'rgba(255,59,48,.42)'); path.setAttribute('stroke-width', String(Math.max(4, wFrac * 1000)));
-  svg.append(path); inner.append(svg);
+  svg.append(path); const holder = overPhoto(svg, inner);
   const pts = [];
   return {
     add(P) { const x = (P[0] / PS[0]) * 1000, y = (P[1] / PS[0]) * 1000, l = pts[pts.length - 1]; if (l && Math.hypot(x - l[0], y - l[1]) < 1.5) return; pts.push([x, y]); path.setAttribute('d', pts.map((q, k) => (k ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ') + (pts.length === 1 ? ' l0.01 0' : '')); },
-    done() { svg.classList.add('gone'); setTimeout(() => svg.remove(), 260); },
+    done() { svg.classList.add('gone'); setTimeout(() => holder.remove(), 260); },
   };
 }
 function popGhost(entry, s, PS) {
@@ -5277,6 +5298,7 @@ window.__inkPick = (c) => { if (INK._pick) INK._pick(c); };
 window.__redrawInk = () => { for (const p of V.pages) if (p.layer) p.layer.redraw(); };
 // (tests: the editor of the page in the middle: its things, what is chosen, adding and choosing)
 window.__ed = {
+  zoom: () => Z.s,
   items: () => { const e = centreEntry(); return e && e.layer ? e.layer.items : null; },
   sel: () => (Sel.entry ? { idx: Sel.idx.slice(), box: Sel.box, crop: !!Sel.crop, paint: !!Sel.paint } : null),
   add: (items) => { const e = addItems(items, false); return e ? e.layer.items.length : 0; },
@@ -8120,7 +8142,9 @@ function syncPicFx(s) {
   $('#picPopHead').textContent = tr(isWord ? 'Subject in front of the letters' : 'Comes out of the frame');
   $('#picPopHint').textContent = tr(isWord ? 'The person stands in front of the word, as on a magazine cover. Paint in front or behind to choose which parts. To move or zoom the photo inside the letters, use Crop.' : 'Part of the photo comes out of its frame, over the top. Paint in front or behind to choose which parts. To move or zoom the photo, use Crop.');
   // the two ways to cut out: found by the system (where it can), or drawn round by hand (always)
-  $('#picCutWays').hidden = !canPop; $('#picCut').hidden = !canCutout(); $('#picCut').disabled = $('#picLasso').disabled = CUT.busy;
+  // (one way to cut out, the best there is: the subject found by the iPad, its edge made clean; where it
+  // cannot be found, or the iPad cannot, a line drawn round it)
+  $('#picCutWays').hidden = !canPop; $('#picCut').hidden = !canCutout(); $('#picLasso').hidden = canCutout(); $('#picCut').disabled = $('#picLasso').disabled = CUT.busy;
   $('#picCut').querySelector('b').textContent = tr(CUT.busy ? 'Finding the subject…' : s.cut ? 'Find the subject again' : 'Find the subject');
   $('#picLasso').querySelector('b').textContent = tr(s.cut ? 'Draw round it again' : 'Draw round it');
   $('#picPopOn').hidden = !canPop; $$('#picPopOn button').forEach((b) => b.classList.toggle('on', b.dataset.v === (on ? 'on' : '')));
@@ -8169,14 +8193,15 @@ function startLassoCut() {
   const i = Sel.idx[0]; closeInkPops(); clearSelection();
   const inner = entry.inner, ov = el('div', 'pen-ov path-ov lasso-ov'); const NS = 'http://www.w3.org/2000/svg';
   const r0 = inner.getBoundingClientRect(), PS0 = pageSize(r0), HS = (1000 * PS0[1]) / PS0[0];
-  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none'); ov.append(svg); inner.append(ov);
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 1000 ${HS}`); svg.setAttribute('preserveAspectRatio', 'none'); inner.append(ov);
+  const lifted = overPhoto(svg, inner);   // (the loop drawn over the photo, never under it)
   // (the whole photo shows while drawing, even what its frame or letters hide)
   entry.layer.redraw(new Set([i])); drawLiveItem(entry, { ...s0, mask: undefined, pop: undefined, cut: undefined, word: undefined, ol: undefined, shd: undefined, ds: undefined, fr: '' }, null, false);
   inkHint(tr('Draw a loose line round what you want to keep. Lift to finish.'), 5000);
   const pts = []; let down = false;
   const k = 1000 / r0.width;
   const draw = () => { svg.innerHTML = `<path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="rgba(255,59,48,.22)" stroke="#fff" stroke-width="${4.5 * k}" stroke-linejoin="round"/><path d="${pts.map((q, j) => (j ? 'L' : 'M') + q[0] * 1000 + ' ' + q[1] * HS).join(' ')}${pts.length > 2 ? ' Z' : ''}" fill="none" stroke="#ff3b30" stroke-width="${2.2 * k}" stroke-linejoin="round" stroke-dasharray="${7 * k} ${5 * k}"/>`; };
-  const done = () => { ov.remove(); removeEventListener('keydown', esc); clearLive(); if (entry.inner && entry.inner.isConnected) entry.layer.redraw(); };
+  const done = () => { ov.remove(); lifted.remove(); removeEventListener('keydown', esc); clearLive(); if (entry.inner && entry.inner.isConnected) entry.layer.redraw(); };
   const esc = (e) => { if (e.key === 'Escape') { done(); makeSelection(entry, [i]); } };
   addEventListener('keydown', esc);
   ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); try { ov.setPointerCapture(e.pointerId); } catch {} down = true; pts.length = 0; pts.push(fracOf(e.clientX, e.clientY, inner.getBoundingClientRect())); draw(); });
@@ -8222,7 +8247,8 @@ async function cutOutSubject(maskOf = null, drawn = false) {
     inkHint(tr(word ? 'The subject stands in front of the letters. Paint in front or behind to adjust it.' : drawn && !s.mask ? 'The subject is cut out. Paint in front or behind to adjust it.' : 'The subject comes out of the frame. Paint in front or behind to adjust it.'), 3600);
   } catch (e) { nlog && nlog('cutout: ' + (e && e.message)); } finally {
     CUT.busy = false; const s1 = selPic(); if (s1 && !$('#picPop').hidden) syncPicFx(s1);
-    if (!ok) inkHint(tr('No clear subject was found in this photo. Paint in front instead.'), 3600);
+    if (!ok && !maskOf && !drawn) { inkHint(tr('No clear subject was found. Draw a loose line round what you want to keep.'), 4000); setTimeout(() => startLassoCut(), 300); }
+    else if (!ok) inkHint(tr('No clear subject was found in this photo. Paint in front instead.'), 3600);
   }
 }
 $('#picCut').addEventListener('click', () => cutOutSubject());
@@ -9957,6 +9983,8 @@ async function doExportPicture(i) {
 // Designs: every layout, colour and type, straight from the notebook's bar
 $('#nbLayoutsBtn').addEventListener('click', () => { if (!V.inking) setInking(true); openLayGallery(); });
 $('#nbPhotoBtn').addEventListener('click', () => { if (!V.inking) setInking(true); $('#insFile').click(); });
+// a text box at hand: one tap puts a box in the middle of the page, ready to type in
+$('#nbTextBtn').addEventListener('click', () => addTextBox('body', ''));
 const AP = { size: 'a4', sizer: null };
 $('#nbAddBtn').addEventListener('click', () => {
   // which paper for the new page: the same, or any other; its size (the notebook's own, unless changed)

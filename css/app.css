@@ -3093,3 +3093,7 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
 /* a folder inside a folder: the same folder, lighter */
 .card.folder.sub .folder-tile { background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-solid, #fff)); border-color: color-mix(in srgb, var(--accent) 18%, transparent); }
 .card.folder.sub .folder-tile svg { color: color-mix(in srgb, var(--accent-text) 70%, #fff); }
+/* a line drawn over a photo being worked on: above the photo's picture (which sits over the page) */
+.over-photo { position: fixed; z-index: 9; pointer-events: none; }
+.over-photo svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.over-photo .paint-trail { z-index: auto; }
