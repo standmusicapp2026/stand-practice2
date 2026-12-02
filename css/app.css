@@ -3131,7 +3131,7 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
    tools bar, nor on the text bar */
 #score.nbmode #inkUndo, #score.nbmode #inkRedo { display: none; }
 .tb-btn.nb-hist:disabled { opacity: .35; }
-#score.nbmode .tb-btn.nb-hist + .tb-btn.nb-hist { margin-right: 10px; }
+#score.nbmode #tbUndo { margin-left: 10px; }
 
 /* the text bar fits the screen, never dragged sideways: the font's name in full; on a narrower iPad
    the quick colours and Spacing go — the colour button and the panel's own tabs (Effects, Spacing…)
@@ -3152,3 +3152,7 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
 /* Settings: every heading of a choice written alike, and "Show a code" a button you can see */
 #panel-app > .field > span, #panel-app .panel-body > .field > span, #panel-app label.field > span:first-child { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 #iphoneCodeBtn { background: var(--sunk); border: 1px solid var(--line); }
+/* (on an iPhone the bar does not hold every button: Undo and Redo stay first, always at hand) */
+body.phone #score.nbmode #tbUndo, body.phone #score.nbmode #tbRedo { order: -1; }
+body.phone #score.nbmode #tbUndo { margin-left: 0; }
+body.phone #score.nbmode #tbRedo { margin-right: 10px; }
