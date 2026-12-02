@@ -2599,6 +2599,12 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
     const PE = globalThis.__partEndR ?? 1.15;
     const uE = per([nb - 4, nb - 3, nb - 2]), wantE = uE * wOf(nb - 1);
     if (T[nb] - T[nb - 1] > PE * wantE || T[nb] - T[nb - 1] < wantE / PE) T[nb] = T[nb - 1] + wantE;
+    // (the first few bars drawn back together into the playing before them, each longer than the bars
+    // further in: made as long as those, from the inside out — then the first, as below)
+    if ((globalThis.__partRun ?? 1) && k0 === 0 && nb >= 10 && !(soundOn != null && Math.abs(T[0] - soundOn) < 0.5)) {
+      const uR = per([3, 4, 5, 6, 7, 8]);
+      for (let j = 2; j >= 1; j--) { const want = uR * wOf(j); if (T[j + 1] - T[j] > (globalThis.__partRunR ?? 1.6) * want) T[j] = T[j + 1] - want; }
+    }
     const uS = per([1, 2, 3]), wantS = uS * wOf(0);
     // (the first only when drawn out: a first bar shorter than those after it can be a pickup)
     let capped = false;
