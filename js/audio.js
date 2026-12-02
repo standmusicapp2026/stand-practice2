@@ -18,9 +18,9 @@ function setSession(type) {
   try {
     if (!navigator.audioSession) return;
     if (type === 'playback' && window.standCaps && window.standCaps.native && window.__standSpeaker) type = 'play-and-record';
-    // (a video floating over the score in the app: the kind of sound stays as it is when the tuner's
-    // microphone starts or stops — each change of kind made iOS pause the video)
-    if (type === 'playback' && window.standCaps && window.standCaps.native && window.__standVideoFloats) type = 'play-and-record';
+    // (never play-and-record just because a video floats: inside the app that turns Bluetooth
+    // headphones to their telephone sound, the video under water. The microphone is put down while
+    // a video plays, so the kind of sound only changes when it starts or stops — see videoMic.)
     if (navigator.audioSession.type !== type) navigator.audioSession.type = type;
   } catch { /* not supported */ }
 }
