@@ -290,6 +290,107 @@ export function rotateSmall(src, deg) {
   return c;
 }
 
+// A page still leaning differently in different places (its corners taken a little wrong from the
+// photo: narrower at one end, or tilted more on one side): the slope of the staff lines measured in a
+// grid of patches and fitted as slope = a + b·x + c·y (x, y from -½ to ½ across the page). Returns
+// null when the lines are not seen well enough, or when they lean alike everywhere (a turn, which
+// estimateSkew and rotateSmall do).
+export function estimateBend(src) {
+  const pts = patchSlopes(src);
+  if (pts.length < 6) return null;
+  return fitBend(pts);
+}
+// the staff lines' slope in each patch of a 4 × 4 grid where they are seen well, with how clearly
+function patchSlopes(src) {
+  const c = small(src, 900), w = c.width, h = c.height;
+  const d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const L = new Float32Array(w * h); for (let i = 0, j = 0; j < w * h; i += 4, j++) L[j] = lumOf(d, i);
+  const bg = boxBlur(L, w, h, 12);
+  const GX = 4, GY = 4, pw = Math.floor(w / GX), ph = Math.floor(h / GY), pts = [];
+  for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
+    const x0 = gx * pw, y0 = gy * ph, xs = [], ys = [];
+    for (let y = y0 + 1; y < y0 + ph - 1; y++) for (let x = x0 + 1; x < x0 + pw - 1; x++) { const j = y * w + x; if (L[j] < bg[j] * 0.7) { xs.push(x - x0 - pw / 2); ys.push(y - y0); } }
+    if (xs.length < 300) continue;
+    const score = (t) => { const rows = new Float32Array(ph + pw + 4); for (let i = 0; i < xs.length; i++) { const r = ys[i] - xs[i] * t + pw / 2 + 1, k = Math.floor(r), fr = r - k; if (k >= 0 && k + 1 < rows.length) { rows[k] += 1 - fr; rows[k + 1] += fr; } } let q = 0; for (const v of rows) q += v * v; return q; };   // (each point shared between its two rows: a slope finer than a row across the patch is told)
+    let best = 0, bs = -1, sum = 0, n = 0;
+    for (let t = -0.07; t <= 0.0701; t += 0.005) { const q = score(t); sum += q; n++; if (q > bs) { bs = q; best = t; } }
+    for (let t = best - 0.005; t <= best + 0.0051; t += 0.001) { const q = score(t); if (q > bs) { bs = q; best = t; } }
+    // (how clearly the lines line up there: staff lines, not a page of text or a drawing)
+    const sharp = bs / (sum / n);
+    if (sharp < 1.08) continue;
+    pts.push({ x: (x0 + pw / 2) / w - 0.5, y: (y0 + ph / 2) / h - 0.5, t: best, wt: Math.min(4, (sharp - 1) * 5) });
+  }
+  return pts;
+}
+function fitBend(pts) {
+  // weighted least squares t = a + b·x + c·y, the worst patch dropped twice
+  let use = pts.slice(), f = null;
+  for (let pass = 0; pass < 3; pass++) {
+    const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], B = [0, 0, 0];
+    for (const p of use) { const v = [1, p.x, p.y]; for (let i = 0; i < 3; i++) { B[i] += p.wt * v[i] * p.t; for (let k = 0; k < 3; k++) A[i][k] += p.wt * v[i] * v[k]; } }
+    f = solve3(A, B); if (!f) return null;
+    if (pass === 2 || use.length <= 6) break;
+    let worst = -1, wi = -1; use.forEach((p, i) => { const e = Math.abs(p.t - (f[0] + f[1] * p.x + f[2] * p.y)); if (e > worst) { worst = e; wi = i; } });
+    if (worst < 0.004) break; use.splice(wi, 1);
+  }
+  const [a, b, cc] = f;
+  // (alike everywhere within a few hundredths of a degree: nothing to bend)
+  if (Math.abs(b) < 0.004 && Math.abs(cc) < 0.004) return null;
+  if (Math.abs(b) > 0.08 || Math.abs(cc) > 0.08) return null;
+  return { a, b, c: cc, n: use.length };
+}
+function solve3(A, B) {
+  const m = A.map((r, i) => [...r, B[i]]);
+  for (let i = 0; i < 3; i++) {
+    let p = i; for (let k = i + 1; k < 3; k++) if (Math.abs(m[k][i]) > Math.abs(m[p][i])) p = k;
+    if (Math.abs(m[p][i]) < 1e-9) return null; [m[i], m[p]] = [m[p], m[i]];
+    for (let k = 0; k < 3; k++) if (k !== i) { const q = m[k][i] / m[i][i]; for (let j = i; j < 4; j++) m[k][j] -= q * m[i][j]; }
+  }
+  return [m[0][3] / m[0][0], m[1][3] / m[1][1], m[2][3] / m[2][2]];
+}
+// How far from level the staff lines are, over the page (the patches' slopes, weighed by how clearly
+// each is seen); null when too few are seen.
+function offLevel(src) {
+  const pts = patchSlopes(src); if (pts.length < 6) return null;
+  let s = 0, n = 0; for (const p of pts) { s += p.wt * Math.abs(p.t); n += p.wt; }
+  return s / n;
+}
+// The bend undone only when it is there and undoing it makes the lines clearly more level, measured
+// again afterwards: a page that is already straight is given back as it was.
+export function straightenBend(src) {
+  const f = bendFor(src);
+  return f ? unbend(src, f) : src;
+}
+// the bend to undo on this page (the same for it at any size), or null
+export function bendFor(src) {
+  const f = estimateBend(src); if (!f) return null;
+  const before = offLevel(src); if (before == null || before < 0.0015) return null;
+  const k = Math.min(1, 1200 / Math.max(src.width, src.height)), s = k < 1 ? small(src, 1200) : src;
+  const after = offLevel(unbend(s, f));
+  return after != null && after < before * 0.75 && before - after > 0.001 ? f : null;
+}
+// The page bent back so its staff lines run level everywhere: each column moved up or down by
+// F(x, y) = a·X + b·X²/(2W) + c·X·Y/H (X, Y from the middle, in pixels), the paper's colour where
+// nothing comes in.
+export function unbend(src, f) {
+  if (!f) return src;
+  const w = src.width, h = src.height;
+  const sd = src.getContext('2d').getImageData(0, 0, w, h).data;
+  const out = document.createElement('canvas'); out.width = w; out.height = h;
+  const og = out.getContext('2d'), img = og.createImageData(w, h), od = img.data;
+  const pv = inkLevels(src).paper;
+  for (let x = 0; x < w; x++) {
+    const X = x - w / 2, base = f.a * X + (f.b * X * X) / (2 * w), cy = (f.c * X) / h;
+    for (let y = 0; y < h; y++) {
+      const ys = y + base + cy * (y - h / 2), y0 = Math.floor(ys), fr = ys - y0, o = (y * w + x) * 4;
+      if (y0 < 0 || y0 + 1 >= h) { od[o] = od[o + 1] = od[o + 2] = pv; od[o + 3] = 255; continue; }
+      const i0 = (y0 * w + x) * 4, i1 = i0 + w * 4;
+      od[o] = sd[i0] + (sd[i1] - sd[i0]) * fr; od[o + 1] = sd[i0 + 1] + (sd[i1 + 1] - sd[i0 + 1]) * fr; od[o + 2] = sd[i0 + 2] + (sd[i1 + 2] - sd[i0 + 2]) * fr; od[o + 3] = 255;
+    }
+  }
+  og.putImageData(img, 0, 0);
+  return out;
+}
 // The paper made white: brightness measured on a grid (the light paper between the ink) and every
 // pixel scaled to it, so shadows and uneven light disappear. Returns the canvas.
 export function whitenPaper(c) {

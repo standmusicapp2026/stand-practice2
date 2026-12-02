@@ -33,6 +33,10 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
     private var quad: [CGPoint]?                 // page corners, upright, normalized, TL TR BR BL
     private var imageSize = CGSize(width: 3, height: 4)
     private var stableSince: CFTimeInterval?
+    /// where the page was when it began to stand still, and the pages seen since (to take their mean)
+    private var anchor: [CGPoint]?
+    private var steadyQuads: [[CGPoint]] = []
+    private var lastSeen: CFTimeInterval = 0
     private var noPageSince: CFTimeInterval?
     private var lastCaptured: [CGPoint]?
     private var captureCooldown: CFTimeInterval = 0
@@ -53,7 +57,9 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        preview.videoGravity = .resizeAspectFill
+        // (the whole of what the camera sees is shown: with the picture filled to the screen its sides
+        // were cut off, and a page wholly in the photo had its corners drawn off the screen)
+        preview.videoGravity = .resizeAspect
         view.layer.addSublayer(preview)
 
         outline.fillColor = UIColor.clear.cgColor
@@ -200,7 +206,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = CACurrentMediaTime()
-        guard now - lastFrame > 0.2, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard now - lastFrame > 0.1, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         lastFrame = now
         let w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels)
 
@@ -232,8 +238,12 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
     private func track(_ corners: [CGPoint]?, upright: CGSize, now: CFTimeInterval) {
         imageSize = upright
         guard let c = corners else {
+            // (one look that missed the page does not take the outline away: only half a second without it)
+            if quad != nil, now - lastSeen < 0.5 { return }
             quad = nil
             stableSince = nil
+            anchor = nil
+            steadyQuads = []
             outline.path = nil
             ring.removeAnimation(forKey: "ring")
             ring.strokeEnd = 0
@@ -243,10 +253,12 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
             return
         }
         noPageSince = nil
+        lastSeen = now
 
+        // (the outline follows the page smoothly: small trembling is calmed, a real move is followed at once)
         let moved = quad.map { distance($0, c) } ?? 1
-        // (the outline follows the page smoothly, without trembling)
-        let shown: [CGPoint] = (quad != nil && moved < 0.08) ? zip(quad!, c).map { CGPoint(x: $0.x * 0.55 + $1.x * 0.45, y: $0.y * 0.55 + $1.y * 0.45) } : c
+        let follow: CGFloat = moved > 0.1 ? 1 : max(0.25, min(1, moved * 8))
+        let shown: [CGPoint] = quad.map { q in zip(q, c).map { CGPoint(x: $0.x + ($1.x - $0.x) * follow, y: $0.y + ($1.y - $0.y) * follow) } } ?? c
         quad = shown
 
         let path = UIBezierPath()
@@ -261,23 +273,28 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         ring.position = centre
         CATransaction.commit()
 
-        if moved > 0.02 || stableSince == nil {
+        // standing still: the page stays near where it was when it began to stand still (a slow drift
+        // of the hand counts too, not only a jump from one look to the next)
+        if anchor == nil || distance(anchor!, c) > 0.018 || stableSince == nil {
+            anchor = c
+            steadyQuads = []
             stableSince = now
             ring.removeAnimation(forKey: "ring")
             ring.strokeEnd = 0
             let grow = CABasicAnimation(keyPath: "strokeEnd")
             grow.fromValue = 0
             grow.toValue = 1
-            grow.duration = 0.7
+            grow.duration = 0.8
             grow.timingFunction = CAMediaTimingFunction(name: .linear)
             grow.fillMode = .forwards
             grow.isRemovedOnCompletion = false
             ring.add(grow, forKey: "ring")
         }
+        steadyQuads.append(c)
 
         let steady = now - (stableSince ?? now)
         let isNewPage = lastCaptured.map { distance($0, c) > 0.06 } ?? true
-        if steady >= 0.7, now > captureCooldown, isNewPage, !inFlight {
+        if steady >= 0.8, steadyQuads.count >= 5, now > captureCooldown, isNewPage, !inFlight {
             lastCaptured = c
             captureCooldown = now + 1.0
             shoot()
@@ -288,6 +305,13 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         } else {
             setHint(steady > 0.25 ? "Hold still…" : "Page found")
         }
+    }
+
+    /// the page's corners as the mean of the looks while it stood still (each look trembles a little)
+    private func meanQuad() -> [CGPoint]? {
+        guard steadyQuads.count >= 3 else { return quad }
+        let n = CGFloat(steadyQuads.count)
+        return (0..<4).map { i in CGPoint(x: steadyQuads.map { $0[i].x }.reduce(0, +) / n, y: steadyQuads.map { $0[i].y }.reduce(0, +) / n) }
     }
 
     private func setHint(_ text: String?) {
@@ -306,7 +330,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         inFlight = true
         work.enter()
         shotFrom = outline.path?.boundingBox
-        shotQuad = quad
+        shotQuad = meanQuad()
         flashNow()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
@@ -376,6 +400,22 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         }) ?? doc
     }
 
+    /// The rectangle in the photo whose corners each lie close to these (a page's edges, sharper than
+    /// the first finding); these as they are when there is none.
+    static func refine(_ q: [CGPoint], handler: VNImageRequestHandler) -> [CGPoint] {
+        let rect = VNDetectRectanglesRequest()
+        rect.minimumAspectRatio = 0.3; rect.maximumAspectRatio = 1; rect.minimumSize = 0.25
+        rect.minimumConfidence = 0.5; rect.quadratureTolerance = 30; rect.maximumObservations = 8
+        try? handler.perform([rect])
+        var best: [CGPoint]? = nil, bestD: CGFloat = 0.03
+        for r in rect.results ?? [] {
+            let c = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft]
+            let d = zip(q, c).map { hypot($0.x - $1.x, $0.y - $1.y) }.max() ?? 1
+            if d < bestD { bestD = d; best = c }
+        }
+        return best ?? q
+    }
+
     private static func straighten(_ data: Data, hint: [CGPoint]? = nil) -> URL? {
         guard var image = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
         let box = image.extent
@@ -406,6 +446,9 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
             found = rect.results?.first
             corners = found.map { [$0.topLeft, $0.topRight, $0.bottomRight, $0.bottomLeft] }
         }
+        // (the corners made exact: the page's own edges in the photo, found as a rectangle close to them —
+        // the first finding is rough, a hundredth out leaves the page leaning or narrower at one end)
+        if let c = corners, c.count == 4 { corners = PageScanner.refine(c, handler: handler) }
         var flat = false
         if let page = corners, page.count == 4,
            let filter = CIFilter(name: "CIPerspectiveCorrection") {
@@ -513,10 +556,10 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
 
     // MARK: geometry
 
-    /// Upright normalized point (origin bottom-left) to a point on screen, matching the aspect-fill preview.
+    /// Upright normalized point (origin bottom-left) to a point on screen, matching the aspect-fit preview.
     private func toView(_ n: CGPoint) -> CGPoint {
         let b = view.bounds.size
-        let s = max(b.width / imageSize.width, b.height / imageSize.height)
+        let s = min(b.width / imageSize.width, b.height / imageSize.height)
         let dw = imageSize.width * s, dh = imageSize.height * s
         return CGPoint(x: (b.width - dw) / 2 + n.x * dw, y: (b.height - dh) / 2 + (1 - n.y) * dh)
     }

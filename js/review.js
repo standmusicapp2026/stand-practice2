@@ -3,7 +3,7 @@
 // shadows are taken out and the ink made black on white. Pages can be added, reordered, turned
 // and trimmed. Used for the page scanner, the camera, and photos or images from Files.
 import { ask } from './dialog.js';
-import { detectPage, warpPage, estimateSkew, rotateSmall, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage } from './scan.js';
+import { detectPage, warpPage, estimateSkew, rotateSmall, bendFor, unbend, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage } from './scan.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -107,6 +107,11 @@ async function renderPage(p, maxSide, kept = true) {
   if (p.straight) {
     if (p.skew === undefined) { try { p.skew = estimateSkew(c); } catch { p.skew = 0; } }
     if (p.skew) c = rotateSmall(c, p.skew);
+    // (a page still leaning differently in different places — its corners taken a little wrong from
+    // the photo — bent back so its staff lines run level everywhere; only when that is measured to help)
+    const bk = JSON.stringify([p.skew, p.crop, p.quad]);
+    if (p.bendKey !== bk) { try { p.bend = bendFor(c); } catch { p.bend = null; } p.bendKey = bk; }
+    if (p.bend) c = unbend(c, p.bend);
   }
   if (p.look === 'none') return c;
   // (cleaned as a good scanner does: shadows and the paper's tint gone, white paper, crisp dark ink)
