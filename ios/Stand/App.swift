@@ -1254,7 +1254,13 @@ func standApplyRoute() {
     let session = AVAudioSession.sharedInstance()
     if session.category == .playAndRecord {
         let want: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothA2DP, .allowAirPlay, .mixWithOthers]
-        if !session.categoryOptions.contains(.defaultToSpeaker) || !session.categoryOptions.contains(.allowBluetoothA2DP) {
+        // Bluetooth "hands-free" (the call mode: the headphones' own microphone, and sound like
+        // under water) is never wanted: the web view asks for it when its microphone opens, and
+        // once it is on it stays even after the microphone is put down. Taking it away keeps the
+        // headphones in full sound while the iPad's microphone listens.
+        let handsFree = AVAudioSession.CategoryOptions(rawValue: 0x4)
+        if !session.categoryOptions.contains(.defaultToSpeaker) || !session.categoryOptions.contains(.allowBluetoothA2DP)
+            || session.categoryOptions.contains(handsFree) {
             try? session.setCategory(.playAndRecord, mode: session.mode, options: want)
         }
     }
