@@ -3868,6 +3868,9 @@ function sharpArtTile(p, r, sr, dpr) {
     if (old && old.parentNode === p.inner) { old.replaceWith(c); old.width = old.height = 0; } else p.art.after(c);
   }, () => { if (p.tileKey === key) p.tileKey = null; });
 }
+// how far in: a notebook page as far as a design or drawing app (only the part on the screen is ever
+// drawn, at the screen's own sharpness, so it stays sharp and light); a score five times
+const zoomMax = () => (NBK() ? 20 : 5);
 function setZoomAt(s, cx, cy, base) {
   // keep the point under (cx, cy) still while scaling from base
   if (TURN()) {
@@ -3875,7 +3878,7 @@ function setZoomAt(s, cx, cy, base) {
     const ux = (cx - b.cx - base.x) / base.s, uy = (cy - b.cy - base.y) / base.s;
     // undo the quarter turn: on screen a local offset (px, py) shows as (py, -px)
     const px = -uy, py = ux;
-    Z.s = clamp(s, zoomMin(), 5);
+    Z.s = clamp(s, zoomMin(), zoomMax());
     Z.x = (cx - b.cx) - Z.s * py;
     Z.y = (cy - b.cy) + Z.s * px;
     applyZoom();
@@ -3883,7 +3886,7 @@ function setZoomAt(s, cx, cy, base) {
   }
   const n = SCROLL() && Z.el === SC.spread ? scNat() : spreadNatural();
   const wx = (cx - n.left - n.ox - base.x) / base.s, wy = (cy - n.top - n.oy - base.y) / base.s;
-  Z.s = clamp(s, zoomMin(), 5);
+  Z.s = clamp(s, zoomMin(), zoomMax());
   Z.x = cx - n.left - n.ox - wx * Z.s; Z.y = cy - n.top - n.oy - wy * Z.s;
   applyZoom();
 }
@@ -3897,10 +3900,10 @@ function zoomTo(s) {
 }
 function syncZoomPop() {
   $('#zoomVal').textContent = Math.round(Z.s * 100) + '%';
-  for (const b of $$('#zoomPresets button')) { b.classList.toggle('on', Math.abs(+b.dataset.z - Z.s) < 0.03); b.hidden = +b.dataset.z < zoomMin(); }
+  for (const b of $$('#zoomPresets button')) { b.classList.toggle('on', Math.abs(+b.dataset.z - Z.s) < 0.03); b.hidden = +b.dataset.z < zoomMin() || +b.dataset.z > zoomMax(); }
 }
 $('#zoomBtn').addEventListener('click', () => { const p = $('#zoomPop'); p.hidden = !p.hidden; if (!p.hidden) syncZoomPop(); });
-$('#zoomIn').addEventListener('click', () => zoomTo(Math.min(5, Z.s * 1.25)));
+$('#zoomIn').addEventListener('click', () => zoomTo(Math.min(zoomMax(), Z.s * 1.25)));
 $('#zoomOut').addEventListener('click', () => zoomTo(Math.max(zoomMin(), Z.s / 1.25)));
 for (const b of $$('#zoomPresets button')) b.addEventListener('click', () => zoomTo(+b.dataset.z));
 
@@ -4022,7 +4025,8 @@ function syncInkBar() {
   syncTbHist();
   const nb = NBK();
   $('#inkbar').classList.toggle('nb', nb);
-  if (nb) inkBarBack();   // (in a notebook the writing tools always stay)
+  if (nb && !(RAIL && RAIL.hidden)) inkBarBack();   // (in a notebook the writing tools always stay, unless the rail was put away)
+  syncRail();
   if (nb && (INK.tool === 'text' || INK.tool === 'print')) INK.tool = INK.tool === 'text' ? 'tbox' : 'pen';
   if (!nb && INK.tool === 'tbox') INK.tool = 'text';
   if (INK.tool !== 'tbox' && tbEdit) finishTextBox();
@@ -4390,10 +4394,11 @@ function placeSelection() {
   // something small on screen: no side handles (they would cover it, and it could not be dragged by
   // its middle), as in a design app; the corners still resize it
   { const r0 = Sel.el.getBoundingClientRect(); Sel.el.classList.toggle('small', Math.min(r0.width, r0.height) < 64 || Math.max(r0.width, r0.height) < 110); }
+  keepHandlesOnScreen();
   // the bar floats above the page (never cut off by the page's edge), clear of the tools at the
   // top and of the screen's edges: above the selection, else below it, else inside its top
   const bar = Sel.bar; if (!bar) return;
-  const r = Sel.el.getBoundingClientRect(), ib = $('#inkbar').getBoundingClientRect(), tbb = $('#tbBar');
+  const r = Sel.el.getBoundingClientRect(), ib = inkBarEdge(), tbb = $('#tbBar');
   const tops = [ib.bottom || 0, 60]; if (tbb && !tbb.hidden) tops.push(tbb.getBoundingClientRect().bottom || 0);
   const topLimit = Math.max(...tops) + 10;
   const obj = Sel.el.classList.contains('obj');
@@ -4406,6 +4411,42 @@ function placeSelection() {
   y = Math.max(topLimit, Math.min(H - bh - 16, y));
   const x = Math.max(8, Math.min(W - bw - 8, r.left + r.width / 2 - bw / 2));
   bar.style.left = x + 'px'; bar.style.top = y + 'px';
+}
+// Zoomed in, a photo (or a shape) can be bigger than the screen: its corners and sides, where the
+// handles are, were off the screen, and the frame seemed gone until zoomed far out. A handle that
+// would be off the screen is drawn at the screen's edge instead, on the part of the frame you can
+// see; dragging it works as the real corner or side does (by as much as the finger moves).
+// where the writing tools end at the top of the screen (the rail at the side takes none of the top)
+function inkBarEdge() {
+  if (RAIL && RAIL.on) { const t = $('#topbar').getBoundingClientRect(); return { bottom: t.bottom || 60, top: t.top, left: 0, right: 0, width: 0, height: 0 }; }
+  return $('#inkbar').getBoundingClientRect();
+}
+function keepHandlesOnScreen() {
+  if (!Sel.el) return;
+  const hs = [...Sel.el.querySelectorAll('.sel-handle, .sel-side, .sel-rot')];
+  for (const h of hs) { h.style.translate = ''; h.classList.remove('pinned', 'tucked'); }
+  const sr = stage.getBoundingClientRect(), ib = inkBarEdge();
+  const m = 22; let L = Math.max(0, sr.left) + m, R = Math.min(innerWidth, sr.right) - m;
+  const T = Math.max(0, sr.top, ib && ib.bottom < innerHeight / 2 ? ib.bottom : 0) + m;
+  // (above what floats at the bottom: the zoom's pill, the metronome's)
+  let B = Math.min(innerHeight, sr.bottom) - m;
+  for (const f of [zoomPill, $('#metroPill')]) if (f && !f.hidden) { const fr = f.getBoundingClientRect(); if (fr.height && fr.top > innerHeight / 2) B = Math.min(B, fr.top - 16); }
+  // (and clear of the tools' rail at the side)
+  if (RAIL && RAIL.on && !RAIL.hidden) { const rr = $('#inkbar').getBoundingClientRect(); if (rr.width) { if (rr.left < innerWidth / 2) L = Math.max(L, rr.right + m); else R = Math.min(R, rr.left - m); } }
+  if (R <= L || B <= T) return;
+  const rot = Sel.fr && Sel.fr.rot ? Sel.fr.rot : 0, c = Math.cos(-rot), sn = Math.sin(-rot), k = 1 / (Z.s || 1);
+  const placed = [];
+  for (const h of hs) {
+    const r = h.getBoundingClientRect(); if (!r.width) continue;
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const nx = Math.min(R, Math.max(L, x)), ny = Math.min(B, Math.max(T, y));
+    if (Math.abs(nx - x) < 0.5 && Math.abs(ny - y) < 0.5) { placed.push([x, y, h]); continue; }
+    const dx = nx - x, dy = ny - y;
+    h.style.translate = `${((dx * c - dy * sn) * k).toFixed(1)}px ${((dx * sn + dy * c) * k).toFixed(1)}px`;
+    h.classList.add('pinned'); placed.push([nx, ny, h]);
+  }
+  // (a side's handle pushed onto a corner's place is left out: two handles on one spot)
+  for (const [x, y, h] of placed) if (h.classList.contains('sel-side') && placed.some(([x2, y2, h2]) => h2 !== h && h2.classList.contains('sel-handle') && Math.hypot(x - x2, y - y2) < 40)) h.classList.add('tucked');
 }
 function makeSelection(entry, idx) {
   const loop = Sel.pendingLoop; Sel.pendingLoop = null;
@@ -4611,7 +4652,10 @@ function makeSelection(entry, idx) {
     }
     if (d.mode === 'scale') {
       const vx = d.C[0] - d.A[0], vy = d.C[1] - d.A[1];
-      let k = clamp(((P[0] - d.A[0]) * vx + (P[1] - d.A[1]) * vy) / (vx * vx + vy * vy || 1), 0.08, 10);
+      // (the corner follows the finger by as much as it moved: a handle drawn at the screen's edge,
+      // away from its corner, does not make the thing jump to the finger)
+      const Q = [d.C[0] + P[0] - d.p0[0], d.C[1] + P[1] - d.p0[1]];
+      let k = clamp(((Q[0] - d.A[0]) * vx + (Q[1] - d.A[1]) * vy) / (vx * vx + vy * vy || 1), 0.08, 10);
       const at = (kk) => d.items.map((s) => transformItem(s, 0, 0, kk, d.A[0] / PS[0], d.A[1] / PS[1]));
       // resizing also lands on the guides: the edges the corner drags (the others stay put). The
       // box grows about the fixed corner, so an edge's distance from it grows with the size: the
@@ -4887,7 +4931,8 @@ function startPopPaint(behind = null) {
   closeInkPops();
   // (a change just made in the panel is its own undo step, before the first stroke)
   clearTimeout(PICX.t); if (PICX.before) { pushUndo(Sel.entry.layer.key, PICX.before, Sel.entry.layer.items.slice()); PICX.before = null; }
-  Sel.keepPaint = { ...(Sel.paint || { erase: false, size: 0.1 }), ...(behind != null ? { erase: !!behind } : {}) };
+  // (the brush starts at its smallest: a big one painted over far more than was wanted)
+  Sel.keepPaint = { ...(Sel.paint || { erase: false, size: 0.02 }), ...(behind != null ? { erase: !!behind } : {}) };
   makeSelection(Sel.entry, Sel.idx.slice());
   const word = s.mask === 'word' || s.mask === 'bloom';
   inkHint(tr(word ? 'Paint over what stands in front of the letters. Behind puts a part inside them.' : 'Paint over what comes out of the frame. Behind puts a part back inside it.'), 3600);
@@ -5331,7 +5376,7 @@ window.__inkPick = (c) => { if (INK._pick) INK._pick(c); };
 window.__redrawInk = () => { for (const p of V.pages) if (p.layer) p.layer.redraw(); };
 // (tests: the editor of the page in the middle: its things, what is chosen, adding and choosing)
 window.__ed = {
-  zoom: () => Z.s,
+  zoom: () => Z.s, zoomTo: (s) => zoomTo(s),
   items: () => { const e = centreEntry(); return e && e.layer ? e.layer.items : null; },
   sel: () => (Sel.entry ? { idx: Sel.idx.slice(), box: Sel.box, crop: !!Sel.crop, paint: !!Sel.paint } : null),
   add: (items) => { const e = addItems(items, false); return e ? e.layer.items.length : 0; },
@@ -5574,7 +5619,7 @@ function startPenShape(edit = null) {
   const bCancel = mkb('Cancel', () => cancel());
   if (edit) bar.append(bCancel, bDone); else bar.append(bUndo, bClose, bCancel, bDone);
   $('#score').append(bar);
-  const placeBar = () => { const ib = $('#inkbar').getBoundingClientRect(); bar.style.left = Math.max(8, (innerWidth - bar.offsetWidth) / 2) + 'px'; bar.style.top = Math.max(70, (ib.bottom || 60) + 10) + 'px'; };
+  const placeBar = () => { const ib = inkBarEdge(); bar.style.left = Math.max(8, (innerWidth - bar.offsetWidth) / 2) + 'px'; bar.style.top = Math.max(70, (ib.bottom || 60) + 10) + 'px'; };
   placeBar();
   inkHint(tr(edit ? 'Drag a point or a handle. Tap a point to make it a corner or a curve.' : 'Tap to add corners. Press and drag for a curve. Tap the first point to close the shape.'), 4200);
   const col = penColor();
@@ -9063,6 +9108,7 @@ setInterval(rulerAway, 300);
 // if that room is short).
 function fitInkbar() {
   const bar = $('#inkbar'), sc = $('#score');
+  if (RAIL && RAIL.on) return;   // (the tools are a rail at the side: placed by syncRail)
   if (!bar || bar.hidden || !sc.classList.contains('nbmode') || innerWidth < 1180) { if (bar) { bar.style.left = ''; bar.style.maxWidth = ''; bar.style.marginLeft = ''; } return; }
   const t = $('#topbar .tb-title'), tools = [...$$('#topbar .tb-tools > *')].filter((x) => x.offsetParent && getComputedStyle(x).display !== 'none');
   if (!t || !tools.length) return;
@@ -9071,6 +9117,61 @@ function fitInkbar() {
   bar.style.marginLeft = '0px'; bar.style.maxWidth = Math.floor(b - a) + 'px'; bar.style.left = Math.round((a + b) / 2) + 'px';
 }
 window.addEventListener('resize', () => requestAnimationFrame(fitInkbar));
+// A notebook's writing tools on an iPad: a rail at the side, as in a drawing app. Dragged by its grip
+// (the three dots) up or down and to either side, where it stays (kept for next time); the arrow puts
+// it away, and a small pen at its side brings it back. On an iPhone, and on a score, the bar at the top.
+var RAIL = { on: false, hidden: false, drag: null };   // (var: syncInkBar, above, may run before this line)
+function railWanted() { return $('#score').classList.contains('nbmode') && !document.body.classList.contains('phone') && S.nbRail !== false; }
+function syncRail() {
+  if (!RAIL) return;
+  const sc = $('#score'), bar = $('#inkbar'), on = railWanted();
+  if (on !== RAIL.on) { RAIL.on = on; sc.classList.toggle('rail', on); if (on) { bar.style.left = ''; bar.style.maxWidth = ''; bar.style.marginLeft = ''; } else { bar.style.top = ''; RAIL.hidden = false; } }
+  if (!on) { sc.classList.remove('rail-right'); return; }
+  const st = S.nbRailPos || { side: 'left', y: 0 };
+  sc.classList.toggle('rail-right', st.side === 'right');
+  placeRail();
+}
+function railTop0() { return Math.round(($('#topbar').getBoundingClientRect().bottom || 60) + 12); }
+function placeRail(y) {
+  const bar = $('#inkbar'), st = S.nbRailPos || { side: 'left', y: 0 }, t0 = railTop0();
+  const maxY = Math.max(t0, innerHeight - (bar.offsetHeight || 300) - 16);
+  const top = Math.round(Math.min(maxY, Math.max(t0, t0 + (y ?? st.y))));
+  bar.style.top = top + 'px';
+  const tab = $('#inkTab'); if (tab) tab.style.top = top + 'px';
+  document.documentElement.style.setProperty('--rail-top', top + 'px');
+}
+window.addEventListener('resize', () => { if (RAIL.on) requestAnimationFrame(() => placeRail()); });
+$('#railGrip').addEventListener('pointerdown', (e) => {
+  if (!RAIL.on) return;
+  e.preventDefault(); e.stopPropagation();
+  const bar = $('#inkbar'), r = bar.getBoundingClientRect();
+  RAIL.drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width };
+  try { $('#railGrip').setPointerCapture(e.pointerId); } catch {}
+  closeInkPops(); bar.classList.add('dragging');
+});
+$('#railGrip').addEventListener('pointermove', (e) => {
+  const d = RAIL.drag; if (!d || e.pointerId !== d.id) return;
+  const bar = $('#inkbar');
+  // (it follows the finger anywhere while held)
+  bar.style.left = Math.round(e.clientX - d.dx) + 'px'; bar.style.right = 'auto';
+  placeRail(e.clientY - d.dy - railTop0());
+});
+const railDrop = (e) => {
+  const d = RAIL.drag; if (!d || (e && e.pointerId !== d.id)) return;
+  RAIL.drag = null;
+  const bar = $('#inkbar'), r = bar.getBoundingClientRect();
+  // (let go, it goes to the nearer side)
+  const side = r.left + r.width / 2 > innerWidth / 2 ? 'right' : 'left';
+  S.nbRailPos = { side, y: Math.max(0, Math.round(r.top - railTop0())) }; saveSettings();
+  bar.style.left = ''; bar.style.right = ''; bar.classList.remove('dragging');
+  syncRail();
+};
+$('#railGrip').addEventListener('pointerup', railDrop); $('#railGrip').addEventListener('pointercancel', railDrop);
+$('#railHide').addEventListener('click', (e) => {
+  e.stopPropagation(); if (!RAIL.on) return;
+  closeInkPops(); RAIL.hidden = true; $('#inkbar').classList.add('away'); $('#inkTab').hidden = false;
+});
+$('#inkTab').addEventListener('click', () => { RAIL.hidden = false; });
 window.__ruler = RULER;   // (tests)
 window.standPencilSqueeze = (at) => { try { openWheel(at && at.x, at && at.y); } catch (err) { console.warn(err); } };
 window.__wheel = { open: openWheel, close: closeWheel, get el() { return WHEEL.el; } };   // (tests)

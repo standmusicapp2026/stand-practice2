@@ -355,8 +355,6 @@
       <button class="tb-btn" data-panel="reps"><svg><use href="#i-reps"/></svg><span>Reps</span></button>
       <button class="tb-btn rec" id="recBtn"><span class="rec-dot"></span><span id="recBtnLabel">Record</span></button>
       <button class="tb-btn" id="performBtn"><svg><use href="#i-perform"/></svg><span>Perform</span></button>
-      <button class="tb-btn nbbar nb-hist" id="tbUndo" aria-label="Undo" title="Undo"><svg><use href="#i-undo"/></svg><span>Undo</span></button>
-      <button class="tb-btn nbbar nb-hist" id="tbRedo" aria-label="Redo" title="Redo"><svg class="flipx"><use href="#i-undo"/></svg><span>Redo</span></button>
       <button class="tb-btn nbbar" id="nbLayoutsBtn" aria-label="Designs" title="Designs"><svg><use href="#i-palette"/></svg><span>Designs</span></button>
       <button class="tb-btn nbbar" id="nbTextBtn" aria-label="Text box" title="Text box"><svg><use href="#i-text"/></svg><span>Text</span></button>
       <button class="tb-btn nbbar" id="nbPhotoBtn" aria-label="Photo" title="Photo"><svg><use href="#i-image"/></svg><span>Photo</span></button>
@@ -365,12 +363,17 @@
       <button class="tb-btn nbbar" id="nbExportBtn" aria-label="Export" title="Export"><svg><use href="#i-share"/></svg><span>Export</span></button>
       <button class="tb-btn nbbar both" id="zoomBtn" aria-label="Zoom" title="Zoom"><svg><use href="#i-zoom"/></svg><span>Zoom</span></button>
       <button class="tb-btn nbbar both" data-panel="settings" aria-label="More" title="More"><svg><use href="#i-more"/></svg><span>More</span></button>
+      <!-- (Undo and Redo at the right end, where a design app has them) -->
+      <button class="tb-btn nbbar nb-hist" id="tbUndo" aria-label="Undo" title="Undo"><svg><use href="#i-undo"/></svg><span>Undo</span></button>
+      <button class="tb-btn nbbar nb-hist" id="tbRedo" aria-label="Redo" title="Redo"><svg class="flipx"><use href="#i-undo"/></svg><span>Redo</span></button>
     </div>
   </header>
   <button class="perform-exit" id="performExit" hidden aria-label="Leave performance mode"><svg><use href="#i-perform"/></svg><span>Performing</span></button>
   <div class="follow-badge" id="followBadge" hidden><svg><use href="#i-ear"/></svg><span id="followText">Listening</span><span class="beta-tag">Beta</span></div>
   <button class="ink-tab" id="inkTab" hidden aria-label="Show the writing tools"><svg><use href="#i-pen"/></svg></button>
   <div class="inkbar" id="inkbar" hidden>
+    <div class="rail-grip" id="railGrip" aria-label="Move the tools: drag to either side" role="button"><i></i><i></i><i></i></div>
+    <button class="ink-tool rail-hide" id="railHide" aria-label="Put the tools away"><svg><use href="#i-back"/></svg></button>
     <button class="ink-tool on" data-tool="pen" aria-label="Pen (tap again for pens, sizes and colours)"><svg><use href="#i-pen"/></svg><span class="pen-dot" id="penDot"></span></button>
     <button class="ink-tool" data-tool="hl" aria-label="Highlighter"><svg><use href="#i-hl"/></svg><span class="hl-dot" id="hlDot"></span></button>
     <button class="ink-tool" data-tool="stamp" aria-label="Symbols"><span class="stamp-ico">&#xE522;</span></button>
@@ -419,7 +422,7 @@
   </div>
   <div class="ink-pop zoom-pop" id="zoomPop" hidden>
     <div class="zoom-row"><button class="icon-btn" id="zoomOut" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button><span class="num" id="zoomVal">100%</span><button class="icon-btn" id="zoomIn" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button></div>
-    <div class="seg full" id="zoomPresets"><button data-z="0.5">50%</button><button data-z="0.8">80%</button><button data-z="1">Fit</button><button data-z="1.5">150%</button><button data-z="2">200%</button><button data-z="3">300%</button></div>
+    <div class="seg full" id="zoomPresets"><button data-z="0.5">50%</button><button data-z="0.8">80%</button><button data-z="1">Fit</button><button data-z="1.5">150%</button><button data-z="2">200%</button><button data-z="3">300%</button><button data-z="8">800%</button></div>
     <p class="hint">Pinch with two fingers to zoom anywhere; drag with one finger to move around.</p>
   </div>
   <div class="ink-pop" id="eraserPop" hidden>

@@ -1483,6 +1483,7 @@ body.lib-dragging .card:not(.folder) { opacity: .55; }
 .ins-stickers.music { grid-template-columns: repeat(8, 1fr); max-height: none; }
 .sel-bar { flex-wrap: wrap; justify-content: center; max-width: min(620px, 92vw); white-space: normal; }
 .sel-bar button.accent { background: var(--accent); color: #fff; }
+.sel-box .tucked { display: none; }
 .sel-box.locked { border-style: dotted; background: transparent; cursor: default; }
 .guide-x, .guide-y { position: absolute; z-index: 6; pointer-events: none; background: #ff3d8b; }
 .guide-x { left: 50%; top: 0; bottom: 0; width: 1px; }
@@ -3130,7 +3131,7 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
    tools bar, nor on the text bar */
 #score.nbmode #inkUndo, #score.nbmode #inkRedo { display: none; }
 .tb-btn.nb-hist:disabled { opacity: .35; }
-#score.nbmode .tb-btn.nb-hist + .tb-btn.nb-hist { margin-right: 10px; }
+#score.nbmode #tbUndo { margin-left: 10px; }
 
 /* the text bar fits the screen, never dragged sideways: the font's name in full; on a narrower iPad
    the quick colours and Spacing go — the colour button and the panel's own tabs (Effects, Spacing…)
@@ -3151,3 +3152,33 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
 /* Settings: every heading of a choice written alike, and "Show a code" a button you can see */
 #panel-app > .field > span, #panel-app .panel-body > .field > span, #panel-app label.field > span:first-child { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 #iphoneCodeBtn { background: var(--sunk); border: 1px solid var(--line); }
+/* (on an iPhone the bar does not hold every button: Undo and Redo stay first, always at hand) */
+body.phone #score.nbmode #tbUndo, body.phone #score.nbmode #tbRedo { order: -1; }
+body.phone #score.nbmode #tbUndo { margin-left: 0; }
+body.phone #score.nbmode #tbRedo { margin-right: 10px; }
+
+/* ---------- a notebook's writing tools as a rail at the side (iPad) ---------- */
+.rail-grip, .rail-hide { display: none; }
+#score.rail .inkbar {
+  flex-direction: column; left: 14px; right: auto; transform: none; margin-left: 0; max-width: none;
+  width: 58px; padding: 4px 6px 8px; gap: 2px; border-radius: 29px; max-height: calc(100vh - var(--rail-top, 80px) - 16px);
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: none; transition: transform .3s ease, opacity .3s ease;
+}
+#score.rail.rail-right .inkbar { left: auto; right: 14px; }
+#score.rail .inkbar.dragging { transition: none; box-shadow: 0 18px 44px rgba(20,24,40,.28); }
+#score.rail .inkbar > * { flex: none; }
+#score.rail .inkbar .sep { width: 26px; height: 1px; margin: 4px 0; }
+#score.rail .inkbar .ink-sizes { display: flex; flex-direction: column; align-items: center; }
+#score.rail .inkbar .slot { margin: 2px 0; }
+#score.rail .rail-grip { display: flex; gap: 4px; justify-content: center; align-items: center; width: 46px; height: 22px; cursor: grab; touch-action: none; }
+#score.rail .rail-grip i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted, #8a8f99); }
+#score.rail .rail-hide { display: grid; height: 30px; }
+#score.rail .rail-hide svg { width: 16px; height: 16px; }
+#score.rail.rail-right .rail-hide svg { transform: scaleX(-1); }
+#score.rail .inkbar.away { opacity: 0; pointer-events: none; transform: translateX(calc(-100% - 20px)); }
+#score.rail.rail-right .inkbar.away { transform: translateX(calc(100% + 20px)); }
+#score.rail .ink-tab { left: 14px; transform: none; width: 40px; height: 40px; border-radius: 20px; top: var(--rail-top, 80px); }
+#score.rail.rail-right .ink-tab { left: auto; right: 14px; }
+/* the tools' panels open beside the rail */
+#score.rail .ink-pop { top: var(--rail-top, 80px); left: 86px; transform: none; }
+#score.rail.rail-right .ink-pop { left: auto; right: 86px; }
