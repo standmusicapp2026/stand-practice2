@@ -14460,6 +14460,8 @@ function videoMic(playing) {
     VIDMIC.tuner = tuner.active; if (tuner.active) { tuner.stop(); tuner.onReading(null); }
     VIDMIC.ear = !!keyEar.ear; if (keyEar.ear) keyEar.ear.stop();
     videoHoldsMic(true);
+    // (if iOS paused the video as the sound went back to playback, it is played again)
+    if (VIDMIC.tuner || VIDMIC.ear) for (const ms of [500, 1300]) setTimeout(() => { if (VIDMIC.on && MP.on && MP.kind === 'youtube' && !MP.playing) mediaCmd({ cmd: 'play' }); }, ms);
     if (VIDMIC.tuner) toast(tr('The tuner rests while the video plays, and listens again when it stops.'), 4000);
     updateTunerButtons();
   } else if (!playing && VIDMIC.on) {
