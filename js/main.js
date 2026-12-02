@@ -266,6 +266,7 @@ function showPanel(name, tab) {
   if (openPanel === name && !tab) { hidePanel(); return; }
   hidePanel();
   const p = $('#panel-' + name); if (!p) return;
+  if (name === 'metronome' && TEMPO_RUN) tempoRunEnd();   // (your own metronome, not a tempo mark's beat)
   p.hidden = false; openPanel = name; rulerAway(); syncFlowSeg();
   { const tn = name === 'tuner' && tab === 'harm' ? 'harmonics' : name === 'tuner' && tab === 'drone' ? 'drone' : name;
     if (SECTION_TOURS[tn] && name !== 'compose') setTimeout(() => sectionTour(tn, { force: openPanel === name }), 350); }   // compose waits until you start writing
@@ -2870,7 +2871,6 @@ async function showTempoMarks(token, entries) {
       e.inner.append(b);
     }
     // (the time signature where the marks are, read quietly ahead, so a tap starts at once)
-    if (marks.length) { const ix = e.index; setTimeout(() => { if (V.score === sc) tempoQuiet().then(() => pageTimes(ix)).then((ts) => { if (ix > 0 && V.score === sc && !(ts && ts.some((t) => t.time))) return pageTimes(ix - 1); }).catch(() => {}); }, 1200); }
   }
 }
 // The tempo a change makes ("Più mosso", "a tempo", "Tempo I"): from the marks before it, in this
@@ -2929,47 +2929,23 @@ async function scoreTimeAt(page, y) {
   } catch (e) { console.warn('time signature', e); }
   return null;
 }
-const TEMPO_TAP = { n: 0 };   // (the latest tap: a reading that comes late is only used for it)
+// A tempo mark tapped: a plain beat at its speed, every click alike, at once — no time signature is
+// read (a wrong one, 9/4 for 2/4, was worse than none), the metronome's window stays closed (only its
+// pill at the bottom), and nothing of it is kept: your own metronome settings are put back when it
+// stops or when the metronome is opened.
+let TEMPO_RUN = null;   // { saved: the metronome as you had it }
 async function tempoTapped(m, page) {
   let bpm = m.bpm;
   if (m.rel) bpm = await tempoOfChange(m, page ?? V.page);
   if (!bpm) bpm = metro.bpm;
-  // the score's own time signature there: its first beat strong; when it cannot be read for sure,
-  // a plain beat, every click the same (never the accents of a time the music is not in)
-  let time = null; const unit0 = m.unit; TEMPO_TAP.n = (TEMPO_TAP.n || 0) + 1;
-  { const pg = page ?? V.page; const p = scoreTimeAt(pg, m.y ?? 0); time = await Promise.race([p, new Promise((r) => setTimeout(() => r(undefined), 350))]);
-    // (never a long wait: a page with no time signature printed sent the reading back page after page.
-    // After a moment the metronome starts with a plain beat; the reading goes on and is kept, and
-    // if it finds a time in four a moment later, the metronome takes its beats as it plays)
-    if (time === undefined) {
-      toast(tr('Reading the time signature…'), 2500);
-      time = await Promise.race([p, new Promise((r) => setTimeout(() => r(undefined), 2200))]);
-      if (time === undefined) {
-        time = null; const tap = (TEMPO_TAP.n = (TEMPO_TAP.n || 0) + 1);
-        p.then((t) => {
-          if (tap !== TEMPO_TAP.n || !t || !metro.running || !/^\d+\/4$/.test(t)) return;
-          const f2 = metroFor(metro.bpm, unit0, t);
-          if (f2.meter || f2.bpm !== Math.round(metro.bpm) || (f2.sub || 1) !== (metro.subdiv || 1)) return;
-          setMeterValue(t, false);
-        }).catch(() => {});
-      }
-    } }
-  const known = !!(time && $('#meterSel').querySelector(`option[value="${time}"]`) || (time && /^(\d+)\/(\d+)$/.test(time)));
-  // the note the mark counts and the metronome's beat: the same speed of music
-  // (a tempo word with no number counts the music's own beat: in 6/8 the dotted quarter, in 2/2 the half
-  // note, each a little slower than the quarter-note speed the word means)
-  let unit = m.unit;
-  if (known && !m.exact && !m.rel && !unit) {
-    const [tn, td] = time.split('/').map(Number);
-    if ((td === 8 || td === 16) && tn % 3 === 0 && tn > 3) { unit = 1.5; bpm = Math.round(bpm * 0.72); }
-    else if (td === 2) { unit = 2; bpm = Math.round(bpm * 0.55); }
-  }
-  const f = known ? metroFor(bpm, unit, time) : plainBeat(bpm, unit);
-  const meterTo = f.meter || (known ? time : '1/4');
-  setMeterValue(meterTo, !known);
+  const unit = m.unit;
+  const f = plainBeat(bpm, unit);
+  if (!TEMPO_RUN) TEMPO_RUN = { saved: metroSnapshot(), wasRunning: metro.running };
+  setMeterValue('1/4', true);
   metro.subdiv = f.sub || 1; $('#subSel').value = String(metro.subdiv);
-  setBpm(f.bpm);
-  showPanel('metronome');
+  metro.ramp.on = false; metro.gap.on = false;
+  setBpm(f.bpm, true);
+  if (openPanel === 'metronome') hidePanel();
   if (!metro.running) startMetro();
   const T = (x) => (globalThis.__tr ? globalThis.__tr(x) : x);
   // (the iPad's own letters have no half note: it is named)
@@ -2977,9 +2953,14 @@ async function tempoTapped(m, page) {
   let msg = (m.word ? m.word + ' — ' : '') + `${note} = ${Math.round(bpm)}`;
   if (m.rel) msg += ' ' + T(m.rel === 'same' || m.rel === 'first' ? '(the tempo from before)' : '(from the tempo before)');
   else if (!m.exact) msg += ' ' + T('(about: no number printed)');
-  if (known) msg += ' · ' + (f.bpm !== Math.round(bpm) || f.meter ? T(`metronome ${f.bpm} in ${$('#meterSel').value.split(':')[0]}`) : $('#meterSel').value.split(':')[0]);
-  else msg += ' · ' + T('a plain beat (the time signature could not be read)');
   toast(msg, 2800);
+}
+// your own metronome back, as it was before a tempo mark was tapped (its beat stopped)
+function tempoRunEnd() {
+  if (!TEMPO_RUN) return;
+  const saved = TEMPO_RUN.saved; TEMPO_RUN = null;
+  if (metro.running) metro.stop();
+  try { applyMetroSettings(saved); } catch {}
 }
 // (no time signature known: the number printed is clicked as it is, each click alike; a dotted note's
 // beat in three)
@@ -11599,6 +11580,7 @@ const metro = new Metronome();
 function metroSnapshot() { return { bpm: metro.bpm, meter: $('#meterSel').value, accents: metro.accents.slice(), subdiv: metro.subdiv, sound: metro.sound, volume: metro.volume, ramp: { ...metro.ramp }, gap: { ...metro.gap } }; }
 let metroSaveT;
 function persistMetro() {
+  if (TEMPO_RUN) return;   // (a tempo mark's beat is never kept)
   clearTimeout(metroSaveT);
   metroSaveT = setTimeout(() => {
     S.metro = metroSnapshot(); saveSettings();
@@ -11744,7 +11726,7 @@ metro.onBeat = (ev) => {
   else { beatTotal++; showBpm(ev.bpm); if (metro.ramp.on && openPanel === 'metronome') drawRamp(beatTotal); if (ev.beat === 0 && beatTotal > 0) { walk.bar(); autoTurnBar(); } }
   if (S.flash && ev.beat === 0 && !ev.muted) { const f = $('#flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on'))); }
 };
-metro.onStop = () => { updateMetroButtons(); showBpm(metro.bpm); };
+metro.onStop = () => { if (TEMPO_RUN) { tempoRunEnd(); } updateMetroButtons(); showBpm(metro.bpm); };
 function startMetro(opts) { unlock(); beatTotal = -1; autoBars = 0; const t = metro.start(opts); updateMetroButtons(); return t; }
 function stopMetro() { metro.stop(); }
 function updateMetroButtons() {
