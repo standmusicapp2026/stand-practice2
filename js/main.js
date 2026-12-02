@@ -4920,7 +4920,8 @@ function startPopPaint(behind = null) {
   closeInkPops();
   // (a change just made in the panel is its own undo step, before the first stroke)
   clearTimeout(PICX.t); if (PICX.before) { pushUndo(Sel.entry.layer.key, PICX.before, Sel.entry.layer.items.slice()); PICX.before = null; }
-  Sel.keepPaint = { ...(Sel.paint || { erase: false, size: 0.1 }), ...(behind != null ? { erase: !!behind } : {}) };
+  // (the brush starts at its smallest: a big one painted over far more than was wanted)
+  Sel.keepPaint = { ...(Sel.paint || { erase: false, size: 0.02 }), ...(behind != null ? { erase: !!behind } : {}) };
   makeSelection(Sel.entry, Sel.idx.slice());
   const word = s.mask === 'word' || s.mask === 'bloom';
   inkHint(tr(word ? 'Paint over what stands in front of the letters. Behind puts a part inside them.' : 'Paint over what comes out of the frame. Behind puts a part back inside it.'), 3600);
