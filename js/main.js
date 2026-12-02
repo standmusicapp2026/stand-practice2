@@ -4025,7 +4025,8 @@ function syncInkBar() {
   syncTbHist();
   const nb = NBK();
   $('#inkbar').classList.toggle('nb', nb);
-  if (nb) inkBarBack();   // (in a notebook the writing tools always stay)
+  if (nb && !(RAIL && RAIL.hidden)) inkBarBack();   // (in a notebook the writing tools always stay, unless the rail was put away)
+  syncRail();
   if (nb && (INK.tool === 'text' || INK.tool === 'print')) INK.tool = INK.tool === 'text' ? 'tbox' : 'pen';
   if (!nb && INK.tool === 'tbox') INK.tool = 'text';
   if (INK.tool !== 'tbox' && tbEdit) finishTextBox();
@@ -4397,7 +4398,7 @@ function placeSelection() {
   // the bar floats above the page (never cut off by the page's edge), clear of the tools at the
   // top and of the screen's edges: above the selection, else below it, else inside its top
   const bar = Sel.bar; if (!bar) return;
-  const r = Sel.el.getBoundingClientRect(), ib = $('#inkbar').getBoundingClientRect(), tbb = $('#tbBar');
+  const r = Sel.el.getBoundingClientRect(), ib = inkBarEdge(), tbb = $('#tbBar');
   const tops = [ib.bottom || 0, 60]; if (tbb && !tbb.hidden) tops.push(tbb.getBoundingClientRect().bottom || 0);
   const topLimit = Math.max(...tops) + 10;
   const obj = Sel.el.classList.contains('obj');
@@ -4415,16 +4416,23 @@ function placeSelection() {
 // handles are, were off the screen, and the frame seemed gone until zoomed far out. A handle that
 // would be off the screen is drawn at the screen's edge instead, on the part of the frame you can
 // see; dragging it works as the real corner or side does (by as much as the finger moves).
+// where the writing tools end at the top of the screen (the rail at the side takes none of the top)
+function inkBarEdge() {
+  if (RAIL && RAIL.on) { const t = $('#topbar').getBoundingClientRect(); return { bottom: t.bottom || 60, top: t.top, left: 0, right: 0, width: 0, height: 0 }; }
+  return $('#inkbar').getBoundingClientRect();
+}
 function keepHandlesOnScreen() {
   if (!Sel.el) return;
   const hs = [...Sel.el.querySelectorAll('.sel-handle, .sel-side, .sel-rot')];
   for (const h of hs) { h.style.translate = ''; h.classList.remove('pinned', 'tucked'); }
-  const sr = stage.getBoundingClientRect(), ib = $('#inkbar') ? $('#inkbar').getBoundingClientRect() : null;
-  const m = 22, L = Math.max(0, sr.left) + m, R = Math.min(innerWidth, sr.right) - m;
+  const sr = stage.getBoundingClientRect(), ib = inkBarEdge();
+  const m = 22; let L = Math.max(0, sr.left) + m, R = Math.min(innerWidth, sr.right) - m;
   const T = Math.max(0, sr.top, ib && ib.bottom < innerHeight / 2 ? ib.bottom : 0) + m;
   // (above what floats at the bottom: the zoom's pill, the metronome's)
   let B = Math.min(innerHeight, sr.bottom) - m;
   for (const f of [zoomPill, $('#metroPill')]) if (f && !f.hidden) { const fr = f.getBoundingClientRect(); if (fr.height && fr.top > innerHeight / 2) B = Math.min(B, fr.top - 16); }
+  // (and clear of the tools' rail at the side)
+  if (RAIL && RAIL.on && !RAIL.hidden) { const rr = $('#inkbar').getBoundingClientRect(); if (rr.width) { if (rr.left < innerWidth / 2) L = Math.max(L, rr.right + m); else R = Math.min(R, rr.left - m); } }
   if (R <= L || B <= T) return;
   const rot = Sel.fr && Sel.fr.rot ? Sel.fr.rot : 0, c = Math.cos(-rot), sn = Math.sin(-rot), k = 1 / (Z.s || 1);
   const placed = [];
@@ -5611,7 +5619,7 @@ function startPenShape(edit = null) {
   const bCancel = mkb('Cancel', () => cancel());
   if (edit) bar.append(bCancel, bDone); else bar.append(bUndo, bClose, bCancel, bDone);
   $('#score').append(bar);
-  const placeBar = () => { const ib = $('#inkbar').getBoundingClientRect(); bar.style.left = Math.max(8, (innerWidth - bar.offsetWidth) / 2) + 'px'; bar.style.top = Math.max(70, (ib.bottom || 60) + 10) + 'px'; };
+  const placeBar = () => { const ib = inkBarEdge(); bar.style.left = Math.max(8, (innerWidth - bar.offsetWidth) / 2) + 'px'; bar.style.top = Math.max(70, (ib.bottom || 60) + 10) + 'px'; };
   placeBar();
   inkHint(tr(edit ? 'Drag a point or a handle. Tap a point to make it a corner or a curve.' : 'Tap to add corners. Press and drag for a curve. Tap the first point to close the shape.'), 4200);
   const col = penColor();
@@ -9100,6 +9108,7 @@ setInterval(rulerAway, 300);
 // if that room is short).
 function fitInkbar() {
   const bar = $('#inkbar'), sc = $('#score');
+  if (RAIL && RAIL.on) return;   // (the tools are a rail at the side: placed by syncRail)
   if (!bar || bar.hidden || !sc.classList.contains('nbmode') || innerWidth < 1180) { if (bar) { bar.style.left = ''; bar.style.maxWidth = ''; bar.style.marginLeft = ''; } return; }
   const t = $('#topbar .tb-title'), tools = [...$$('#topbar .tb-tools > *')].filter((x) => x.offsetParent && getComputedStyle(x).display !== 'none');
   if (!t || !tools.length) return;
@@ -9108,6 +9117,61 @@ function fitInkbar() {
   bar.style.marginLeft = '0px'; bar.style.maxWidth = Math.floor(b - a) + 'px'; bar.style.left = Math.round((a + b) / 2) + 'px';
 }
 window.addEventListener('resize', () => requestAnimationFrame(fitInkbar));
+// A notebook's writing tools on an iPad: a rail at the side, as in a drawing app. Dragged by its grip
+// (the three dots) up or down and to either side, where it stays (kept for next time); the arrow puts
+// it away, and a small pen at its side brings it back. On an iPhone, and on a score, the bar at the top.
+var RAIL = { on: false, hidden: false, drag: null };   // (var: syncInkBar, above, may run before this line)
+function railWanted() { return $('#score').classList.contains('nbmode') && !document.body.classList.contains('phone') && S.nbRail !== false; }
+function syncRail() {
+  if (!RAIL) return;
+  const sc = $('#score'), bar = $('#inkbar'), on = railWanted();
+  if (on !== RAIL.on) { RAIL.on = on; sc.classList.toggle('rail', on); if (on) { bar.style.left = ''; bar.style.maxWidth = ''; bar.style.marginLeft = ''; } else { bar.style.top = ''; RAIL.hidden = false; } }
+  if (!on) { sc.classList.remove('rail-right'); return; }
+  const st = S.nbRailPos || { side: 'left', y: 0 };
+  sc.classList.toggle('rail-right', st.side === 'right');
+  placeRail();
+}
+function railTop0() { return Math.round(($('#topbar').getBoundingClientRect().bottom || 60) + 12); }
+function placeRail(y) {
+  const bar = $('#inkbar'), st = S.nbRailPos || { side: 'left', y: 0 }, t0 = railTop0();
+  const maxY = Math.max(t0, innerHeight - (bar.offsetHeight || 300) - 16);
+  const top = Math.round(Math.min(maxY, Math.max(t0, t0 + (y ?? st.y))));
+  bar.style.top = top + 'px';
+  const tab = $('#inkTab'); if (tab) tab.style.top = top + 'px';
+  document.documentElement.style.setProperty('--rail-top', top + 'px');
+}
+window.addEventListener('resize', () => { if (RAIL.on) requestAnimationFrame(() => placeRail()); });
+$('#railGrip').addEventListener('pointerdown', (e) => {
+  if (!RAIL.on) return;
+  e.preventDefault(); e.stopPropagation();
+  const bar = $('#inkbar'), r = bar.getBoundingClientRect();
+  RAIL.drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width };
+  try { $('#railGrip').setPointerCapture(e.pointerId); } catch {}
+  closeInkPops(); bar.classList.add('dragging');
+});
+$('#railGrip').addEventListener('pointermove', (e) => {
+  const d = RAIL.drag; if (!d || e.pointerId !== d.id) return;
+  const bar = $('#inkbar');
+  // (it follows the finger anywhere while held)
+  bar.style.left = Math.round(e.clientX - d.dx) + 'px'; bar.style.right = 'auto';
+  placeRail(e.clientY - d.dy - railTop0());
+});
+const railDrop = (e) => {
+  const d = RAIL.drag; if (!d || (e && e.pointerId !== d.id)) return;
+  RAIL.drag = null;
+  const bar = $('#inkbar'), r = bar.getBoundingClientRect();
+  // (let go, it goes to the nearer side)
+  const side = r.left + r.width / 2 > innerWidth / 2 ? 'right' : 'left';
+  S.nbRailPos = { side, y: Math.max(0, Math.round(r.top - railTop0())) }; saveSettings();
+  bar.style.left = ''; bar.style.right = ''; bar.classList.remove('dragging');
+  syncRail();
+};
+$('#railGrip').addEventListener('pointerup', railDrop); $('#railGrip').addEventListener('pointercancel', railDrop);
+$('#railHide').addEventListener('click', (e) => {
+  e.stopPropagation(); if (!RAIL.on) return;
+  closeInkPops(); RAIL.hidden = true; $('#inkbar').classList.add('away'); $('#inkTab').hidden = false;
+});
+$('#inkTab').addEventListener('click', () => { RAIL.hidden = false; });
 window.__ruler = RULER;   // (tests)
 window.standPencilSqueeze = (at) => { try { openWheel(at && at.x, at && at.y); } catch (err) { console.warn(err); } };
 window.__wheel = { open: openWheel, close: closeWheel, get el() { return WHEEL.el; } };   // (tests)
