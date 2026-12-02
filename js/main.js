@@ -2870,7 +2870,7 @@ async function showTempoMarks(token, entries) {
       e.inner.append(b);
     }
     // (the time signature where the marks are, read quietly ahead, so a tap starts at once)
-    if (marks.length) { const ix = e.index; setTimeout(() => { if (V.score === sc) tempoQuiet().then(() => pageTimes(ix)).catch(() => {}); }, 1200); }
+    if (marks.length) { const ix = e.index; setTimeout(() => { if (V.score === sc) tempoQuiet().then(() => pageTimes(ix)).then((ts) => { if (ix > 0 && V.score === sc && !(ts && ts.some((t) => t.time))) return pageTimes(ix - 1); }).catch(() => {}); }, 1200); }
   }
 }
 // The tempo a change makes ("Più mosso", "a tempo", "Tempo I"): from the marks before it, in this
@@ -2929,15 +2929,31 @@ async function scoreTimeAt(page, y) {
   } catch (e) { console.warn('time signature', e); }
   return null;
 }
+const TEMPO_TAP = { n: 0 };   // (the latest tap: a reading that comes late is only used for it)
 async function tempoTapped(m, page) {
   let bpm = m.bpm;
   if (m.rel) bpm = await tempoOfChange(m, page ?? V.page);
   if (!bpm) bpm = metro.bpm;
   // the score's own time signature there: its first beat strong; when it cannot be read for sure,
   // a plain beat, every click the same (never the accents of a time the music is not in)
-  let time = null;
+  let time = null; const unit0 = m.unit; TEMPO_TAP.n = (TEMPO_TAP.n || 0) + 1;
   { const pg = page ?? V.page; const p = scoreTimeAt(pg, m.y ?? 0); time = await Promise.race([p, new Promise((r) => setTimeout(() => r(undefined), 350))]);
-    if (time === undefined) { toast(tr('Reading the time signature…'), 6000); time = await p; } }
+    // (never a long wait: a page with no time signature printed sent the reading back page after page.
+    // After a moment the metronome starts with a plain beat; the reading goes on and is kept, and
+    // if it finds a time in four a moment later, the metronome takes its beats as it plays)
+    if (time === undefined) {
+      toast(tr('Reading the time signature…'), 2500);
+      time = await Promise.race([p, new Promise((r) => setTimeout(() => r(undefined), 2200))]);
+      if (time === undefined) {
+        time = null; const tap = (TEMPO_TAP.n = (TEMPO_TAP.n || 0) + 1);
+        p.then((t) => {
+          if (tap !== TEMPO_TAP.n || !t || !metro.running || !/^\d+\/4$/.test(t)) return;
+          const f2 = metroFor(metro.bpm, unit0, t);
+          if (f2.meter || f2.bpm !== Math.round(metro.bpm) || (f2.sub || 1) !== (metro.subdiv || 1)) return;
+          setMeterValue(t, false);
+        }).catch(() => {});
+      }
+    } }
   const known = !!(time && $('#meterSel').querySelector(`option[value="${time}"]`) || (time && /^(\d+)\/(\d+)$/.test(time)));
   // the note the mark counts and the metronome's beat: the same speed of music
   // (a tempo word with no number counts the music's own beat: in 6/8 the dotted quarter, in 2/2 the half

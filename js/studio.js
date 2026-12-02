@@ -2026,8 +2026,11 @@ function agreeOf(T, sn, nb, fr, freeEnd, part = partOf) {
   const NP = SAL_HI - SAL_LO + 1, loud = Math.max(...fr.map((f) => f.rms), 1e-6);
   let ok = 0, all = 0, k = 0;
   const pw = part > 0 ? part * medianDur(T) : 0;
+  // (the playing just before the chosen bars is often more of the same piece, and fits them a little:
+  // counted in full against them, the first bars were drawn back into it — it counts for half)
+  const POA = globalThis.__partOutA ?? 0.5;
   for (const f of fr) {
-    if (f.t < T[0] || f.t >= T[nb]) { if (pw > 0 && (f.t < T[0] - pw || f.t >= T[nb] + pw)) continue; if (f.rms > loud * 0.12 && !(freeEnd > 0 && f.t >= T[nb] && f.t < T[nb] + freeEnd)) all++; continue; }
+    if (f.t < T[0] || f.t >= T[nb]) { if (pw > 0 && (f.t < T[0] - pw || f.t >= T[nb] + pw)) continue; if (f.rms > loud * 0.12 && !(freeEnd > 0 && f.t >= T[nb] && f.t < T[nb] + freeEnd)) all += pw > 0 && f.t < T[0] ? POA : 1; continue; }
     while (k < nb - 1 && f.t >= T[k + 1]) k++;
     const u = (f.t - T[k]) / Math.max(1e-3, T[k + 1] - T[k]), q = sn[k * PSTEPS + Math.min(PSTEPS - 1, Math.max(0, Math.floor(u * PSTEPS)))];
     if (!q) continue;
@@ -2596,6 +2599,12 @@ async function followSalience(L, A, B, onProgress, stop, opts = {}) {
     const PE = globalThis.__partEndR ?? 1.15;
     const uE = per([nb - 4, nb - 3, nb - 2]), wantE = uE * wOf(nb - 1);
     if (T[nb] - T[nb - 1] > PE * wantE || T[nb] - T[nb - 1] < wantE / PE) T[nb] = T[nb - 1] + wantE;
+    // (the first few bars drawn back together into the playing before them, each longer than the bars
+    // further in: made as long as those, from the inside out — then the first, as below)
+    if ((globalThis.__partRun ?? 1) && k0 === 0 && nb >= 10 && !(soundOn != null && Math.abs(T[0] - soundOn) < 0.5)) {
+      const uR = per([3, 4, 5, 6, 7, 8]);
+      for (let j = 2; j >= 1; j--) { const want = uR * wOf(j); if (T[j + 1] - T[j] > (globalThis.__partRunR ?? 1.6) * want) T[j] = T[j + 1] - want; }
+    }
     const uS = per([1, 2, 3]), wantS = uS * wOf(0);
     // (the first only when drawn out: a first bar shorter than those after it can be a pickup)
     let capped = false;
