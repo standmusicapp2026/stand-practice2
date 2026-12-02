@@ -4390,6 +4390,7 @@ function placeSelection() {
   // something small on screen: no side handles (they would cover it, and it could not be dragged by
   // its middle), as in a design app; the corners still resize it
   { const r0 = Sel.el.getBoundingClientRect(); Sel.el.classList.toggle('small', Math.min(r0.width, r0.height) < 64 || Math.max(r0.width, r0.height) < 110); }
+  keepHandlesOnScreen();
   // the bar floats above the page (never cut off by the page's edge), clear of the tools at the
   // top and of the screen's edges: above the selection, else below it, else inside its top
   const bar = Sel.bar; if (!bar) return;
@@ -4406,6 +4407,35 @@ function placeSelection() {
   y = Math.max(topLimit, Math.min(H - bh - 16, y));
   const x = Math.max(8, Math.min(W - bw - 8, r.left + r.width / 2 - bw / 2));
   bar.style.left = x + 'px'; bar.style.top = y + 'px';
+}
+// Zoomed in, a photo (or a shape) can be bigger than the screen: its corners and sides, where the
+// handles are, were off the screen, and the frame seemed gone until zoomed far out. A handle that
+// would be off the screen is drawn at the screen's edge instead, on the part of the frame you can
+// see; dragging it works as the real corner or side does (by as much as the finger moves).
+function keepHandlesOnScreen() {
+  if (!Sel.el) return;
+  const hs = [...Sel.el.querySelectorAll('.sel-handle, .sel-side, .sel-rot')];
+  for (const h of hs) { h.style.translate = ''; h.classList.remove('pinned', 'tucked'); }
+  const sr = stage.getBoundingClientRect(), ib = $('#inkbar') ? $('#inkbar').getBoundingClientRect() : null;
+  const m = 22, L = Math.max(0, sr.left) + m, R = Math.min(innerWidth, sr.right) - m;
+  const T = Math.max(0, sr.top, ib && ib.bottom < innerHeight / 2 ? ib.bottom : 0) + m;
+  // (above what floats at the bottom: the zoom's pill, the metronome's)
+  let B = Math.min(innerHeight, sr.bottom) - m;
+  for (const f of [zoomPill, $('#metroPill')]) if (f && !f.hidden) { const fr = f.getBoundingClientRect(); if (fr.height && fr.top > innerHeight / 2) B = Math.min(B, fr.top - 16); }
+  if (R <= L || B <= T) return;
+  const rot = Sel.fr && Sel.fr.rot ? Sel.fr.rot : 0, c = Math.cos(-rot), sn = Math.sin(-rot), k = 1 / (Z.s || 1);
+  const placed = [];
+  for (const h of hs) {
+    const r = h.getBoundingClientRect(); if (!r.width) continue;
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const nx = Math.min(R, Math.max(L, x)), ny = Math.min(B, Math.max(T, y));
+    if (Math.abs(nx - x) < 0.5 && Math.abs(ny - y) < 0.5) { placed.push([x, y, h]); continue; }
+    const dx = nx - x, dy = ny - y;
+    h.style.translate = `${((dx * c - dy * sn) * k).toFixed(1)}px ${((dx * sn + dy * c) * k).toFixed(1)}px`;
+    h.classList.add('pinned'); placed.push([nx, ny, h]);
+  }
+  // (a side's handle pushed onto a corner's place is left out: two handles on one spot)
+  for (const [x, y, h] of placed) if (h.classList.contains('sel-side') && placed.some(([x2, y2, h2]) => h2 !== h && h2.classList.contains('sel-handle') && Math.hypot(x - x2, y - y2) < 40)) h.classList.add('tucked');
 }
 function makeSelection(entry, idx) {
   const loop = Sel.pendingLoop; Sel.pendingLoop = null;
@@ -4611,7 +4641,10 @@ function makeSelection(entry, idx) {
     }
     if (d.mode === 'scale') {
       const vx = d.C[0] - d.A[0], vy = d.C[1] - d.A[1];
-      let k = clamp(((P[0] - d.A[0]) * vx + (P[1] - d.A[1]) * vy) / (vx * vx + vy * vy || 1), 0.08, 10);
+      // (the corner follows the finger by as much as it moved: a handle drawn at the screen's edge,
+      // away from its corner, does not make the thing jump to the finger)
+      const Q = [d.C[0] + P[0] - d.p0[0], d.C[1] + P[1] - d.p0[1]];
+      let k = clamp(((Q[0] - d.A[0]) * vx + (Q[1] - d.A[1]) * vy) / (vx * vx + vy * vy || 1), 0.08, 10);
       const at = (kk) => d.items.map((s) => transformItem(s, 0, 0, kk, d.A[0] / PS[0], d.A[1] / PS[1]));
       // resizing also lands on the guides: the edges the corner drags (the others stay put). The
       // box grows about the fixed corner, so an edge's distance from it grows with the size: the
@@ -5331,7 +5364,7 @@ window.__inkPick = (c) => { if (INK._pick) INK._pick(c); };
 window.__redrawInk = () => { for (const p of V.pages) if (p.layer) p.layer.redraw(); };
 // (tests: the editor of the page in the middle: its things, what is chosen, adding and choosing)
 window.__ed = {
-  zoom: () => Z.s,
+  zoom: () => Z.s, zoomTo: (s) => zoomTo(s),
   items: () => { const e = centreEntry(); return e && e.layer ? e.layer.items : null; },
   sel: () => (Sel.entry ? { idx: Sel.idx.slice(), box: Sel.box, crop: !!Sel.crop, paint: !!Sel.paint } : null),
   add: (items) => { const e = addItems(items, false); return e ? e.layer.items.length : 0; },

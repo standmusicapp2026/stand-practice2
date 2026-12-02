@@ -1483,6 +1483,7 @@ body.lib-dragging .card:not(.folder) { opacity: .55; }
 .ins-stickers.music { grid-template-columns: repeat(8, 1fr); max-height: none; }
 .sel-bar { flex-wrap: wrap; justify-content: center; max-width: min(620px, 92vw); white-space: normal; }
 .sel-bar button.accent { background: var(--accent); color: #fff; }
+.sel-box .tucked { display: none; }
 .sel-box.locked { border-style: dotted; background: transparent; cursor: default; }
 .guide-x, .guide-y { position: absolute; z-index: 6; pointer-events: none; background: #ff3d8b; }
 .guide-x { left: 50%; top: 0; bottom: 0; width: 1px; }
