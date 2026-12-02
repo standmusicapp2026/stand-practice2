@@ -2026,8 +2026,11 @@ function agreeOf(T, sn, nb, fr, freeEnd, part = partOf) {
   const NP = SAL_HI - SAL_LO + 1, loud = Math.max(...fr.map((f) => f.rms), 1e-6);
   let ok = 0, all = 0, k = 0;
   const pw = part > 0 ? part * medianDur(T) : 0;
+  // (the playing just before the chosen bars is often more of the same piece, and fits them a little:
+  // counted in full against them, the first bars were drawn back into it — it counts for half)
+  const POA = globalThis.__partOutA ?? 0.5;
   for (const f of fr) {
-    if (f.t < T[0] || f.t >= T[nb]) { if (pw > 0 && (f.t < T[0] - pw || f.t >= T[nb] + pw)) continue; if (f.rms > loud * 0.12 && !(freeEnd > 0 && f.t >= T[nb] && f.t < T[nb] + freeEnd)) all++; continue; }
+    if (f.t < T[0] || f.t >= T[nb]) { if (pw > 0 && (f.t < T[0] - pw || f.t >= T[nb] + pw)) continue; if (f.rms > loud * 0.12 && !(freeEnd > 0 && f.t >= T[nb] && f.t < T[nb] + freeEnd)) all += pw > 0 && f.t < T[0] ? POA : 1; continue; }
     while (k < nb - 1 && f.t >= T[k + 1]) k++;
     const u = (f.t - T[k]) / Math.max(1e-3, T[k + 1] - T[k]), q = sn[k * PSTEPS + Math.min(PSTEPS - 1, Math.max(0, Math.floor(u * PSTEPS)))];
     if (!q) continue;
