@@ -280,13 +280,11 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         webView.addInteraction(pencil)
     }
 
-    // Double-tap: the eraser and back, unless the iPad is set to show a palette on double-tap
-    // (Settings > Apple Pencil): then Stand's tool wheel opens at the tip, as on a squeeze.
+    // Double-tap: always the eraser and back to the tool you were using (the tool wheel is the
+    // squeeze's, or a long press on the Pencil's button); nothing only when double-tap is turned off
+    // in the iPad's settings (Settings > Apple Pencil).
     private func pencilTapped(at point: CGPoint?) {
-        if UIPencilInteraction.preferredTapAction == .showColorPalette || UIPencilInteraction.preferredTapAction == .showInkAttributes {
-            openWheel(at: point); return
-        }
-        if #available(iOS 17.5, *), UIPencilInteraction.preferredTapAction == .showContextualPalette { openWheel(at: point); return }
+        if UIPencilInteraction.preferredTapAction == .ignore { return }
         webView.evaluateJavaScript("window.standPencilTap && window.standPencilTap()", completionHandler: nil)
     }
     private func openWheel(at point: CGPoint?) {
