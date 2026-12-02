@@ -3868,6 +3868,9 @@ function sharpArtTile(p, r, sr, dpr) {
     if (old && old.parentNode === p.inner) { old.replaceWith(c); old.width = old.height = 0; } else p.art.after(c);
   }, () => { if (p.tileKey === key) p.tileKey = null; });
 }
+// how far in: a notebook page as far as a design or drawing app (only the part on the screen is ever
+// drawn, at the screen's own sharpness, so it stays sharp and light); a score five times
+const zoomMax = () => (NBK() ? 20 : 5);
 function setZoomAt(s, cx, cy, base) {
   // keep the point under (cx, cy) still while scaling from base
   if (TURN()) {
@@ -3875,7 +3878,7 @@ function setZoomAt(s, cx, cy, base) {
     const ux = (cx - b.cx - base.x) / base.s, uy = (cy - b.cy - base.y) / base.s;
     // undo the quarter turn: on screen a local offset (px, py) shows as (py, -px)
     const px = -uy, py = ux;
-    Z.s = clamp(s, zoomMin(), 5);
+    Z.s = clamp(s, zoomMin(), zoomMax());
     Z.x = (cx - b.cx) - Z.s * py;
     Z.y = (cy - b.cy) + Z.s * px;
     applyZoom();
@@ -3883,7 +3886,7 @@ function setZoomAt(s, cx, cy, base) {
   }
   const n = SCROLL() && Z.el === SC.spread ? scNat() : spreadNatural();
   const wx = (cx - n.left - n.ox - base.x) / base.s, wy = (cy - n.top - n.oy - base.y) / base.s;
-  Z.s = clamp(s, zoomMin(), 5);
+  Z.s = clamp(s, zoomMin(), zoomMax());
   Z.x = cx - n.left - n.ox - wx * Z.s; Z.y = cy - n.top - n.oy - wy * Z.s;
   applyZoom();
 }
@@ -3897,10 +3900,10 @@ function zoomTo(s) {
 }
 function syncZoomPop() {
   $('#zoomVal').textContent = Math.round(Z.s * 100) + '%';
-  for (const b of $$('#zoomPresets button')) { b.classList.toggle('on', Math.abs(+b.dataset.z - Z.s) < 0.03); b.hidden = +b.dataset.z < zoomMin(); }
+  for (const b of $$('#zoomPresets button')) { b.classList.toggle('on', Math.abs(+b.dataset.z - Z.s) < 0.03); b.hidden = +b.dataset.z < zoomMin() || +b.dataset.z > zoomMax(); }
 }
 $('#zoomBtn').addEventListener('click', () => { const p = $('#zoomPop'); p.hidden = !p.hidden; if (!p.hidden) syncZoomPop(); });
-$('#zoomIn').addEventListener('click', () => zoomTo(Math.min(5, Z.s * 1.25)));
+$('#zoomIn').addEventListener('click', () => zoomTo(Math.min(zoomMax(), Z.s * 1.25)));
 $('#zoomOut').addEventListener('click', () => zoomTo(Math.max(zoomMin(), Z.s / 1.25)));
 for (const b of $$('#zoomPresets button')) b.addEventListener('click', () => zoomTo(+b.dataset.z));
 
