@@ -13,7 +13,7 @@ const WORDS = [
   ['sehr schnell', 184], ['schnell', 160], ['lebhaft', 138], ['bewegt', 112], ['mäßig', 96], ['massig', 96], ['gehend', 88],
   ['ruhig', 66], ['langsam', 58], ['sehr langsam', 46],
   ['très vite', 184], ['vite', 160], ['vif', 150], ['animé', 132], ['anime', 132], ['allant', 104], ['modéré', 100], ['modere', 100],
-  ['lent', 56], ['très lent', 44],
+  ['lent', 56], ['très lent', 44], ['moderement anime', 116], ['moderement', 100],
   ['very fast', 180], ['fast', 152], ['quick', 144], ['lively', 138], ['brisk', 132], ['moderately', 104], ['moderate', 104], ['walking', 88],
   ['slowly', 60], ['slow', 60], ['very slow', 46],
 ];
@@ -62,6 +62,15 @@ function unitOf(before) {
   return m[2] && NOTE_DOT.test(m[2]) ? u * 1.5 : u;
 }
 
+// the note printed after "=" ("72 = ♩."): its length in quarters, or null
+function unitAfter(after) {
+  const m = after.match(/^\s?([♩♪]|𝅗𝅥|𝅘𝅥𝅮|𝅘𝅥|[qhejdJ](?=[\s).·]|$))\s?([.·])?/u);
+  if (!m) return null;
+  let u = NOTE[m[1]];
+  if (u == null) u = { q: 1, J: 1, j: 1, h: 2, d: 2, e: 0.5 }[m[1]];
+  if (u == null) return null;
+  return m[2] && NOTE_DOT.test(m[2]) ? u * 1.5 : u;
+}
 // One line of words: the tempo it marks, or null. A change ("Più mosso") has no number of its own:
 // { rel: 'k' (k: how much faster), 'first' (Tempo I) or 'same' (a tempo) }.
 export function parseTempo(text) {
@@ -81,6 +90,20 @@ export function parseTempo(text) {
       // (the note before "=", in the line as printed)
       const at = raw.search(/=|＝/);
       if (at > 0) unit = unitOf(raw.slice(Math.max(0, at - 5), at));
+    }
+  }
+  // the number before "=" and the note after it, as French and older editions print it:
+  // "(72 = ♩)", "(48 à 54 = ♩)" (a range: its middle)
+  let after = false;
+  if (!exact) {
+    const r = t.match(/(\d{2,3})(?:\s*(?:[-–]|à|a|to|bis|ou|or)\s*(\d{2,3}))?\s*(?:=|＝)(?!\s*(?:c(?:a|irca)?\.?\s*)?\d)/);
+    if (r) {
+      let v = +r[1]; if (r[2]) v = Math.round((v + +r[2]) / 2);
+      if (v >= 30 && v <= 300) {
+        bpm = v; exact = true; after = true;
+        const at = raw.search(/=|＝/);
+        if (at >= 0) unit = unitAfter(raw.slice(at + 1, at + 7));
+      }
     }
   }
   // the words: at the start of the line (a tempo opens it), or alone before the number
@@ -112,6 +135,7 @@ export function parseTempo(text) {
   if (unit && printed) printed = printed.replace(/\s+[qhejdJ]\s*\.?$/, '');
   const out = { bpm: exact ? bpm : rel ? null : wbpm, exact, word: word ? (printed || word) : '', text: raw };
   if (unit) out.unit = unit; else if (!exact && dunit) out.unit = dunit;
+  if (after) out.after = true;
   if (!exact && wbpm && DANCES.some(([w]) => w === word)) out.dance = true;
   // (a change with its own number is just a tempo: "Più mosso ♩ = 132")
   if (rel && !exact) { out.rel = rel; if (k) out.k = k; }
@@ -158,6 +182,7 @@ export function findMarks(items) {
     const b = ps === ln.parts ? ln : box(ps);
     const m = { x: +b.x.toFixed(4), y: +b.y.toFixed(4), w: +b.w.toFixed(4), h: +b.h.toFixed(4), bpm: t.bpm, exact: t.exact, word: t.word, text: t.text };
     if (t.unit) m.unit = t.unit;
+    if (t.after) m.after = true;
     if (t.rel) { m.rel = t.rel; if (t.k) m.k = t.k; }
     if (t.dance) m.dance = true;
     out.push(m);
@@ -245,7 +270,8 @@ export function noteOfMark(canvas, m) {
   const W = canvas.width, H = canvas.height;
   const cw = (m.w * W) / Math.max(1, m.text.length);   // (about one character)
   const xEq = m.x * W + cw * eq;
-  const x0 = Math.max(0, Math.round(xEq - cw * 3.2)), x1 = Math.min(W, Math.round(xEq - cw * 0.15));
+  // (the note before "=", or after it when the number comes first: "(72 = ♩)")
+  const x0 = Math.max(0, Math.round(m.after ? xEq + cw * 0.15 : xEq - cw * 3.2)), x1 = Math.min(W, Math.round(m.after ? xEq + cw * 3.2 : xEq - cw * 0.15));
   const y0 = Math.max(0, Math.round(m.y * H - m.h * H * 0.9)), y1 = Math.min(H, Math.round((m.y + m.h * 1.5) * H));
   const w = x1 - x0, h = y1 - y0; if (w < 4 || h < 6) return null;
   const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, w, h).data;
@@ -267,7 +293,7 @@ export function noteOfMark(canvas, m) {
     comps.push(c);
   }
   // the note: the tallest piece (its stem), nearest the "="
-  const notes = comps.filter((c) => c.y1 - c.y0 > m.h * H * 0.7 && c.n > 6).sort((a, b) => b.x1 - a.x1);
+  const notes = comps.filter((c) => c.y1 - c.y0 > m.h * H * 0.7 && c.n > 6).sort((a, b) => (m.after ? a.x0 - b.x0 : b.x1 - a.x1));
   const n = notes[0]; if (!n) return null;
   const nh = n.y1 - n.y0 + 1;
   // its head: the wider end (bottom, stem up; else top), the rows where it is wider than the stem

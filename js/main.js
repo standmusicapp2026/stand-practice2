@@ -4407,7 +4407,9 @@ function placeSelection() {
   let y;
   if (r.top - gapUp - bh >= topLimit) y = r.top - gapUp - bh;
   else if (r.bottom + gapDown + bh <= H - 16) y = r.bottom + gapDown;
-  else y = Math.max(topLimit, Math.min(H - bh - 16, r.top + 12));
+  // (the frame runs off the top of the screen: its handles are held at the top edge, the bar goes
+  // under them, never over them)
+  else y = Math.max(topLimit + (r.top < topLimit + 30 ? 56 : 0), Math.min(H - bh - 16, r.top + 12));
   y = Math.max(topLimit, Math.min(H - bh - 16, y));
   const x = Math.max(8, Math.min(W - bw - 8, r.left + r.width / 2 - bw / 2));
   bar.style.left = x + 'px'; bar.style.top = y + 'px';
@@ -4432,7 +4434,7 @@ function keepHandlesOnScreen() {
   let B = Math.min(innerHeight, sr.bottom) - m;
   for (const f of [zoomPill, $('#metroPill')]) if (f && !f.hidden) { const fr = f.getBoundingClientRect(); if (fr.height && fr.top > innerHeight / 2) B = Math.min(B, fr.top - 16); }
   // (and clear of the tools' rail at the side)
-  if (RAIL && RAIL.on && !RAIL.hidden) { const rr = $('#inkbar').getBoundingClientRect(); if (rr.width) { if (rr.left < innerWidth / 2) L = Math.max(L, rr.right + m); else R = Math.min(R, rr.left - m); } }
+  if (RAIL && RAIL.on && !RAIL.hidden) { const rr = $('#inkbar').getBoundingClientRect(); if (rr.width) { if (rr.left < 120) L = Math.max(L, rr.right + m); else if (rr.right > innerWidth - 120) R = Math.min(R, rr.left - m); } }
   if (R <= L || B <= T) return;
   const rot = Sel.fr && Sel.fr.rot ? Sel.fr.rot : 0, c = Math.cos(-rot), sn = Math.sin(-rot), k = 1 / (Z.s || 1);
   const placed = [];
@@ -4445,9 +4447,34 @@ function keepHandlesOnScreen() {
     h.style.translate = `${((dx * c - dy * sn) * k).toFixed(1)}px ${((dx * sn + dy * c) * k).toFixed(1)}px`;
     h.classList.add('pinned'); placed.push([nx, ny, h]);
   }
-  // (a side's handle pushed onto a corner's place is left out: two handles on one spot)
-  for (const [x, y, h] of placed) if (h.classList.contains('sel-side') && placed.some(([x2, y2, h2]) => h2 !== h && h2.classList.contains('sel-handle') && Math.hypot(x - x2, y - y2) < 40)) h.classList.add('tucked');
+  // (two handles pushed onto one spot: only one is kept — the corners first, a side's handle only
+  // where no corner is)
+  const kept = [], rank = (q) => (q[2].classList.contains('sel-handle') ? 0 : q[2].classList.contains('sel-rot') ? 2 : 1);
+  // (only handles held at an edge can land on another's spot: the others are where the design put them)
+  const clash = (x, y, h) => kept.some(([x2, y2, h2]) => (h.classList.contains('pinned') || h2.classList.contains('pinned')) && Math.hypot(x - x2, y - y2) < 40);
+  for (const it of placed.slice().sort((a, b) => rank(a) - rank(b))) {
+    if (clash(it[0], it[1], it[2])) {
+      // (the turning handle held at an edge, on another handle's spot: moved a little along the edge)
+      const h = it[2];
+      if (h.classList.contains('sel-rot') && h.classList.contains('pinned')) {
+        const sh = [44, -44, 88, -88].find((d) => it[0] + d > L - m && it[0] + d < R + m && !clash(it[0] + d, it[1], h));
+        if (sh != null) {
+          const [tx, ty] = (h.style.translate || '0px 0px').split(' ').map(parseFloat);
+          h.style.translate = `${(tx + sh * c * k).toFixed(1)}px ${(ty + sh * sn * k).toFixed(1)}px`;
+          kept.push([it[0] + sh, it[1], h]); continue;
+        }
+      }
+      h.classList.add('tucked'); continue;
+    }
+    kept.push(it);
+  }
+  SelWatch.sig = selSig();
 }
+// The handles are placed again whenever the frame has moved on the screen by any way (a pinch, the
+// page moving, the page drawn again), not only through the zoom
+const SelWatch = { sig: '' };
+function selSig() { if (!Sel.el) return ''; const r = Sel.el.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.width) + ',' + Math.round(r.height) + ',' + innerWidth + 'x' + innerHeight; }
+setInterval(() => { if (Sel.el && Sel.el.isConnected && !Sel.dragging) { const g = selSig(); if (g !== SelWatch.sig) keepHandlesOnScreen(); } }, 200);
 function makeSelection(entry, idx) {
   const loop = Sel.pendingLoop; Sel.pendingLoop = null;
   clearSelection();
@@ -4513,7 +4540,7 @@ function makeSelection(entry, idx) {
       const paintB = mk('In front', () => { P0.erase = false; paintB.classList.add('on'); eraseB.classList.remove('on'); }, P0.erase ? '' : 'on', 'brush');
       const eraseB = mk('Behind', () => { P0.erase = true; eraseB.classList.add('on'); paintB.classList.remove('on'); }, P0.erase ? 'on' : '', 'erase');
       const z = el('label', 'sel-zoom'); z.append(el('span', '', 'Brush size'));
-      const rg = el('input'); rg.type = 'range'; rg.min = 2; rg.max = 25; rg.value = Math.round(P0.size * 100); rg.setAttribute('aria-label', 'Brush size');
+      const rg = el('input'); rg.type = 'range'; rg.min = 0.5; rg.max = 25; rg.step = 0.5; rg.value = +(P0.size * 100).toFixed(1); rg.setAttribute('aria-label', 'Brush size');
       for (const t of ['pointerdown', 'pointermove', 'pointerup']) rg.addEventListener(t, (e) => e.stopPropagation());
       rg.addEventListener('input', () => { P0.size = +rg.value / 100; });
       z.append(rg);
@@ -4734,12 +4761,17 @@ function makeSelection(entry, idx) {
       drawLiveItem(entry, fillFrame(entry.layer.items[into], drag.out[0], drag.PS), null, false);
       drawLiveItem(entry, { ...drag.out[0], a: 0.4 }, null, false);
     } else if (Sel.crop && pic) cropGhost(entry, drag.out[0], drag.PS, false);
-    else if (drag.mode === 'paint') { popGhost(entry, drag.out[0], drag.PS); if (drag.trail) drag.trail.add(P); }
+    else if (drag.mode === 'paint') {
+      // (the brush's trail follows the finger at once; the photo with what pops out — slow to make —
+      // is shown again a few times a second, and fully when the finger lifts)
+      if (drag.trail) drag.trail.add(P);
+      const tn = performance.now(); if (!(tn - (drag.ghostAt || 0) < 150)) { drag.ghostAt = tn; popGhost(entry, drag.out[0], drag.PS); }
+    }
     else for (const it of drag.out) { if (other) drawLiveItem(other, toOtherPage(entry, other, it), null, false); else drawLiveItem(entry, it, null, false); }
     if (Sel.el) Sel.el.style.visibility = other || into >= 0 ? 'hidden' : '';
     let bb = null; for (const it of drag.out) { const q = itemBounds(it); bb = bb ? { x0: Math.min(bb.x0, q.x0), y0: Math.min(bb.y0, q.y0), x1: Math.max(bb.x1, q.x1), y1: Math.max(bb.y1, q.y1) } : q; }
-    Sel.box = bb; if (drag.f0 && drag.out.length === 1) Sel.fr = frameOf(drag.out[0]);
-    placeSelection();
+    // (painting changes nothing of the frame: it is not placed again at every move)
+    if (drag.mode !== 'paint') { Sel.box = bb; if (drag.f0 && drag.out.length === 1) Sel.fr = frameOf(drag.out[0]); placeSelection(); }
     // the guides it sits on now (none while turning: the angle says it all)
     if (drag.others && !other && drag.mode !== 'rot') drawGuides(entry, guidesFor(pxBox(bb, drag.PS), drag.others, drag.PS[0], drag.PS[1]), drag.PS); else hideGuides(entry);
     if (Sel.bar) Sel.bar.classList.add('dragging');
@@ -4932,7 +4964,7 @@ function startPopPaint(behind = null) {
   // (a change just made in the panel is its own undo step, before the first stroke)
   clearTimeout(PICX.t); if (PICX.before) { pushUndo(Sel.entry.layer.key, PICX.before, Sel.entry.layer.items.slice()); PICX.before = null; }
   // (the brush starts at its smallest: a big one painted over far more than was wanted)
-  Sel.keepPaint = { ...(Sel.paint || { erase: false, size: 0.02 }), ...(behind != null ? { erase: !!behind } : {}) };
+  Sel.keepPaint = { ...(Sel.paint || { erase: false, size: 0.005 }), ...(behind != null ? { erase: !!behind } : {}) };
   makeSelection(Sel.entry, Sel.idx.slice());
   const word = s.mask === 'word' || s.mask === 'bloom';
   inkHint(tr(word ? 'Paint over what stands in front of the letters. Behind puts a part inside them.' : 'Paint over what comes out of the frame. Behind puts a part back inside it.'), 3600);
@@ -5376,7 +5408,7 @@ window.__inkPick = (c) => { if (INK._pick) INK._pick(c); };
 window.__redrawInk = () => { for (const p of V.pages) if (p.layer) p.layer.redraw(); };
 // (tests: the editor of the page in the middle: its things, what is chosen, adding and choosing)
 window.__ed = {
-  zoom: () => Z.s, zoomTo: (s) => zoomTo(s),
+  zoom: () => Z.s, zoomTo: (s) => zoomTo(s), paint: (behind) => startPopPaint(behind ?? null),
   items: () => { const e = centreEntry(); return e && e.layer ? e.layer.items : null; },
   sel: () => (Sel.entry ? { idx: Sel.idx.slice(), box: Sel.box, crop: !!Sel.crop, paint: !!Sel.paint } : null),
   add: (items) => { const e = addItems(items, false); return e ? e.layer.items.length : 0; },
@@ -9117,61 +9149,69 @@ function fitInkbar() {
   bar.style.marginLeft = '0px'; bar.style.maxWidth = Math.floor(b - a) + 'px'; bar.style.left = Math.round((a + b) / 2) + 'px';
 }
 window.addEventListener('resize', () => requestAnimationFrame(fitInkbar));
-// A notebook's writing tools on an iPad: a rail at the side, as in a drawing app. Dragged by its grip
-// (the three dots) up or down and to either side, where it stays (kept for next time); the arrow puts
-// it away, and a small pen at its side brings it back. On an iPhone, and on a score, the bar at the top.
-var RAIL = { on: false, hidden: false, drag: null };   // (var: syncInkBar, above, may run before this line)
+// A notebook's writing tools on an iPad: a column that floats over the page, as Compose's palette
+// does — dragged by its grip (the three dots) anywhere on the screen, where it stays (kept for next
+// time); a tap on the grip folds it up into a small pill (the grip and the tool in use), a tap on
+// the pill opens it again. On an iPhone, and on a score, the bar at the top as before.
+var RAIL = { on: false, hidden: false, min: false, drag: null };   // (var: syncInkBar, above, may run before this line)
 function railWanted() { return $('#score').classList.contains('nbmode') && !document.body.classList.contains('phone') && S.nbRail !== false; }
 function syncRail() {
   if (!RAIL) return;
   const sc = $('#score'), bar = $('#inkbar'), on = railWanted();
-  if (on !== RAIL.on) { RAIL.on = on; sc.classList.toggle('rail', on); if (on) { bar.style.left = ''; bar.style.maxWidth = ''; bar.style.marginLeft = ''; } else { bar.style.top = ''; RAIL.hidden = false; } }
-  if (!on) { sc.classList.remove('rail-right'); return; }
-  const st = S.nbRailPos || { side: 'left', y: 0 };
-  sc.classList.toggle('rail-right', st.side === 'right');
+  if (on !== RAIL.on) { RAIL.on = on; sc.classList.toggle('rail', on); if (on) { bar.style.maxWidth = ''; bar.style.marginLeft = ''; RAIL.min = !!S.nbRailMin; sc.classList.toggle('rail-min', RAIL.min); } else { bar.style.top = ''; bar.style.left = ''; sc.classList.remove('rail-min'); } }
+  if (!on) return;
   placeRail();
 }
-function railTop0() { return Math.round(($('#topbar').getBoundingClientRect().bottom || 60) + 12); }
-function placeRail(y) {
-  const bar = $('#inkbar'), st = S.nbRailPos || { side: 'left', y: 0 }, t0 = railTop0();
-  const maxY = Math.max(t0, innerHeight - (bar.offsetHeight || 300) - 16);
-  const top = Math.round(Math.min(maxY, Math.max(t0, t0 + (y ?? st.y))));
-  bar.style.top = top + 'px';
-  const tab = $('#inkTab'); if (tab) tab.style.top = top + 'px';
-  document.documentElement.style.setProperty('--rail-top', top + 'px');
+function railTop0() { return Math.round(($('#topbar').getBoundingClientRect().bottom || 60) + 8); }
+// placed at (x, y) on the screen, kept wholly on it; the panels of its tools open beside it
+function placeRail(x, y) {
+  const bar = $('#inkbar'), st = S.nbRailPos || {}, W = innerWidth, H = innerHeight, w = bar.offsetWidth || 58, h = bar.offsetHeight || 300;
+  const px = x ?? (st.xf != null ? st.xf * W : 14), py = y ?? (st.yf != null ? st.yf * H : railTop0());
+  const left = Math.round(Math.min(W - w - 8, Math.max(8, px))), top = Math.round(Math.min(Math.max(railTop0(), H - Math.min(h, H - railTop0() - 16) - 8), Math.max(railTop0(), py)));
+  bar.style.left = left + 'px'; bar.style.top = top + 'px';
+  const tab = $('#inkTab'); if (tab) { tab.style.top = top + 'px'; tab.style.left = left + 'px'; }
+  const rs = document.documentElement.style, popW = Math.min(372, W - 32), onRight = left + w / 2 > W / 2;
+  rs.setProperty('--rail-top', top + 'px');
+  rs.setProperty('--rail-pop-x', Math.round(onRight ? Math.max(8, left - popW - 10) : Math.min(W - popW - 8, left + w + 10)) + 'px');
 }
 window.addEventListener('resize', () => { if (RAIL.on) requestAnimationFrame(() => placeRail()); });
+function railFold(min) {
+  RAIL.min = min; S.nbRailMin = min; saveSettings();
+  closeInkPops();
+  const sc = $('#score'), bar = $('#inkbar');
+  // (folding: from its height down to the pill, the tool in use first; opening: back to its height)
+  const from = bar.offsetHeight; bar.style.maxHeight = from + 'px';
+  sc.classList.toggle('rail-min', min);
+  const to = min ? 84 : Math.min(bar.scrollHeight, innerHeight - (parseFloat(bar.style.top) || 80) - 16);
+  requestAnimationFrame(() => { bar.style.maxHeight = to + 'px'; setTimeout(() => { if (RAIL.min === min) bar.style.maxHeight = ''; placeRail(); }, 360); });
+}
 $('#railGrip').addEventListener('pointerdown', (e) => {
   if (!RAIL.on) return;
   e.preventDefault(); e.stopPropagation();
   const bar = $('#inkbar'), r = bar.getBoundingClientRect();
-  RAIL.drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width };
+  RAIL.drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, x0: e.clientX, y0: e.clientY, moved: false };
   try { $('#railGrip').setPointerCapture(e.pointerId); } catch {}
-  closeInkPops(); bar.classList.add('dragging');
 });
 $('#railGrip').addEventListener('pointermove', (e) => {
   const d = RAIL.drag; if (!d || e.pointerId !== d.id) return;
-  const bar = $('#inkbar');
-  // (it follows the finger anywhere while held)
-  bar.style.left = Math.round(e.clientX - d.dx) + 'px'; bar.style.right = 'auto';
-  placeRail(e.clientY - d.dy - railTop0());
+  if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
+  if (!d.moved) { d.moved = true; closeInkPops(); $('#inkbar').classList.add('dragging'); }
+  placeRail(e.clientX - d.dx, e.clientY - d.dy);
 });
 const railDrop = (e) => {
   const d = RAIL.drag; if (!d || (e && e.pointerId !== d.id)) return;
   RAIL.drag = null;
-  const bar = $('#inkbar'), r = bar.getBoundingClientRect();
-  // (let go, it goes to the nearer side)
-  const side = r.left + r.width / 2 > innerWidth / 2 ? 'right' : 'left';
-  S.nbRailPos = { side, y: Math.max(0, Math.round(r.top - railTop0())) }; saveSettings();
-  bar.style.left = ''; bar.style.right = ''; bar.classList.remove('dragging');
-  syncRail();
+  const bar = $('#inkbar');
+  bar.classList.remove('dragging');
+  // (a tap folds it up or opens it; a drag leaves it where it was let go)
+  if (!d.moved) { if (e && e.type === 'pointerup') railFold(!RAIL.min); return; }
+  const r = bar.getBoundingClientRect();
+  S.nbRailPos = { xf: +(r.left / innerWidth).toFixed(4), yf: +(r.top / innerHeight).toFixed(4) }; saveSettings();
+  placeRail();
 };
 $('#railGrip').addEventListener('pointerup', railDrop); $('#railGrip').addEventListener('pointercancel', railDrop);
-$('#railHide').addEventListener('click', (e) => {
-  e.stopPropagation(); if (!RAIL.on) return;
-  closeInkPops(); RAIL.hidden = true; $('#inkbar').classList.add('away'); $('#inkTab').hidden = false;
-});
-$('#inkTab').addEventListener('click', () => { RAIL.hidden = false; });
+// (folded, a tap anywhere on the pill opens it — the tool in use is not chosen again)
+$('#inkbar').addEventListener('click', (e) => { if (RAIL.on && RAIL.min && !e.target.closest('#railGrip')) { e.stopPropagation(); e.preventDefault(); railFold(false); } }, true);
 window.__ruler = RULER;   // (tests)
 window.standPencilSqueeze = (at) => { try { openWheel(at && at.x, at && at.y); } catch (err) { console.warn(err); } };
 window.__wheel = { open: openWheel, close: closeWheel, get el() { return WHEEL.el; } };   // (tests)
@@ -10281,7 +10321,17 @@ function fillDesignChoices() {
     const b = el('button'); const cv = el('canvas'); [cv.width, cv.height] = laySize(D.L, 150);
     b.append(cv, el('span', '', c.label)); b.addEventListener('click', async () => { $('#addPagePop').hidden = true; await addDesignPage(D, c); });
     row.append(b);
-    requestAnimationFrame(() => { try { const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); for (const it0 of inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L))) drawItem(g, it0.t === 'img' && !it0.id ? { ...it0, pv: 1 } : it0, cv.width, cv.height, false); } catch {} });
+    // (drawn four times bigger and made smaller in halves: the fine lines of dots, graph paper and
+    // staves, drawn straight at this size, came out dark and striped)
+    requestAnimationFrame(() => { try {
+      const W = cv.width, H = cv.height, dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      let big = document.createElement('canvas'); big.width = cv.width * 4; big.height = cv.height * 4;
+      const gb = big.getContext('2d'); gb.fillStyle = '#fff'; gb.fillRect(0, 0, big.width, big.height);
+      for (const it0 of inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L))) drawItem(gb, it0.t === 'img' && !it0.id ? { ...it0, pv: 1 } : it0, big.width, big.height, false);
+      while (big.width > cv.width * 1.5) { const h = document.createElement('canvas'); h.width = Math.round(big.width / 2); h.height = Math.round(big.height / 2); const gh = h.getContext('2d'); gh.imageSmoothingQuality = 'high'; gh.drawImage(big, 0, 0, h.width, h.height); big.width = big.height = 0; big = h; }
+      const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, cv.width, cv.height); big.width = big.height = 0;
+    } catch {} });
   }
   box.append(row);
 }

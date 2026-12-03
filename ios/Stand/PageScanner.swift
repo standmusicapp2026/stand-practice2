@@ -37,6 +37,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
     private var anchor: [CGPoint]?
     private var steadyQuads: [[CGPoint]] = []
     private var lastSeen: CFTimeInterval = 0
+    private var recent: [[CGPoint]] = []
     private var noPageSince: CFTimeInterval?
     private var lastCaptured: [CGPoint]?
     private var captureCooldown: CFTimeInterval = 0
@@ -237,10 +238,11 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
 
     private func track(_ corners: [CGPoint]?, upright: CGSize, now: CFTimeInterval) {
         imageSize = upright
-        guard let c = corners else {
+        guard let raw = corners else {
             // (one look that missed the page does not take the outline away: only half a second without it)
             if quad != nil, now - lastSeen < 0.5 { return }
             quad = nil
+            recent = []
             stableSince = nil
             anchor = nil
             steadyQuads = []
@@ -255,9 +257,18 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         noPageSince = nil
         lastSeen = now
 
-        // (the outline follows the page smoothly: small trembling is calmed, a real move is followed at once)
-        let moved = quad.map { distance($0, c) } ?? 1
-        let follow: CGFloat = moved > 0.1 ? 1 : max(0.25, min(1, moved * 8))
+        // (each corner the middle one of the last five looks: a look that jumps — the page taken for a
+        // moment as a part of it, or with the table — is never followed)
+        recent.append(raw); if recent.count > 5 { recent.removeFirst() }
+        let med: [CGPoint] = recent.count < 3 ? raw : (0..<4).map { i in
+            let xs = recent.map { $0[i].x }.sorted(), ys = recent.map { $0[i].y }.sorted()
+            return CGPoint(x: xs[xs.count / 2], y: ys[ys.count / 2])
+        }
+        // (the outline follows the page smoothly: a tremble smaller than a few pixels is not followed at
+        // all, small moves calmly, a real move at once)
+        let moved = quad.map { distance($0, med) } ?? 1
+        let follow: CGFloat = moved > 0.1 ? 1 : moved < 0.005 ? 0 : max(0.18, min(1, moved * 6))
+        let c = med
         let shown: [CGPoint] = quad.map { q in zip(q, c).map { CGPoint(x: $0.x + ($1.x - $0.x) * follow, y: $0.y + ($1.y - $0.y) * follow) } } ?? c
         quad = shown
 
