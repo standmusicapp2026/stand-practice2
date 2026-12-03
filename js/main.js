@@ -277,7 +277,7 @@ function showPanel(name, tab) {
   if (name === 'takes') { if (!VF.on && $('#player').hidden) $('#panel-takes').classList.remove('viewing'); if (!VF.on && !$('#player').hidden && !player.playing) { $('#player').hidden = true; $('#panel-takes').classList.remove('viewing'); currentTake = null; } refreshTakes(); }
   if (name === 'metronome') drawRamp();
   if (name === 'settings') fillScoreSettings();
-  if (name === 'app') { $('#pairNew').querySelector('span').textContent = PHONE ? 'Link an iPad' : 'Link an iPhone'; drawLinked($('#pairCard')); }
+  if (name === 'app') { $('#pairNew').querySelector('span').textContent = PHONE ? 'Link an iPad' : 'Link an iPhone'; drawLinked($('#pairCard')); syncNearSet(); }
   if (name === 'scales') renderScaleStrip();
   if (name === 'pages') { PG.sel.clear(); PG.selecting = false; PG.staged = null; for (const [o, t] of PG.thumbs) if (PG.edited.has(o)) t.stale = true; PG.edited.clear(); renderPagesPanel(); }
   if (name === 'passages') { renderPassages(); $('#passShow').checked = S.passShow !== false; }
@@ -301,6 +301,7 @@ function hidePanel() {
   // the score left at once, is kept — hiding a field does not always tell it it was left)
   try { const ae = document.activeElement; if (ae && ae.closest && ae.closest('#panel-' + openPanel) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) ae.blur(); } catch {}
   if (openPanel === 'record') recPreview(false);
+  if (openPanel === 'nearshare' && NEAR) NEAR.closePanel();
   $('#panel-' + openPanel).hidden = true;
   $$('[data-panel].on').forEach((b) => b.classList.remove('on'));
   if (openPanel === 'settings') saveScoreMeta();
@@ -354,6 +355,7 @@ function setHomeTab(t) {
 $$('#homeTabs button').forEach((b) => b.addEventListener('click', () => setHomeTab(b.dataset.hometab)));
 
 let scores = [];
+let NEAR = null;   // (js/nearshare.js, once loaded: sending to someone's Stand nearby)
 const thumbURLs = new Map();
 // Where each score is (a folder or the library) is what you last chose. Any other copy of a score
 // that is saved later (the score open on the stand keeping its page, a cover drawn again in the
@@ -725,6 +727,7 @@ $('#folderDelete').addEventListener('click', async () => {
   FOLD.current = up; saveFolders(); hidePanel(); renderGrid();
 });
 $('#libMove').addEventListener('click', () => { if (LIB.sel.size) openFolderSheet('move'); });
+$('#libNear').addEventListener('click', () => { if (!LIB.sel.size || !NEAR) return; const ids = [...LIB.sel]; setLibEditing(false); NEAR.openNearShare({ scores: ids }); });
 // inside a folder: the selected scores go back to the library, out of any folder
 $('#libOutBtn').addEventListener('click', () => {
   const ids = [...LIB.sel]; if (!ids.length) return;
@@ -757,6 +760,7 @@ function syncLibActions() {
   $('#libNewFolder').disabled = !n;
   $('#libDelete').disabled = !n;
   $('#libMove').disabled = !n;
+  { const b = $('#libNear'); if (b) { b.hidden = !(NEAR && NEAR.nearOk()); b.disabled = !n; } }
   $('#libOutBtn').hidden = !FOLD.current; $('#libOutBtn').disabled = !n;
   $('#libDelete span').textContent = 'Delete';
   $('#libDelete').classList.remove('confirming');
@@ -2034,7 +2038,7 @@ async function openScore(id, opts = {}) {
 // (the version the app itself says, when it says it)
 // (the version and the build, as TestFlight names them, so a problem can be matched to what was sent)
 try { const v = window.standCaps && window.standCaps.version, b = window.standCaps && window.standCaps.build; if (v) $('#appVersion').textContent = 'Stand ' + v + (b ? ' (' + b + ')' : ''); } catch {}
-function updateScrub() { $('#pageRange').max = V.doc.pages; $('#pageScrub').hidden = V.doc.pages < 3; }
+function updateScrub() { $('#pageRange').max = V.doc.pages; $('#pageScrub').hidden = V.doc.pages < 3; syncBookmarkMarks(); }
 const step0 = (fn) => { try { fn(); } catch (e) { console.warn(e); } };
 async function closeScore() {
   const closeTok = V.openToken = (V.openToken || 0) + 1;     // cancels a score that is still opening
@@ -2445,7 +2449,7 @@ async function layout(fade) {
   V.turnDir = 0;
   $('#pageLabel').textContent = label + ' / ' + V.doc.pages;
   syncPaperPlus();
-  $('#pageRange').value = V.page + 1;
+  $('#pageRange').value = V.page + 1; syncBookmarkMarks();
   prefetch(token);
   showTempoMarks(token, entries);
 }
@@ -2551,7 +2555,7 @@ async function layoutScroll(token) {
   applyZoom();
   V.page = keep.page;
   $('#pageLabel').textContent = `${V.page + 1} / ${V.doc.pages}`;
-  $('#pageRange').value = V.page + 1;
+  $('#pageRange').value = V.page + 1; syncBookmarkMarks();
   syncPaperPlus();
   scrollSync(true);
 }
@@ -2598,7 +2602,7 @@ function scrollSync(now) {
     if (w.page !== V.page) {
       V.page = w.page; if (V.score) V.score.lastPage = V.page;
       clearTimeout(SC.placeT); SC.placeT = setTimeout(rememberPlace, 600);
-      $('#pageLabel').textContent = `${V.page + 1} / ${V.doc.pages}`; $('#pageRange').value = V.page + 1;
+      $('#pageLabel').textContent = `${V.page + 1} / ${V.doc.pages}`; $('#pageRange').value = V.page + 1; syncBookmarkMarks();
       syncPaperPlus(); follow.pages();
     }
     // (moving: the pages coming are made a little further ahead, in the way it moves, and one a
@@ -3179,7 +3183,20 @@ window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTi
   if (V.doc && !(typing && sameW)) { clearCache(); layout(); }
   sizeLive();
 }, 150); });
-$('#pageRange').addEventListener('input', (e) => goTo(+e.target.value - 1, false));
+// (dragged, the page bar holds a little on a bookmarked page, with a click felt in the hand)
+const SCRUB = { last: 0 };
+$('#pageRange').addEventListener('input', (e) => {
+  let v = +e.target.value;
+  const list = (V.score && V.score.bookmarks) || [], n = V.doc ? V.doc.pages : 1;
+  if (list.length && n > 1) {
+    const w = e.target.getBoundingClientRect().width - 26, per = w / (n - 1);
+    let best = null; for (const b of list) { const dpx = Math.abs(b.page - v) * per; if (dpx <= 9 && (!best || dpx < best.d)) best = { d: dpx, p: b.page }; }
+    if (best && best.p !== v) { v = best.p; e.target.value = v; }
+    if (best && best.p === v && SCRUB.last !== v) tickHand();
+  }
+  SCRUB.last = v;
+  goTo(v - 1, false);
+});
 
 let chromeTimer;
 function showChrome(on) { clearTimeout(chromeTimer); if (V.perform) on = false; if (document.body.classList.contains('touring')) on = true; if ($('#score').classList.contains('nbmode')) on = true; $('#score').classList.toggle('chrome-off', !on); }
@@ -3797,7 +3814,9 @@ function sharpPaint(g, p, k, sr, only, area) {
     if (s.t !== 'bg' && s.t !== 'passage') { const b = itemBounds(s); if (b && (b.x1 < v.x - 0.02 || b.x0 > v.x + v.w + 0.02 || b.y1 < v.y - 0.02 || b.y0 > v.y + v.h + 0.02)) return; }
     drawItem(g, s, W, H, false);
   };
-  if (only) one(only); else L.items.forEach((s, i) => { if (!(hide && hide.has(i))) one(s); });
+  // (the text box being typed: as the page draws it — the words being typed, not the box as it was.
+  // Zoomed in, the words typed did not show, nor did those rubbed out go, until the box was left)
+  if (only) one(only); else { L.items.forEach((s, i) => { if (!(hide && hide.has(i)) && i !== L.liveOf) one(s); }); if (L.live) one(L.live); }
   g.restore();
 }
 function sharpDraw() {
@@ -9214,7 +9233,7 @@ function railFold(min) {
   // (folding: from its height down to the pill, the tool in use first; opening: back to its height)
   const from = bar.offsetHeight; bar.style.maxHeight = from + 'px';
   sc.classList.toggle('rail-min', min);
-  const to = min ? 84 : Math.min(bar.scrollHeight, innerHeight - (parseFloat(bar.style.top) || 80) - 16);
+  const to = min ? 92 : Math.min(bar.scrollHeight, innerHeight - (parseFloat(bar.style.top) || 80) - 16);
   requestAnimationFrame(() => { bar.style.maxHeight = to + 'px'; setTimeout(() => { if (RAIL.min === min) bar.style.maxHeight = ''; placeRail(); }, 360); });
 }
 $('#railGrip').addEventListener('pointerdown', (e) => {
@@ -9248,7 +9267,7 @@ $('#railGrip').addEventListener('pointerup', railDrop); $('#railGrip').addEventL
 (() => {
   const bar = $('#inkbar'); let d = null, swallowUntil = 0;
   bar.addEventListener('pointerdown', (e) => {
-    if (!RAIL.on || RAIL.min || e.button > 0 || e.target.closest('#railGrip')) return;
+    if (!RAIL.on || e.button > 0 || e.target.closest('#railGrip')) return;   // (folded or open: the same)
     const r = bar.getBoundingClientRect();
     d = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
   }, true);
@@ -9273,7 +9292,7 @@ $('#railGrip').addEventListener('pointerup', railDrop); $('#railGrip').addEventL
   };
   bar.addEventListener('pointerup', end, true); bar.addEventListener('pointercancel', end, true);
   // (the click that ends a drag chooses nothing)
-  bar.addEventListener('click', (e) => { if (performance.now() < swallowUntil) { swallowUntil = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+  bar.addEventListener('click', (e) => { if (performance.now() < swallowUntil) { swallowUntil = 0; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 })();
 // (folded, a tap anywhere on the pill opens it — the tool in use is not chosen again)
 $('#inkbar').addEventListener('click', (e) => { if (RAIL.on && RAIL.min && !e.target.closest('#railGrip')) { e.stopPropagation(); e.preventDefault(); railFold(false); } }, true);
@@ -9693,28 +9712,65 @@ stage.addEventListener('touchmove', (e) => { if (nscOn() && scrollReady() && !ns
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
 
 // ---------- bookmarks and jumps ----------
+function bmName(b) { return b.name || 'Page ' + b.page; }
+// (a small click felt in the hand, where the app can; otherwise a short buzz)
+function tickHand() { try { if (window.webkit && webkit.messageHandlers.standTick) { webkit.messageHandlers.standTick.postMessage({}); return; } } catch {} if (navigator.vibrate) try { navigator.vibrate(6); } catch {} }
 function renderBookmarks() {
   const ul = $('#bmList'); ul.textContent = '';
   for (const [i, b] of (V.score.bookmarks || []).entries()) {
-    const li = el('li'); const go = el('button', 'go', b.name);
+    // (the name is written right there — none: it is called by its page)
+    const li = el('li', 'bm-row'); const nm = el('input', 'bm-name'); nm.value = b.name || ''; nm.placeholder = 'Page ' + b.page; nm.setAttribute('aria-label', 'Name of the bookmark on page ' + b.page); nm.maxLength = 60;
+    const save = () => { const v = nm.value.trim(); if (v !== (b.name || '')) { b.name = v; db.put('scores', V.score); } };
+    nm.addEventListener('blur', save); nm.addEventListener('keydown', (e) => { if (e.key === 'Enter') nm.blur(); });
+    const go = el('button', 'btn small bm-go num', 'p. ' + b.page); go.setAttribute('aria-label', 'Go to page ' + b.page);
     go.addEventListener('click', () => { hidePanel(); goTo(b.page - 1); });
     const del = el('button', 'icon-btn small'); del.append(icon('i-close')); del.setAttribute('aria-label', 'Remove bookmark');
     del.addEventListener('click', () => { V.score.bookmarks.splice(i, 1); db.put('scores', V.score); renderBookmarks(); });
-    li.append(go, el('span', 'num', 'p. ' + b.page), del); ul.append(li);
+    li.append(nm, go, del); ul.append(li);
   }
+  const c = $('#bmCount'); if (c) c.textContent = (V.score.bookmarks || []).length || '';
+  syncBookmarkMarks();
 }
 $('#bmAdd').addEventListener('click', () => {
   const n = (V.score.bookmarks || []).length + 1;
   const bm = { name: 'Bookmark ' + n, page: V.page + 1 };
   V.score.bookmarks = [...(V.score.bookmarks || []), bm].sort((a, b) => a.page - b.page);
   db.put('scores', V.score); renderBookmarks();
-  const li = $$('#bmList li').find((x) => x.querySelector('.go').textContent === bm.name);
-  if (li) {
-    const go = li.querySelector('.go'); const inp = el('input'); inp.value = go.textContent; inp.className = 'go';
-    go.replaceWith(inp); inp.focus(); inp.select();
-    const save = () => { bm.name = inp.value.trim() || bm.name; db.put('scores', V.score); renderBookmarks(); };
-    inp.addEventListener('blur', save); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
+  const inp = $$('#bmList .bm-name').find((x) => x.value === bm.name);
+  if (inp) { inp.focus(); inp.select(); }
+});
+// The bookmark in the writing tools: a tap marks the page on show (no name asked: it can be named
+// later in the score's settings), a tap again takes the mark away. Each marked page is a dot on the
+// page bar at the bottom: a tap on the dot goes there, and the bar, dragged, holds a little on it.
+function bmPageNow() { return V.page + 1; }
+function syncBookmarkMarks() {
+  const btn = $('#bmToggle'), list = (V.score && V.score.bookmarks) || [];
+  if (btn) {
+    const on = !!V.score && list.some((b) => b.page === bmPageNow());
+    btn.classList.toggle('bm-on', on); btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', on ? 'Remove the bookmark on this page' : 'Bookmark this page');
+    const u = btn.querySelector('use'); if (u) u.setAttribute('href', on ? '#i-bookmark-on' : '#i-bookmark');
   }
+  const dots = $('#bmDots'); if (!dots) return;
+  const n = V.doc ? V.doc.pages : 0;
+  const pages = [...new Set(list.map((b) => b.page))].filter((p) => p >= 1 && p <= n);
+  const key = n + ':' + pages.join(',');
+  if (dots.dataset.k === key) return; dots.dataset.k = key; dots.textContent = '';
+  for (const pg of pages) {
+    const b = list.find((x) => x.page === pg);
+    const d = el('button', 'bm-dot'); d.style.setProperty('--f', String(n > 1 ? (pg - 1) / (n - 1) : 0));
+    d.setAttribute('aria-label', 'Go to ' + bmName(b)); d.title = bmName(b);
+    d.addEventListener('click', (e) => { e.stopPropagation(); goTo(pg - 1); $('#pageRange').value = pg; tickHand(); });
+    dots.append(d);
+  }
+}
+$('#bmToggle').addEventListener('click', () => {
+  if (!V.score || !V.doc) return;
+  const pg = bmPageNow(), list = V.score.bookmarks || [];
+  const at = list.findIndex((b) => b.page === pg);
+  if (at >= 0) { list.splice(at, 1); V.score.bookmarks = list; toast('Bookmark removed'); }
+  else { V.score.bookmarks = [...list, { name: '', page: pg }].sort((a, b) => a.page - b.page); tickHand(); toast('Page ' + pg + ' bookmarked'); }
+  db.put('scores', V.score); renderBookmarks();
 });
 function renderJumps() {
   const ul = $('#jumpList'); ul.textContent = '';
@@ -11653,11 +11709,44 @@ async function offerLink(d, kind) {
   if (!linkQuiet()) { LINKQ.pending = { d, kind }; return; }
   LINKQ.open = true; LINKQ.pending = null; linkAskedAdd(d);
   const other = kind === 'iPad' ? 'iPad' : 'iPhone', me = PHONE ? 'iPhone' : 'iPad';
+  // (someone else's, or your own: send them scores and videos, or link it if it is yours)
+  if (NEAR && NEAR.nearOk()) {
+    const pick = await choose(`An ${other} with Stand is nearby`, [
+      { id: 'send', title: 'Send scores or videos', sub: `To someone else’s ${other}: they are asked first, and it goes straight, at full quality.` },
+      { id: 'link', title: `Link it to this ${me}`, sub: `If it is yours: once, with a four-number code, then the two connect by themselves${me === 'iPad' ? ' (the iPhone films for this iPad and shows your scores)' : ' (this iPhone films for the iPad and shows its scores)'}.` },
+    ], { cancel: 'Not now' });
+    LINKQ.open = false;
+    if (pick === 'send') NEAR.openNearShare({});
+    else if (pick === 'link') { await openPair(); try { drawLinked($('#pairCard')); } catch {} }
+    return;
+  }
   const yes = await ask(`An ${other} with Stand is nearby`, { ok: 'Link', cancel: 'Not now', sub: `Link it to this ${me}? Once, with a four-number code: then the two connect by themselves whenever they are near${me === 'iPad' ? ' — the iPhone films for this iPad and shows your scores and practice' : ' — this iPhone films for the iPad and shows its scores and practice'}. Tap Link on the ${other} too.` });
   LINKQ.open = false;
   if (yes) { await openPair(); try { drawLinked($('#pairCard')); } catch {} }
 }
 pairWatch((t, d) => { if (t === 'nearby' && d && d.d) offerLink(d.d, d.kind); });
+// Sending to someone else's Stand nearby (js/nearshare.js; the app's StandNearbyShare.swift)
+function syncNearSet() {
+  const box = $('#nearSet'); if (!box) return;
+  const on = !!(NEAR && NEAR.nearOk());
+  box.hidden = !on;
+  // (the card itself shows when there is something in it: on a device without linking, for this)
+  if (on) $('#pairCard').hidden = false;
+  $('#nearVisible').checked = S.nearVisible !== false;
+}
+$('#nearVisible').addEventListener('change', (e) => { S.nearVisible = e.target.checked; saveSettings(); if (NEAR) NEAR.nearStart(); });
+$('#nearOpen').addEventListener('click', () => { if (NEAR) NEAR.openNearShare({}); });
+if (window.standCaps && window.standCaps.near) import('./nearshare.js').then((m) => {
+  NEAR = m;
+  m.initNear({ scores: () => scores, coverOf, toast, showPanel, hidePanel, refreshLibrary, refreshTakes: () => refreshTakes(), settings: () => S, saveSettings, standIncoming: (msg) => window.standIncoming(msg), kind: PHONE ? 'iPhone' : 'iPad',
+    phone: PHONE, phoneAdd: (blobs, names) => phoneAdd(blobs, names, false), phoneScores: () => (PHONE && window.__phs && window.__phs.shareList ? window.__phs : null), imagesToPdf,
+    // a score's PDF received: on the iPad into the library, on the iPhone among its own scores
+    addScorePdf: async (buf, title, composer) => {
+      if (PHONE && window.__phs) return window.__phs.addOwn(buf, (title || 'Score') + '.pdf', { title, composer });
+      return importPdfs([{ name: (title || 'Score') + '.pdf', data: async () => buf, meta: title ? { title, composer: composer || '' } : null }]);
+    } });
+  syncLibActions(); syncNearSet();
+}).catch((e) => nlog('near: ' + e.message));
 // (an offer that came while something was being done: shown once back at home)
 setInterval(() => { if (LINKQ.pending && linkQuiet()) { const p = LINKQ.pending; LINKQ.pending = null; offerLink(p.d, p.kind); } }, 2000);
 // the iPhone's first start, never linked: once
@@ -16181,6 +16270,7 @@ window.__run = { RUN, runGo, runRange, startRun, endRun };
 
 // ---------- Sets in the library ----------
 const SETS = { list: [], edit: null, pick: null };
+globalThis.__sets = { S: SETS, open: (s, f) => openSetEditor(s, f) };   // (for the tests)
 async function loadSets() { SETS.list = (await getSetting('sets', [])) || []; }
 const saveSets = () => setSetting('sets', SETS.list);
 function coverOf(sid) {
@@ -16237,15 +16327,81 @@ function renderSetParts() {
     const txt = el('button', 'sp-txt');
     txt.append(el('strong', '', sc ? sc.title : 'Score not in the library'), el('span', '', partPages(it) + (sc && it.a === 1 && it.b >= (sc.pages || 0) ? ' (whole score)' : '')));
     txt.addEventListener('click', () => { if (sc) openSetPicker(i); });
-    const up = el('button', 'icon-btn small'); up.append(icon('i-up')); up.disabled = i === 0; up.setAttribute('aria-label', 'Earlier');
-    const dn = el('button', 'icon-btn small'); dn.append(icon('i-down')); dn.disabled = i === set.items.length - 1; dn.setAttribute('aria-label', 'Later');
     const rm = el('button', 'icon-btn small'); rm.append(icon('i-close')); rm.setAttribute('aria-label', 'Remove');
-    up.addEventListener('click', () => { [set.items[i - 1], set.items[i]] = [set.items[i], set.items[i - 1]]; saveSets(); renderSetParts(); });
-    dn.addEventListener('click', () => { [set.items[i + 1], set.items[i]] = [set.items[i], set.items[i + 1]]; saveSets(); renderSetParts(); });
     rm.addEventListener('click', () => { set.items.splice(i, 1); saveSets(); renderSetParts(); });
-    li.append(el('span', 'sp-num num', String(i + 1)), th, txt, up, dn, rm);
+    const grip = el('span', 'sp-grip'); grip.append(icon('i-grip')); grip.setAttribute('aria-hidden', 'true');
+    li.append(el('span', 'sp-num num', String(i + 1)), th, txt, rm, grip);
+    li.dataset.i = String(i);
+    setPartDrag(li, i);
     ol.append(li);
   });
+}
+// The set's music is put in order by holding a row and carrying it where it goes (the grip at the
+// right end carries at once; anywhere else, a short hold first, so the list still scrolls).
+// The others make room as it passes; let go and the order is kept.
+const SPD = { on: null, swallow: 0 };
+function setPartDrag(li, idx) {
+  let start = null, holdT = 0, pid = -1;
+  const lift = (e) => {
+    clearTimeout(holdT); holdT = 0;
+    const ol = li.parentElement; if (!ol || SPD.on) return;
+    const rows = [...ol.children];
+    const rects = rows.map((r) => r.getBoundingClientRect());
+    const step = rects.length > 1 ? rects[1].top - rects[0].top : rects[0].height + 6;
+    SPD.on = { li, ol, rows, rects, step, from: idx, to: idx, y0: start.y, pid, scroller: li.closest('.panel-body') };
+    li.classList.add('sp-lifted'); ol.classList.add('sp-sorting');
+    try { li.setPointerCapture(pid); } catch {}
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch {}
+    move(e.clientY);
+  };
+  const move = (y) => {
+    const d = SPD.on; if (!d) return;
+    const sc = d.scroller, sr = sc ? sc.getBoundingClientRect() : null;
+    const dy = y - d.y0 + (sc ? sc.scrollTop - (d.st0 ?? (d.st0 = sc.scrollTop)) : 0);
+    d.li.style.transform = `translateY(${dy}px)`;
+    const to = Math.max(0, Math.min(d.rows.length - 1, Math.round(d.from + dy / d.step)));
+    if (to !== d.to) { d.to = to; if (navigator.vibrate) try { navigator.vibrate(4); } catch {} }
+    d.rows.forEach((r, k) => {
+      if (k === d.from) return;
+      const shift = d.from < to && k > d.from && k <= to ? -d.step : d.from > to && k < d.from && k >= to ? d.step : 0;
+      r.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+    d.lastY = y;
+    // near the panel's top or bottom edge, the list scrolls along
+    clearInterval(d.auto); d.auto = 0;
+    if (sr) {
+      const v = y < sr.top + 56 ? -8 : y > sr.bottom - 56 ? 8 : 0;
+      if (v) d.auto = setInterval(() => { const b = sc.scrollTop; sc.scrollTop += v; if (sc.scrollTop !== b && SPD.on) move(SPD.on.lastY); }, 16);
+    }
+  };
+  const drop = (keep) => {
+    clearTimeout(holdT); holdT = 0; start = null;
+    const d = SPD.on; if (!d || d.li !== li) return;
+    clearInterval(d.auto); SPD.on = null; SPD.swallow = performance.now() + 350;
+    d.rows.forEach((r) => { r.style.transform = ''; }); d.li.classList.remove('sp-lifted'); d.ol.classList.remove('sp-sorting');
+    const set = SETS.edit;
+    if (keep && set && d.to !== d.from) { const [it] = set.items.splice(d.from, 1); set.items.splice(d.to, 0, it); saveSets(); }
+    renderSetParts();
+  };
+  li.addEventListener('pointerdown', (e) => {
+    if (SPD.on || e.button > 0 || e.target.closest('.icon-btn')) return;
+    start = { x: e.clientX, y: e.clientY }; pid = e.pointerId;
+    if (e.target.closest('.sp-grip')) { e.preventDefault(); lift(e); return; }
+    if (e.pointerType !== 'mouse') holdT = setTimeout(() => { if (start) lift({ clientY: start.y }); }, 260);
+  });
+  li.addEventListener('pointermove', (e) => {
+    if (SPD.on && SPD.on.li === li) { e.preventDefault(); move(e.clientY); return; }
+    // (with a mouse, pressing and moving a little carries it; a click still opens the music)
+    if (start && e.pointerType === 'mouse' && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) { lift(e); return; }
+    if (start && holdT && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) { clearTimeout(holdT); holdT = 0; start = null; }
+  });
+  li.addEventListener('pointerup', () => drop(true));
+  li.addEventListener('pointercancel', () => drop(true));
+  li.addEventListener('lostpointercapture', () => { if (SPD.on && SPD.on.li === li) drop(true); });
+  // once lifted, the finger carries the row and the panel no longer scrolls under it
+  li.addEventListener('touchmove', (e) => { if (SPD.on && SPD.on.li === li) e.preventDefault(); }, { passive: false });
+  li.addEventListener('contextmenu', (e) => e.preventDefault());
+  li.addEventListener('click', (e) => { if (performance.now() < SPD.swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
 $('#setName').addEventListener('input', () => { if (!SETS.edit) return; SETS.edit.name = $('#setName').value.trim() || 'Set'; saveSets(); });
 function closeSetEditor() {

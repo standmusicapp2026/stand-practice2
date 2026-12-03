@@ -224,6 +224,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
     private let hold = HoldSensor()
     private let video = NativeVideo()
     private let files = StandFiles()
+    private let tickGen = UISelectionFeedbackGenerator()
 
     override func loadView() {
         let config = WKWebViewConfiguration()
@@ -231,7 +232,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
-        for name in ["standShare", "standOpen", "standDone", "standFace", "standTap", "standScan", "standVideo", "standAudio", "standRecognize", "standOrientation", "standSave", "standBusy", "standDiag", "standAwake", "standPickFolder", "standMotion", "standVideoIn", "standVideoOut", "standMedia", "standCutout"] {
+        for name in ["standShare", "standOpen", "standDone", "standFace", "standTap", "standScan", "standVideo", "standAudio", "standRecognize", "standOrientation", "standSave", "standBusy", "standDiag", "standAwake", "standPickFolder", "standMotion", "standVideoIn", "standVideoOut", "standMedia", "standCutout", "standTick"] {
             config.userContentController.add(self, name: name)
         }
         let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, pickAny: 1, pickStart: 1, recMedia: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', build: '\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
@@ -241,6 +242,8 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         webView = WKWebView(frame: .zero, configuration: config)
         // the direct iPhone–iPad link: messages, live picture and files (StandNativeExtras.swift)
         StandNativeExtras.shared.install(on: webView)
+        // sending scores and videos to someone else's Stand nearby, when they accept (StandNearbyShare.swift)
+        StandNearbyShare.shared.install(on: webView)
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.allowsBackForwardNavigationGestures = false
@@ -531,6 +534,9 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
                 hold.onAngle = { [weak self] a in self?.webView.evaluateJavaScript("window.standTilt && window.standTilt(\(a))", completionHandler: nil) }
                 hold.start()
             } else { hold.stop() }
+        case "standTick":
+            // (a small click felt in the hand: the page bar passing a bookmark)
+            tickGen.selectionChanged(); tickGen.prepare()
         case "standTap":
             tapper.sensitivity = body["sensitivity"] as? Double ?? 0.6
             if body["on"] as? Bool == true { tapper.start() } else { tapper.stop() }
@@ -603,6 +609,13 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
                 StandVideoKit.shared.bringInForTest(p); return
             }
             // a video kept in Recordings: let go when the recording is deleted; shared as it is
+            // a video received from someone nearby (/__incoming/…): brought in like one from Files
+            if body["cmd"] as? String == "bring", let p = body["path"] as? String, p.hasPrefix("/__incoming/") {
+                let f = incomingDir.appendingPathComponent(String(p.dropFirst("/__incoming/".count))).standardizedFileURL
+                guard f.path.hasPrefix(incomingDir.standardizedFileURL.path), FileManager.default.fileExists(atPath: f.path) else { return }
+                StandVideoKit.shared.bringInReceived(f, name: (body["name"] as? String) ?? "Video")
+                return
+            }
             if body["cmd"] as? String == "forget", let m = body["path"] as? String, m.hasPrefix("/__media/") {
                 let f = mediaDir.appendingPathComponent(String(m.dropFirst("/__media/".count))).standardizedFileURL
                 if f.path.hasPrefix(mediaDir.standardizedFileURL.path) { try? FileManager.default.removeItem(at: f) }

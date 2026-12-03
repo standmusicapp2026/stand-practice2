@@ -119,6 +119,12 @@ final class StandVideoKit: NSObject, PHPickerViewControllerDelegate, UIDocumentP
         bringIn(dest, name: src.deletingPathExtension().lastPathComponent)
     }
 
+    // (a video sent by someone nearby, already here: brought in the same way)
+    func bringInReceived(_ file: URL, name: String) {
+        inEvent(["type": "busy"])
+        bringIn(file, name: name)
+    }
+
     private func bringIn(_ incoming: URL, name: String) {
         // kept where Recordings keep their videos (moved, never copied again: any size, at once)
         var file = incoming
