@@ -3169,7 +3169,12 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 #score.rail .inkbar .sep { width: 26px; height: 1px; margin: 4px 0; }
 #score.rail .inkbar .ink-sizes { display: flex; flex-direction: column; align-items: center; }
 #score.rail .inkbar .slot { margin: 2px 0; }
-#score.rail .rail-grip { display: flex; gap: 4px; justify-content: center; align-items: center; width: 46px; height: 24px; cursor: grab; touch-action: none; order: -2; }
+#score.rail .rail-grip { display: flex; gap: 4px; justify-content: center; align-items: center; width: 50px; height: 36px; margin: -4px 0 -2px; cursor: grab; touch-action: none; order: -2; border-radius: 18px; }
+#score.rail .rail-grip:active { background: var(--sunk); }
+/* (the whole open column can be dragged: it never scrolls under a finger instead) */
+#score.rail .inkbar { touch-action: none; }
+#score.rail .inkbar .ink-sizes button { height: 30px; }
+#score.rail .inkbar .slot { width: 30px; height: 30px; }
 #score.rail .rail-grip i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted, #8a8f99); }
 /* folded up: the grip and the tool in use, in a small pill */
 #score.rail.rail-min .inkbar { overflow: hidden; max-height: 84px; }
@@ -3178,3 +3183,11 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 #score.rail .inkbar > * { transition: opacity .2s; }
 /* the tools' panels open beside it */
 #score.rail .ink-pop { top: var(--rail-top, 80px); left: var(--rail-pop-x, 86px); right: auto; transform: none; }
+/* Settings: help and support — the two buttons side by side, wrapping on a narrow screen */
+#reportCard .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+#reportCard .row-btns .btn { text-decoration: none; }
+#reportCard a#supportMail { color: var(--accent-text, var(--accent)); }
+/* (what is drawn inside a tool's button never takes a tap meant for the button next to it: the
+   symbols' sign stood out over the highlighter, and a tap there chose the symbols) */
+.inkbar .ink-tool > * { pointer-events: none; }
+#score.rail .inkbar .ink-tool { overflow: hidden; }

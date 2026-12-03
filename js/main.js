@@ -2251,7 +2251,9 @@ function renderPage(i, w, h, zoom = 1, prio = 0) {
   // a page drawn ahead is skipped if the reader has gone elsewhere meanwhile
   // a page drawn ahead (or one turned past quickly) is skipped, or stopped, if the reader has gone elsewhere
   const skip = prio > 0 ? () => V.doc !== doc || (prio === 1 && Math.abs(i - V.page) > 4) : () => V.doc !== doc || i < V.page - 2 || i > V.page + 3;
-  const p = rqAdd(prio, (ctl) => doc.render(i, canvas, pw, ph, { ctl }).then(() => (ctl.aborted ? null : canvas), (e) => { if (ctl.aborted) return null; throw e; }), skip);
+  // (tests: a drawing that fails, as one can on an iPad short of room)
+  const failNow = () => globalThis.__failRender > 0 && globalThis.__failRender-- > 0;
+  const p = rqAdd(prio, (ctl) => (failNow() ? Promise.reject(new Error('test: a drawing that fails')) : doc.render(i, canvas, pw, ph, { ctl })).then(() => (ctl.aborted ? null : canvas), (e) => { if (ctl.aborted) return null; throw e; }), skip);
   p.then((c) => {
     if (!c) { if (V.cache.get(key) === p) V.cache.delete(key); return; }
     if (V.cache.get(key) === p) INCACHE.add(c);
@@ -2277,6 +2279,15 @@ function renderPage(i, w, h, zoom = 1, prio = 0) {
     total -= pxOf(k); const old = V.cache.get(k); V.cache.delete(k); old.then((c) => { INCACHE.delete(c); freeCanvas(c); }, () => {});
   }
   return p;
+}
+// the pages kept drawn that are far from the stand, let go (room for the ones being drawn now)
+function dropFarPages() {
+  for (const k of [...V.cache.keys()]) {
+    const pi = +k.split('|')[0];
+    if (pi >= V.page - 1 && pi <= V.page + (V.spread || 1)) continue;
+    const old = V.cache.get(k); V.cache.delete(k); old.then((c) => { INCACHE.delete(c); freeCanvas(c); }, () => {});
+  }
+  for (const [pi, r] of READY) if (pi < V.page - 1 || pi > V.page + (V.spread || 1)) { if (r.c && !r.c.isConnected) freeCanvas(r.c); READY.delete(pi); }
 }
 // A drawing of page i that can be shown straight away (another size), or null.
 function staleFor(i, key) {
@@ -2370,7 +2381,9 @@ async function layout(fade) {
     // holds the turn: after a moment the page turns at once to clean paper, and the music appears on
     // it as soon as it is drawn. The turn used to wait for it, seconds at times.)
     const WAIT = globalThis.__turnWait ?? 160;
-    const quick = await Promise.all(proms.map((p, k) => (stale[k] ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), 30))]) : WAIT > 0 ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), WAIT))]) : p)));
+    // (a drawing that failed is a page not drawn yet — clean paper, drawn again — never the end of the turn)
+    const safe = proms.map((p) => p.catch(() => null));
+    const quick = await Promise.all(safe.map((p, k) => (stale[k] ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), 30))]) : WAIT > 0 ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), WAIT))]) : p)));
     // (the score closed meanwhile — back to the library while its pages were drawn: nothing to lay out)
     if (token !== layoutToken || !V.score || !V.doc) return;
     // (a drawing let go before it was shown has no size: drawn again)
@@ -2383,16 +2396,29 @@ async function layout(fade) {
       const art = canvases[k]; art.className = 'art';
       // (a page drawn earlier for a half-page turn keeps where it was put there: put back, or it shows shifted up by half)
       for (const pr of ['top', 'left', 'inset', 'width', 'height', 'bottom', 'right']) art.style[pr] = '';
-      if (!quick[k]) proms[k].then((sharp) => {
-        const e = V.pages.find((x) => x.art === art);
-        if (!sharp || !e || token !== layoutToken) return;
-        // (a drawing that was let go meanwhile, or came out white: the one showing stays)
-        if (!sharp.width || (looksBlank(sharp) && !looksBlank(art))) return;
-        if (art.parentNode !== e.inner) return;
-        sharp.className = 'art'; e.inner.replaceChild(sharp, art); e.art = sharp;
-        inkFollowsArt(e);
-        if (!INCACHE.has(art)) freeCanvas(art);
-      }, () => {});
+      if (!quick[k]) {
+        const put = (sharp) => {
+          const e = V.pages.find((x) => x.art === art);
+          if (!e || token !== layoutToken) return true;
+          // (a drawing that was let go meanwhile, or came out white: the one showing stays)
+          if (!sharp || !sharp.width || (looksBlank(sharp) && !looksBlank(art))) return false;
+          if (art.parentNode !== e.inner) return true;
+          sharp.className = 'art'; e.inner.replaceChild(sharp, art); e.art = sharp;
+          inkFollowsArt(e);
+          if (!INCACHE.has(art)) freeCanvas(art);
+          return true;
+        };
+        // A page left as clean paper because its drawing was stopped or failed (turning quickly
+        // through a long scan, the iPad short of room for pictures) is drawn again — the pages kept
+        // far from the stand let go first — until the music is on it (it stayed white for good)
+        const again = (n) => setTimeout(() => {
+          if (token !== layoutToken || !V.pages.some((x) => x.art === art) || !art.paper) return;
+          dropFarPages();
+          const key = pageKey(i, b.iw, b.ih).key; if (V.cache.has(key)) V.cache.delete(key);
+          renderPage(i, b.iw, b.ih, 1, 0).then((c) => { if (!put(c) && n < 4) again(n + 1); }, () => { if (n < 4) again(n + 1); });
+        }, 250 + n * 400);
+        proms[k].then((c) => { if (!put(c)) again(0); }, () => again(0));
+      }
       const ink = el('canvas', 'ink'); ink.width = art.paper ? art.paper[0] : art.width; ink.height = art.paper ? art.paper[1] : art.height;
       b.inner.append(art, ink); spread.append(b.pg);
       const layer = new InkLayer(ink, V.score.id, V.doc.composite && V.doc.composite(i) ? `${V.doc.orig(i)}+${V.doc.gluedFrom(i)}` : V.doc.orig(i));
@@ -3725,7 +3751,9 @@ function sharpOff() {
 // (may it show at all: zoomed in, a score on the screen, not turned sideways or as half pages)
 function sharpBase() {
   // (not over a half page: its two halves have markings layers of their own)
-  return !!(V.doc && Z.s > 1.05 && !TURN() && !V.half && !stage.querySelector('.half-clip') && !$('#score').hidden && V.pages.some((p) => p.layer && p.ink));
+  // (nor while something is selected: the layer stands over the page, and the photo drawn on it hid
+  // the selection's frame and handles once the page was still)
+  return !!(V.doc && Z.s > 1.05 && !TURN() && !V.half && !stage.querySelector('.half-clip') && !$('#score').hidden && V.pages.some((p) => p.layer && p.ink) && !(typeof Sel !== 'undefined' && Sel.el));
 }
 // (may it be drawn now: and not while two fingers move the page)
 function sharpCan() { return sharpBase() && !(GS && /^(pinch|nav)$/.test(GS.kind) && !GS.still); }
@@ -4355,6 +4383,7 @@ $('#inkRedo').addEventListener('click', redo);
 // ---------- selection (lasso) ----------
 const Sel = { entry: null, idx: [], box: null, el: null };
 function clearSelection() {
+  const hadSel = !!Sel.el; if (hadSel && Z.s > 1.05) { clearTimeout(Z.inkT); Z.inkT = setTimeout(sharpenInk, 260); }   // (the sharp layer, held back while it was selected, comes back)
   if (Sel.el && Sel.el.classList.contains('obj') && !tbEdit) { const tbb = $('#tbBar'); if (tbb && !tbb.hidden) { tbb.hidden = true; $('#inkbar').classList.remove('under'); $('#textPop').hidden = true; } }
   if (Sel.crop || Sel.paint) clearLive();   // (the faint whole photo shown while cropping or painting)
   if (Sel.el) Sel.el.remove();
@@ -4476,6 +4505,7 @@ const SelWatch = { sig: '' };
 function selSig() { if (!Sel.el) return ''; const r = Sel.el.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.width) + ',' + Math.round(r.height) + ',' + innerWidth + 'x' + innerHeight; }
 setInterval(() => { if (Sel.el && Sel.el.isConnected && !Sel.dragging) { const g = selSig(); if (g !== SelWatch.sig) keepHandlesOnScreen(); } }, 200);
 function makeSelection(entry, idx) {
+  if (SHARP.on) sharpOff();   // (the sharp layer over the page would hide the frame and its handles)
   const loop = Sel.pendingLoop; Sel.pendingLoop = null;
   clearSelection();
   if (!idx.length) return;
@@ -4749,7 +4779,9 @@ function makeSelection(entry, idx) {
     const P = drag.P;
     drag.out = shaped(drag, P);
     if (!drag.hid) { entry.layer.redraw(new Set(Sel.idx)); drag.hid = true; }
-    clearLive();
+    // (painting: the photo drawn last stays until it is drawn again — cleared at every move, it was
+    // gone between two drawings, the photo blinking away while the brush went)
+    if (drag.mode !== 'paint') clearLive();
     // dragged onto the other page of the spread: it is drawn there, where it will land
     const other = drag.mode === 'move' ? otherPageAt(entry, drag.cx, drag.cy) : null;
     drag.to = other;
@@ -9210,6 +9242,39 @@ const railDrop = (e) => {
   placeRail();
 };
 $('#railGrip').addEventListener('pointerup', railDrop); $('#railGrip').addEventListener('pointercancel', railDrop);
+// The open column is dragged by any part of it, not only its grip: a finger (or the Pencil) that
+// moves more than a little before it lifts moves the column, and the tool under it is not chosen; one
+// that lifts where it went down is a tap, as always.
+(() => {
+  const bar = $('#inkbar'); let d = null, swallowUntil = 0;
+  bar.addEventListener('pointerdown', (e) => {
+    if (!RAIL.on || RAIL.min || e.button > 0 || e.target.closest('#railGrip')) return;
+    const r = bar.getBoundingClientRect();
+    d = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+  }, true);
+  bar.addEventListener('pointermove', (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 10) return;
+      d.moved = true; closeInkPops(); bar.classList.add('dragging');
+      try { bar.setPointerCapture(e.pointerId); } catch {}
+    }
+    e.preventDefault();
+    placeRail(e.clientX - d.dx, e.clientY - d.dy);
+  }, true);
+  const end = (e) => {
+    if (!d || (e && e.pointerId !== d.id)) return;
+    const moved = d.moved; d = null;
+    if (!moved) return;
+    bar.classList.remove('dragging'); swallowUntil = performance.now() + 80;   // (only the click the lift itself makes)
+    const r = bar.getBoundingClientRect();
+    S.nbRailPos = { xf: +(r.left / innerWidth).toFixed(4), yf: +(r.top / innerHeight).toFixed(4) }; saveSettings();
+    placeRail();
+  };
+  bar.addEventListener('pointerup', end, true); bar.addEventListener('pointercancel', end, true);
+  // (the click that ends a drag chooses nothing)
+  bar.addEventListener('click', (e) => { if (performance.now() < swallowUntil) { swallowUntil = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+})();
 // (folded, a tap anywhere on the pill opens it — the tool in use is not chosen again)
 $('#inkbar').addEventListener('click', (e) => { if (RAIL.on && RAIL.min && !e.target.closest('#railGrip')) { e.stopPropagation(); e.preventDefault(); railFold(false); } }, true);
 window.__ruler = RULER;   // (tests)
