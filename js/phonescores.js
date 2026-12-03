@@ -1273,7 +1273,7 @@ export function initPhoneScores({ askIpad, toast, connected, share, readInfo }) 
   // ---------- scores added on this iPhone ----------
   // A PDF (from Files, or made from scanned pages or photos) kept here as the iPad's scores are, and
   // read the same way (pages, Play); it never goes to the iPad, and nothing from the iPad replaces it.
-  async function addOwn(buf, name) {
+  async function addOwn(buf, name, meta) {
     const id = 'own' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), stamp = Date.now();
     const doc = await openDocument({ id: verKey(id, stamp) + 'src', kind: 'pdf', data: buf.slice(0) }, null);
     let thumb = '';
@@ -1284,8 +1284,9 @@ export function initPhoneScores({ askIpad, toast, connected, share, readInfo }) 
     // (the title and composer printed on the first page, read as on the iPad; else the file's name)
     let info = null; try { if (H.readInfo) info = await H.readInfo(doc, name || ''); } catch {}
     const n = doc.pages; try { doc.destroy(); } catch {}
-    const title = (info && info.title) || String(name || 'Score').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Score';
-    const composer = (info && info.composer) || '';
+    // (a score sent by someone nearby keeps the title and composer it had there)
+    const title = (meta && meta.title) || (info && info.title) || String(name || 'Score').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() || 'Score';
+    const composer = (meta && meta.title ? meta.composer : '') || (info && info.composer) || '';
     await db.put('files', { id: srcKey(id, stamp), kind: 'pdf', data: buf });
     await db.put('files', { id: copyId(id), kind: 'ipadcopy', mode: 'pdf', stamp, title, n, struct: {}, ink: [], at: Date.now(), own: true });
     const rec = { id, title, composer, pages: n, stamp, thumb, own: true, added: Date.now() };
@@ -1294,5 +1295,8 @@ export function initPhoneScores({ askIpad, toast, connected, share, readInfo }) 
     sub(); if (!pane.hidden) render();
     return rec;
   }
-  return { refresh, openList, addOwn, openOwn: (rec) => openScore(rec) };
+  // (for sending to someone nearby: the scores here, and each one's PDF when it is kept here)
+  const shareList = () => allScores().map((x) => ({ id: x.id, title: x.title || 'Score', composer: x.composer || '', thumb: x.thumb || '', added: x.added || x.at || 0 }));
+  async function sharePdf(id) { const x = allScores().find((y) => y.id === id); if (!x) return null; const f = await db.get('files', srcKey(x.id, x.stamp)).catch(() => null); return f && f.data ? new Blob([f.data], { type: 'application/pdf' }) : null; }
+  return { refresh, openList, addOwn, openOwn: (rec) => openScore(rec), shareList, sharePdf };
 }

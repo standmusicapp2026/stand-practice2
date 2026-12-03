@@ -306,6 +306,17 @@ html:not([lang="en"]) .btn svg { flex: none; }
 @keyframes pulse { 50% { opacity: .3; } }
 .page-scrub { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); width: min(420px, 70vw); z-index: 9; transition: opacity .22s; }
 .page-scrub input { width: 100%; }
+/* bookmarked pages: dots on the page bar (a tap goes there) */
+.page-scrub { --bm: var(--accent); }
+.bm-dots { position: absolute; left: 0; right: 0; top: 0; height: 30px; pointer-events: none; }
+.page-scrub input { margin: 0; display: block; }   /* (so the dots line up with the bar exactly) */
+.bm-dot { position: absolute; top: 50%; left: calc(13px + (100% - 26px) * var(--f, 0)); width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; }
+.bm-dot::before { content: ""; position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--bm); box-shadow: 0 0 0 2px var(--surface-solid); }
+/* the bookmark in the tools, filled on a marked page */
+.ink-tool#bmToggle.bm-on { color: var(--accent-text); }
+#bmList .bm-row { display: flex; align-items: center; gap: 6px; }
+#bmList .bm-name { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); font: inherit; font-size: 15px; }
+#bmList .bm-go { flex: none; }
 
 .inkbar {
   position: absolute; top: calc(env(safe-area-inset-top, 0px) + 70px); left: 50%; transform: translateX(-50%); z-index: 11;
@@ -1741,6 +1752,11 @@ body.performing .mini-tuner .mt-more { display: none; }
 .sp-txt strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-txt span { font-size: 12.5px; color: var(--accent-text); }
 .set-part .icon-btn:disabled { opacity: .25; }
+.set-part { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; position: relative; }
+.sp-grip { flex: none; width: 34px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted); touch-action: none; cursor: grab; }
+.sp-grip svg { width: 22px; height: 22px; }
+.set-parts.sp-sorting .set-part { transition: transform .16s ease; }
+.set-parts.sp-sorting .set-part.sp-lifted { transition: none; z-index: 2; background: var(--surface-solid); box-shadow: var(--shadow); scale: 1.02; cursor: grabbing; }
 #panel-setedit .btn.wide, #panel-study .btn.wide { width: 100%; justify-content: center; margin: 4px 0 12px; }
 .sp-scores { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .sp-score { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 12px; width: 100%; }
@@ -3177,7 +3193,13 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 #score.rail .inkbar .slot { width: 30px; height: 30px; }
 #score.rail .rail-grip i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted, #8a8f99); }
 /* folded up: the grip and the tool in use, in a small pill */
-#score.rail.rail-min .inkbar { overflow: hidden; max-height: 84px; }
+#score.rail.rail-min .inkbar { overflow: hidden; max-height: 92px; padding: 7px; gap: 0; }
+/* (a round capsule: the grip's dots in the middle of its top end, the tool a circle in its bottom
+   end, the same space all round — nothing looks cut by the rounded edge) */
+#score.rail.rail-min .rail-grip { width: 44px; height: 34px; margin: 0; }
+#score.rail.rail-min .inkbar .ink-tool.on { width: 44px; height: 44px; border-radius: 50%; margin: 0; }
+#score.rail.rail-min .inkbar .ink-tool.on .pen-dot, #score.rail.rail-min .inkbar .ink-tool.on .hl-dot { right: 9px; bottom: 11px; }
+#score.rail.rail-min .inkbar .ink-tool.on::after { bottom: 5px; }
 #score.rail.rail-min .inkbar .ink-tool.on { order: -1; }
 #score.rail.rail-min .inkbar > :not(.rail-grip):not(.ink-tool.on) { opacity: 0; pointer-events: none; }
 #score.rail .inkbar > * { transition: opacity .2s; }
@@ -3191,3 +3213,50 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
    symbols' sign stood out over the highlighter, and a tap there chose the symbols) */
 .inkbar .ink-tool > * { pointer-events: none; }
 #score.rail .inkbar .ink-tool { overflow: hidden; }
+
+/* ---------- Send nearby: scores, recordings and files to someone else's Stand ---------- */
+
+#panel-nearshare .nr-body { gap: 12px; padding-bottom: 12px; }
+.nr-to { display: flex; flex-direction: column; gap: 8px; }
+.nr-label { font-size: 13px; color: var(--muted); }
+.nr-peers { display: flex; flex-wrap: wrap; gap: 8px; min-height: 44px; }
+.nr-peer { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px 0 12px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; transition: background .15s, border-color .15s; }
+.nr-peer.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.nr-dev { width: 16px; height: 22px; border: 1.8px solid currentColor; border-radius: 4px; box-sizing: border-box; flex: none; }
+.nr-dev.pad { width: 20px; height: 24px; border-radius: 4px; }
+.nr-dev.phone { width: 13px; height: 22px; border-radius: 4px; }
+.nr-looking { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--sunk); font-size: 14px; color: var(--muted); line-height: 1.35; }
+.nr-pulse { position: relative; width: 12px; height: 12px; flex: none; border-radius: 50%; background: var(--accent); }
+.nr-pulse::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: nrPulse 1.6s ease-out infinite; }
+@keyframes nrPulse { 0% { transform: scale(.4); opacity: .7; } 100% { transform: scale(1.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .nr-pulse::after { animation: none; } }
+.nr-search input { width: 100%; }
+.nr-pick { display: flex; flex-direction: column; gap: 8px; }
+.nr-pick .btn.wide { width: 100%; justify-content: center; cursor: pointer; }
+.nr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.nr-row { border-radius: 12px; background: var(--sunk); transition: background .15s; }
+.nr-row.on { background: var(--accent-soft); }
+.nr-pickrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 6px 12px 6px 8px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.nr-row:not(:has(.nr-pickrow)) { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 8px; min-height: 56px; }
+.nr-cover { width: 34px; height: 44px; flex: none; border-radius: 4px; background: #fff center/cover no-repeat; border: 1px solid var(--line); }
+.nr-cover.video, .nr-cover.sound { width: 52px; height: 38px; border-radius: 6px; background-color: var(--sunk-2); }
+.nr-cover.file { background-color: var(--surface-solid); }
+.nr-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nr-txt strong { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nr-txt span { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nr-check { width: 24px; height: 24px; flex: none; border-radius: 50%; border: 2px solid var(--switch-off); box-sizing: border-box; transition: background .15s, border-color .15s; }
+.nr-row.on .nr-check { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.5 12.5l3.5 3.5 7.5-8' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/18px no-repeat; }
+.nr-empty { padding: 22px 12px; text-align: center; font-size: 14px; color: var(--muted); }
+.nr-me { margin: 4px 0 0; }
+.nr-foot, .nr-progress { display: flex; align-items: center; gap: 12px; padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); flex: none; }
+.nr-foot[hidden], .nr-progress[hidden] { display: none; }
+.nr-count { flex: 1; min-width: 0; font-size: 14px; color: var(--muted); }
+.nr-foot .btn.primary { min-height: 44px; max-width: 62%; }
+.nr-foot .btn.primary span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nr-progress { flex-wrap: wrap; }
+.nr-state { flex: 1 1 100%; font-size: 14px; font-weight: 600; }
+.nr-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--sunk-2); overflow: hidden; }
+.nr-bar i { display: block; height: 100%; width: calc(var(--f, 0) * 100%); border-radius: 3px; background: var(--accent); transition: width .25s; }
+.near-set { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.near-set h4 { margin: 0; font-size: 15px; }
+.near-set .hint { margin: 0; }
