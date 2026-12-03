@@ -10321,7 +10321,17 @@ function fillDesignChoices() {
     const b = el('button'); const cv = el('canvas'); [cv.width, cv.height] = laySize(D.L, 150);
     b.append(cv, el('span', '', c.label)); b.addEventListener('click', async () => { $('#addPagePop').hidden = true; await addDesignPage(D, c); });
     row.append(b);
-    requestAnimationFrame(() => { try { const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); for (const it0 of inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L))) drawItem(g, it0.t === 'img' && !it0.id ? { ...it0, pv: 1 } : it0, cv.width, cv.height, false); } catch {} });
+    // (drawn four times bigger and made smaller in halves: the fine lines of dots, graph paper and
+    // staves, drawn straight at this size, came out dark and striped)
+    requestAnimationFrame(() => { try {
+      const W = cv.width, H = cv.height, dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      let big = document.createElement('canvas'); big.width = cv.width * 4; big.height = cv.height * 4;
+      const gb = big.getContext('2d'); gb.fillStyle = '#fff'; gb.fillRect(0, 0, big.width, big.height);
+      for (const it0 of inFonts(inPalette(c.items, D.pal), D.font, layDims(D.L))) drawItem(gb, it0.t === 'img' && !it0.id ? { ...it0, pv: 1 } : it0, big.width, big.height, false);
+      while (big.width > cv.width * 1.5) { const h = document.createElement('canvas'); h.width = Math.round(big.width / 2); h.height = Math.round(big.height / 2); const gh = h.getContext('2d'); gh.imageSmoothingQuality = 'high'; gh.drawImage(big, 0, 0, h.width, h.height); big.width = big.height = 0; big = h; }
+      const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, cv.width, cv.height); big.width = big.height = 0;
+    } catch {} });
   }
   box.append(row);
 }
