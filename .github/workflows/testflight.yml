@@ -87,6 +87,35 @@ jobs:
             > "$RUNNER_TEMP/export.log" 2>&1 || { grep -iE "error" "$RUNNER_TEMP/export.log" | head -40; tail -n 40 "$RUNNER_TEMP/export.log"; exit 1; }
           tail -n 20 "$RUNNER_TEMP/export.log"
 
+      - name: New build without an email to the testers
+        # (testers still see it in the TestFlight app, and it installs itself where they have
+        # automatic updates on; only the email for each build is turned off. It never stops the build.)
+        continue-on-error: true
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pyjwt cryptography 2>/dev/null || python3 -m pip install --quiet --break-system-packages pyjwt cryptography
+          BUILD=$(( ${{ github.run_number }} + 1000 )) python3 - <<'PY'
+          import os, time, json, urllib.request, jwt
+          key = open(os.environ['KEY_PATH']).read()
+          def tok():
+              now = int(time.time())
+              return jwt.encode({'iss': os.environ['ASC_ISSUER_ID'], 'iat': now, 'exp': now + 900, 'aud': 'appstoreconnect-v1'}, key, algorithm='ES256', headers={'kid': os.environ['ASC_KEY_ID'], 'typ': 'JWT'})
+          def call(method, path, body=None):
+              req = urllib.request.Request('https://api.appstoreconnect.apple.com' + path, method=method, data=json.dumps(body).encode() if body else None,
+                                           headers={'Authorization': 'Bearer ' + tok(), 'Content-Type': 'application/json'})
+              with urllib.request.urlopen(req, timeout=60) as r: return json.loads(r.read() or b'{}')
+          build = os.environ['BUILD']
+          for i in range(60):
+              d = call('GET', f'/v1/builds?filter[version]={build}&include=buildBetaDetail&limit=5')
+              if d.get('data'):
+                  bid = d['data'][0]['relationships']['buildBetaDetail']['data']['id']
+                  call('PATCH', f'/v1/buildBetaDetails/{bid}', {'data': {'type': 'buildBetaDetails', 'id': bid, 'attributes': {'autoNotifyEnabled': False}}})
+                  print(f'Build {build}: testers will not get an email for it.'); break
+              time.sleep(30)
+          else:
+              print(f'Build {build} not seen yet: its email could not be turned off.')
+          PY
+
       - name: Clean up the key
         if: always()
         run: rm -rf "$HOME/private_keys"

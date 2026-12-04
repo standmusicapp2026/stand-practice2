@@ -36,9 +36,18 @@ final class StandNearbyShare: NSObject, WKScriptMessageHandler {
     private var advertiser: MCNearbyServiceAdvertiser?
     private var browser: MCNearbyServiceBrowser?
     private var found = [String: (peer: MCPeerID, name: String, kind: String)]()   // by tag
+    // (looking, being seen and sessions that are let go are kept, never freed: iOS may still be finishing
+    // them a moment later on its own, and a call into one already freed crashed the app inside iOS's
+    // network code — the crash of 4 December, Stand put away to change the Bluetooth headphones; the
+    // same lesson as the link between your own devices, StandNativeExtras.swift)
+    private static var kept: [AnyObject] = []
+    private static func keep(_ o: AnyObject?) { if let o = o { kept.append(o); if kept.count > 200 { kept.removeFirst(kept.count - 200) } } }
     // sending
     private var target: MCPeerID?
     private var offerTimer: Timer?
+    private var offerCtx: Data?
+    private var targetUp = false          // the one asked has been connected at least once
+    private var tries = 0                 // (a first connection between two devices sometimes drops at once: asked again, quietly)
     private var outFiles = [String: (url: URL, handle: FileHandle, name: String)]()
     private var progress = [String: NSKeyValueObservation]()
     // receiving
@@ -47,6 +56,8 @@ final class StandNearbyShare: NSObject, WKScriptMessageHandler {
     private var from: MCPeerID?           // the one whose sending was accepted
     private var allowedBytes: Int64 = 0
     private var gotBytes: Int64 = 0
+    private var fromUp = false
+    private var fromWait: Timer?
 
     func install(on webView: WKWebView) {
         self.webView = webView
@@ -96,12 +107,13 @@ final class StandNearbyShare: NSObject, WKScriptMessageHandler {
             ctx["n"] = name; ctx["k"] = kind
             guard let data = try? JSONSerialization.data(withJSONObject: ctx), data.count < 4000 else { js("offer", ["ok": false, "why": "big"]); return }
             if s.connectedPeers.contains(f.peer) { s.cancelConnectPeer(f.peer) }
-            target = f.peer
-            b.invitePeer(f.peer, to: s, withContext: data, timeout: 60)
+            target = f.peer; offerCtx = data; targetUp = false; tries = 0
+            b.invitePeer(f.peer, to: s, withContext: data, timeout: 30)
             offerTimer?.invalidate()
             offerTimer = Timer.scheduledTimer(withTimeInterval: 62, repeats: false) { [weak self] _ in
                 guard let self = self, let p = self.target, !(self.session?.connectedPeers.contains(p) ?? false) else { return }
-                self.target = nil; self.js("offer", ["ok": false, "why": "noanswer"])
+                let why = self.tries > 0 ? "noconnect" : "noanswer"
+                self.target = nil; self.js("offer", ["ok": false, "why": why])
             }
         case "answer":
             // the person here said yes or no to what someone nearby wants to send
@@ -110,7 +122,7 @@ final class StandNearbyShare: NSObject, WKScriptMessageHandler {
             invite = nil
             let yes = (body["yes"] as? Bool) ?? false
             if yes {
-                from = inv.peer
+                from = inv.peer; fromUp = false
                 allowedBytes = Int64((body["bytes"] as? NSNumber)?.int64Value ?? 0) + 64 * 1024 * 1024
                 gotBytes = 0
             }
@@ -151,7 +163,8 @@ final class StandNearbyShare: NSObject, WKScriptMessageHandler {
             progress.removeAll()
             for (_, f) in outFiles { try? f.handle.close(); try? FileManager.default.removeItem(at: f.url) }
             outFiles.removeAll()
-            target = nil; from = nil
+            target = nil; from = nil; offerCtx = nil; targetUp = false; fromUp = false
+            fromWait?.invalidate(); fromWait = nil
             session?.disconnect()
             rebuild()
         default: break
@@ -183,9 +196,9 @@ final class StandNearbyShare: NSObject, WKScriptMessageHandler {
     // MARK: - Seen and looking
 
     private func rebuild() {
-        advertiser?.stopAdvertisingPeer(); advertiser?.delegate = nil; advertiser = nil
-        browser?.stopBrowsingForPeers(); browser?.delegate = nil; browser = nil
-        session?.disconnect(); session?.delegate = nil
+        advertiser?.delegate = nil; advertiser?.stopAdvertisingPeer(); Self.keep(advertiser); advertiser = nil
+        browser?.delegate = nil; browser?.stopBrowsingForPeers(); Self.keep(browser); browser = nil
+        session?.delegate = nil; session?.disconnect(); Self.keep(session)
         found.removeAll()
         // (a device's name may be at most 63 bytes: cut by bytes, never in the middle of a letter)
         var dn = ""; for ch in name { if (dn + String(ch)).utf8.count > 60 { break }; dn.append(ch) }
@@ -202,12 +215,12 @@ final class StandNearbyShare: NSObject, WKScriptMessageHandler {
         if adv && advertiser == nil {
             let a = MCNearbyServiceAdvertiser(peer: id, discoveryInfo: ["app": "stand", "k": kind, "t": tag, "v": "1"], serviceType: Self.service)
             a.delegate = self; a.startAdvertisingPeer(); advertiser = a
-        } else if !adv, let a = advertiser { a.stopAdvertisingPeer(); a.delegate = nil; advertiser = nil }
+        } else if !adv, let a = advertiser { a.delegate = nil; a.stopAdvertisingPeer(); Self.keep(a); advertiser = nil }
         let look = lookingOn && active
         if look && browser == nil {
             let b = MCNearbyServiceBrowser(peer: id, serviceType: Self.service)
             b.delegate = self; b.startBrowsingForPeers(); browser = b
-        } else if !look, let b = browser { b.stopBrowsingForPeers(); b.delegate = nil; browser = nil }
+        } else if !look, let b = browser { b.delegate = nil; b.stopBrowsingForPeers(); Self.keep(b); browser = nil }
     }
     private func report() {
         let list = found.map { ["id": $0.key, "name": $0.value.name, "kind": $0.value.kind] }.sorted { ($0["name"] ?? "") < ($1["name"] ?? "") }
@@ -252,6 +265,9 @@ extension StandNearbyShare: MCNearbyServiceAdvertiserDelegate {
     func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID, withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void) {
         DispatchQueue.main.async {
             // (one at a time; and never while sending or receiving)
+            if advertiser === self.advertiser, let f = self.from, f == peerID, !self.fromUp, let s = self.session {
+                invitationHandler(true, s); return
+            }
             guard advertiser === self.advertiser, self.invite == nil, self.from == nil, self.target == nil,
                   let c = context, let ctx = (try? JSONSerialization.jsonObject(with: c)) as? [String: Any] else { invitationHandler(false, nil); return }
             self.invite = (peerID, invitationHandler)
@@ -276,12 +292,35 @@ extension StandNearbyShare: MCSessionDelegate {
             guard session === self.session else { return }
             switch state {
             case .connected:
-                if peerID == self.target { self.offerTimer?.invalidate(); self.js("offer", ["ok": true]) }
-                else if peerID == self.from { self.js("connected", [:]) }
-                else { session.cancelConnectPeer(peerID) }
+                if peerID == self.target {
+                    if !self.targetUp { self.targetUp = true; self.offerTimer?.invalidate(); self.js("offer", ["ok": true]) }
+                } else if peerID == self.from {
+                    self.fromWait?.invalidate(); self.fromWait = nil
+                    if !self.fromUp { self.fromUp = true; self.js("connected", [:]) }
+                } else { session.cancelConnectPeer(peerID) }
             case .notConnected:
-                if peerID == self.target { self.js("gone", ["dir": "out"]) }
-                if peerID == self.from { self.js("gone", ["dir": "in"]) }
+                if peerID == self.target {
+                    if self.targetUp { self.js("gone", ["dir": "out"]) }
+                    else if self.tries < 3, let b = self.browser, let d = self.offerCtx {
+                        // (dropped before it was ever up: asked again; they already said yes)
+                        self.tries += 1
+                        let p = peerID
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 * Double(self.tries)) { [weak self] in
+                            guard let self = self, self.target == p, !self.targetUp, let s = self.session else { return }
+                            b.invitePeer(p, to: s, withContext: d, timeout: 30)
+                        }
+                    }
+                }
+                if peerID == self.from {
+                    if self.fromUp { self.js("gone", ["dir": "in"]) }
+                    else if self.fromWait == nil {
+                        // (not up yet: the sender asks again by itself; only after a while is it given up)
+                        self.fromWait = Timer.scheduledTimer(withTimeInterval: 25, repeats: false) { [weak self] _ in
+                            guard let self = self, !self.fromUp, self.from != nil else { return }
+                            self.fromWait = nil; self.js("gone", ["dir": "in"])
+                        }
+                    }
+                }
             default: break
             }
         }
@@ -291,6 +330,12 @@ extension StandNearbyShare: MCSessionDelegate {
         DispatchQueue.main.async {
             guard session === self.session, peerID == self.from || peerID == self.target else { return }
             self.js("said", ["data": s, "dir": peerID == self.from ? "in" : "out"])
+        }
+    }
+    func session(_ session: MCSession, didReceiveCertificate certificate: [Any]?, fromPeer peerID: MCPeerID, certificateHandler: @escaping (Bool) -> Void) {
+        // (without an answer here some iOS versions drop the encrypted connection at once)
+        DispatchQueue.main.async {
+            certificateHandler(session === self.session && (peerID == self.target || peerID == self.from))
         }
     }
     func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) { stream.close() }

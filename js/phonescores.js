@@ -17,7 +17,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const copyId = (id) => 'ipadcopy:' + id;
 const toBlob = async (dataUrl) => (dataUrl ? (await fetch(dataUrl)).blob() : null);
 
-export function initPhoneScores({ askIpad, toast, connected, share, readInfo }) {
+export function initPhoneScores({ askIpad, toast, connected, share, readInfo, synced }) {
   const H = { readInfo };
   const PS = { list: null, at: 0, busy: false, view: null, ink: true, urls: [], removed: new Set(), editing: false, sync: null, folder: null, org: { folders: [], place: {} }, drag: null, own: [] };
   // every score shown: the iPad's, and the ones added on this iPhone (scanned, from Photos or Files)
@@ -446,6 +446,7 @@ export function initPhoneScores({ askIpad, toast, connected, share, readInfo }) 
       PS.sync.done++; sub(); if (!pane.hidden) render();
     }
     const failed = PS.sync.failed, full = PS.sync.full; nlog('iPhone: fetched, ' + failed + ' failed' + (full ? ', full' : '')); PS.sync = null; sub(); if (!pane.hidden) render();
+    if (synced) setTimeout(() => { try { synced(); } catch {} }, 1500);
     try { window.__nativeBusy && window.__nativeBusy(false, 'download'); } catch {}
     if (full) toast('This iPhone is full: some scores could not be downloaded. Remove some downloads (Edit) or free some space.', 6000);
     else if (failed && !pane.hidden) toast('Some scores could not be downloaded. They come next time your iPad is found.');
@@ -1298,5 +1299,24 @@ export function initPhoneScores({ askIpad, toast, connected, share, readInfo }) 
   // (for sending to someone nearby: the scores here, and each one's PDF when it is kept here)
   const shareList = () => allScores().map((x) => ({ id: x.id, title: x.title || 'Score', composer: x.composer || '', thumb: x.thumb || '', added: x.added || x.at || 0 }));
   async function sharePdf(id) { const x = allScores().find((y) => y.id === id); if (!x) return null; const f = await db.get('files', srcKey(x.id, x.stamp)).catch(() => null); return f && f.data ? new Blob([f.data], { type: 'application/pdf' }) : null; }
-  return { refresh, openList, addOwn, openOwn: (rec) => openScore(rec), shareList, sharePdf };
+  // (for the copy in Files › Stand: every score kept here, in its folder, as a PDF — the iPad's PDF as
+  // it is, or the pages kept here put together into one; a book (a notebook of the iPad) under Books)
+  async function filesList() {
+    const out = [];
+    for (const s of allScores()) {
+      if (PS.removed.has(s.id)) continue;
+      const copy = await db.get('files', copyId(s.id)).catch(() => null); if (!copy || !copy.n) continue;
+      const fid = folderOf(s);
+      out.push({ id: s.id, title: s.title || copy.title || 'Score', composer: s.composer || '', folder: fid ? folderName(fid) : '', book: !!(copy.paper || s.paper),
+        key: String(copy.stamp) + '|' + copy.n,
+        make: async () => {
+          if (copy.mode === 'pdf') { const f = await db.get('files', srcKey(s.id, copy.stamp)).catch(() => null); return f && f.data ? { pdf: f.data instanceof Blob ? f.data : new Blob([f.data], { type: 'application/pdf' }) } : null; }
+          const pics = [];
+          for (let i = 0; i < copy.n; i++) { const pg = await db.get('files', pageKey(s.id, i, copy.stamp)).catch(() => null); if (!pg || !pg.img) return null; pics.push(pg.img); }
+          return { pics };
+        } });
+    }
+    return out;
+  }
+  return { refresh, openList, addOwn, openOwn: (rec) => openScore(rec), shareList, sharePdf, filesList };
 }

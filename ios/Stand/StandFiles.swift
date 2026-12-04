@@ -138,7 +138,7 @@ final class StandFiles {
         case "remove":
             // one file the app itself wrote earlier (a score copy that was renamed or moved)
             let parts = (body["path"] as? String ?? "").split(separator: "/").map { clean(String($0)) }
-            guard parts.count >= 2, ["Scores", "Backups", "Recordings", "Backup"].contains(parts[0]) else { return }
+            guard parts.count >= 2, ["Scores", "Books", "Backups", "Recordings", "Backup"].contains(parts[0]) else { return }
             var url = documentsDir; for p in parts { url.appendPathComponent(p) }
             try? FileManager.default.removeItem(at: url)
             // a folder left empty goes too

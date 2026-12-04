@@ -21,6 +21,7 @@ import { snapMove, guidesFor, distribute } from './guides.js';
 import { engrave } from './engrave.js';
 import { editorialLayouts, rhythmLayouts, socialLayouts, editorialMore, wash, WASH_KEYS } from './edlayouts.js';
 import { editorialPlus } from './edlayouts2.js';
+import { studioPages } from './edlayouts4.js';
 import { theoryPapers } from './edtheory.js';
 import { gradePaperSets } from './edgradepapers.js';
 import { theoryWorksheets } from './edworksheets.js';
@@ -4075,6 +4076,48 @@ document.addEventListener('pointerdown', (e) => {
     p.hidden = true;
   }
 }, true);
+// Every panel that opens stays wholly on the screen: moved up (or in from the side) when where it
+// opens would put part of it off the edge — beside a writing column dragged low, near the bottom on
+// an iPhone, turned sideways — and, if it is still taller than the room there, it scrolls inside.
+const POP_SEL = '.ink-pop, #posPop, #mpPop';
+let SAFE_T = null;
+function safeTop() {
+  if (SAFE_T == null) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;top:env(safe-area-inset-top,0px);left:0;width:0;height:0;visibility:hidden'; document.body.append(d); SAFE_T = d.getBoundingClientRect().top || 0; d.remove(); setTimeout(() => { SAFE_T = null; }, 1000); }
+  return SAFE_T;
+}
+function popOff(p) { const r = p.getBoundingClientRect(), vv = window.visualViewport, H = vv ? vv.height : innerHeight, W = vv ? vv.width : innerWidth; return r.height && (r.bottom > H - 7 || r.top < 0 || r.right > W - 7 || r.left < 7); }
+function keepPopOnScreen(p) {
+  if (!p || p.hidden || !p.isConnected) return;
+  p.style.top = ''; p.style.left = ''; p.style.maxHeight = '';
+  const cs = getComputedStyle(p); if (cs.display === 'none' || (cs.position !== 'absolute' && cs.position !== 'fixed')) return;
+  const vv = window.visualViewport, H = vv ? vv.height : innerHeight, W = vv ? vv.width : innerWidth;
+  const safeT = safeTop();
+  const M = 8, top0 = Math.max(M, safeT + M);
+  let r = p.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const room = H - top0 - M;
+  if (r.height > room) { p.style.maxHeight = Math.floor(room) + 'px'; p.style.overflowY = 'auto'; r = p.getBoundingClientRect(); }
+  let dy = 0; if (r.bottom > H - M) dy = (H - M) - r.bottom; if (r.top + dy < top0) dy = top0 - r.top;
+  let dx = 0; if (r.right > W - M) dx = (W - M) - r.right; if (r.left + dx < M) dx = M - r.left;
+  if (dy) p.style.top = Math.round(parseFloat(cs.top) + dy) + 'px';
+  if (dx) p.style.left = Math.round(parseFloat(cs.left) + dx) + 'px';
+}
+{
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((es) => { for (const e of es) requestAnimationFrame(() => { if (!e.target.hidden && popOff(e.target)) keepPopOnScreen(e.target); }); }) : null;
+  const watch = (p) => { if (p.__kp) return; p.__kp = 1; if (ro) ro.observe(p); };
+  const all = () => document.querySelectorAll(POP_SEL);
+  for (const p of all()) watch(p);
+  new MutationObserver((ms) => {
+    for (const m of ms) {
+      const t = m.target;
+      if (m.type === 'attributes' && t.matches && t.matches(POP_SEL) && !t.hidden) requestAnimationFrame(() => keepPopOnScreen(t));
+      if (m.type === 'childList') for (const n of m.addedNodes) if (n.nodeType === 1 && n.matches && n.matches(POP_SEL)) { watch(n); requestAnimationFrame(() => keepPopOnScreen(n)); }
+    }
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+  const again = () => requestAnimationFrame(() => { for (const p of all()) if (!p.hidden) keepPopOnScreen(p); });
+  addEventListener('resize', again); addEventListener('orientationchange', () => setTimeout(again, 250));
+  if (window.visualViewport) visualViewport.addEventListener('resize', again);
+}
 function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#viewPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
 function syncInkBar() {
   requestAnimationFrame(fitInkbar);
@@ -7401,6 +7444,8 @@ LAYOUTS.unshift(...socialLayouts({ tbD, box, rule }), ...editorialLayouts({ tbP,
   const at = LAYOUTS.findIndex((L) => !L.shape && !/^ed-/.test(L.k)); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...more); }
 // (the newest editorial pages and sets of pages first in each section)
 LAYOUTS.unshift(...editorialPlus({ tbP, tbD, box, rule, vrule, musAt }));
+// (the studio set: the newest, first of all)
+LAYOUTS.unshift(...studioPages({ tbP, tbD, box, rule, vrule }));
 // (the theory papers by level, first among the theory pages)
 { const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...theoryPapers({ tbP, rule, rbox, box, mus, musBottom, ansBox, question, TH, bars, END, BAR })); }
 // (the graded papers, Grades 1–8, and the worksheets on one subject, first among the theory pages;
@@ -11927,7 +11972,10 @@ async function initPracticeSync() {
   // (found by itself on the same Wi-Fi: no button to press)
   setTimeout(() => getIpadPractice(true), 1500);
   window.__phs = initPhoneScores({ askIpad: (q, ms) => (window.__askIpadTest || askIpad)(q, ms), toast, connected: (fn) => directWatch((n) => { if (n) fn(); }), share: (b, n) => shareBlob(b, n),
-    readInfo: async (doc, name) => { const nm = String(name || ''); const info = await readScoreInfo(doc, nm, await loadComposers(), { ocr: readTopOfPage }); return { title: info.title || (nm ? titleFromName(nm, info.composer) : ''), composer: info.composer }; } });
+    readInfo: async (doc, name) => { const nm = String(name || ''); const info = await readScoreInfo(doc, nm, await loadComposers(), { ocr: readTopOfPage }); return { title: info.title || (nm ? titleFromName(nm, info.composer) : ''), composer: info.composer }; },
+    synced: () => mirrorPhoneScores().catch((e) => console.warn('phone files copy', e)) });
+  // (and a while after Stand opens, for what came before this copy existed)
+  setTimeout(() => mirrorPhoneScores().catch(() => {}), 25000);
 }
 $('#icConnect').addEventListener('click', async () => { if (await needLink()) getIpadPractice(false); });
 $('#icRefresh').addEventListener('click', () => getIpadPractice(false));
@@ -15737,6 +15785,41 @@ async function mirrorScores() {
   for (const [id, key] of Object.entries(done)) if (!next[id]) next[id] = key;
   await setSetting('folderPdfs', next);
 }
+// On the iPhone: the scores that came from the iPad (and the ones added here) in Files › On My iPhone ›
+// Stand › Scores, each in its folder, and the iPad's notebooks under Books — so they are in Files, and
+// in the iPhone's own backup. Only what is new or changed is written, one at a time.
+const PMIR = { running: false };
+async function mirrorPhoneScores() {
+  const H = NSAVE(), P = window.__phs;
+  if (!PHONE || !H || !P || !P.filesList || PMIR.running) return;
+  PMIR.running = true; nativeBusy(true, 'files');
+  try {
+    const done = (await getSetting('phoneFolderPdfs', {})) || {}, next = {}, used = new Set();
+    let wrote = 0;
+    for (const sc of await P.filesList()) {
+      const folder = (sc.book ? 'Books' : 'Scores') + (sc.folder ? '/' + fileSafe(sc.folder, 60) : '');
+      const base = fileSafe((sc.composer ? sc.composer + ' - ' : '') + sc.title, 104);
+      let name = base, k = 2;
+      while (used.has((folder + '/' + name).toLowerCase())) name = base + ` (${k++})`;
+      used.add((folder + '/' + name).toLowerCase());
+      const path = folder + '/' + name + '.pdf', key = path + '|' + sc.key;
+      if (done[sc.id] === key) { next[sc.id] = key; continue; }
+      const m = await sc.make(); if (!m) continue;
+      const pdf = m.pdf || new Blob([await imagesToPdf(m.pics)], { type: 'application/pdf' });
+      if (!pdf.size) continue;
+      await saveInStandFolder(pdf, folder, name + '.pdf');
+      const old = done[sc.id] && done[sc.id].split('|')[0];
+      if (old && old !== path) try { H.postMessage({ op: 'remove', path: old }); } catch {}
+      next[sc.id] = key; wrote++;
+      await setSetting('phoneFolderPdfs', { ...done, ...next });   // (kept as it goes)
+    }
+    // (a score taken off the iPhone keeps its copy in Files: nothing you had is lost)
+    for (const [id, key] of Object.entries(done)) if (!next[id]) next[id] = key;
+    await setSetting('phoneFolderPdfs', next);
+    if (wrote) nlog('iPhone: ' + wrote + ' score(s) written to Files › Stand');
+  } finally { PMIR.running = false; nativeBusy(false, 'files'); }
+}
+window.__mirrorPhoneScores = mirrorPhoneScores;
 // a little time in the background for work that should not stop half way (newer iPad apps only)
 function nativeBusy(on, why) { try { if ((window.standCaps || {}).busy) window.webkit.messageHandlers.standBusy.postMessage({ on: !!on, why }); } catch {} }
 window.__nativeBusy = nativeBusy;
@@ -16778,7 +16861,7 @@ const SETP = { built: false, pages: {}, rows: [] };
 const SET_ICONS = {
   globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5s1.1-6 3.5-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
   // (a string instrument: its body with the waist, the f-holes, the neck and the scroll)
-  inst: '<svg viewBox="0 0 24 24"><path d="M12 1.8v6.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="2.3" r="1.1" fill="currentColor"/><path d="M10 8.6c-2.2 0-3.4 1.6-3.4 3.2 0 1.2.8 1.8.8 2.6s-1.3 1.4-1.3 3.2c0 2.3 2 3.9 5.9 3.9s5.9-1.6 5.9-3.9c0-1.8-1.3-2.4-1.3-3.2s.8-1.4.8-2.6c0-1.6-1.2-3.2-3.4-3.2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9.6 12.8c-.4.9-.4 1.8 0 2.7M14.4 12.8c.4.9.4 1.8 0 2.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M12 9.5v8.3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M10.3 19.4h3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  inst: '<svg viewBox="0 0 24 24"><g transform="rotate(-30 12 12.5)"><path fill="currentColor" fill-rule="evenodd" d="M12 9C14 9 15.6 9.8 15.6 11.3C15.6 12.3 15.2 12.8 15.25 13.25C14.65 13.55 14.45 14.05 14.45 14.7C14.45 15.35 14.7 15.8 15.4 16.1C16.2 16.6 16.6 17.6 16.6 18.8C16.6 20.9 14.6 22 12 22C9.4 22 7.4 20.9 7.4 18.8C7.4 17.6 7.8 16.6 8.6 16.1C9.3 15.8 9.55 15.35 9.55 14.7C9.55 14.05 9.35 13.55 8.75 13.25C8.8 12.8 8.4 12.3 8.4 11.3C8.4 9.8 10 9 12 9ZM11.4 9.4h1.2v7.4a.6.6 0 0 1-1.2 0zM10.2 18.1h3.6v.75h-3.6z"/><rect x="11.25" y="3.6" width="1.5" height="5.8" fill="currentColor"/><circle cx="12" cy="2.9" r="1.45" fill="currentColor"/><path d="M10.4 5h1M12.6 5h1M10.4 6.6h1M12.6 6.6h1M12 22v1.4" stroke="currentColor" stroke-width=".9" stroke-linecap="round"/></g></svg>',
   turn: '<svg viewBox="0 0 24 24"><path d="M6 3.5h8.5L18 7v13.5H6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.5 12.5h5.5M12.5 9.5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   pen: '<svg><use href="#i-pen"/></svg>',
   sound: '<svg viewBox="0 0 24 24"><path d="M4.5 14v-2.5a7.5 7.5 0 0 1 15 0V14" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="3.5" y="13" width="4" height="7" rx="1.6" fill="currentColor"/><rect x="16.5" y="13" width="4" height="7" rx="1.6" fill="currentColor"/></svg>',
