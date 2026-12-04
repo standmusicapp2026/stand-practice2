@@ -5,12 +5,13 @@
 // it: this gives it a name and a picture, and its buttons (the Media Session of the page).)
 import { wantAudio, onRemote, setRemotePaused, playedOutside } from './audio.js';
 
+let ARTV = 0;   // (the picture ready as data: the entry is given it again)
 let ART = [180, 192, 512].map((s) => ({ src: new URL(`icons/icon-${s}.png`, location.href).href, sizes: `${s}x${s}`, type: 'image/png' }));
 // (the picture handed over whole, as data: iOS fetching it from the app sometimes failed, and showed
 // a grey speaker instead of Stand's icon)
 if (typeof fetch !== 'undefined' && typeof FileReader !== 'undefined') {
   Promise.all(ART.map((a) => fetch(a.src).then((r) => (r.ok ? r.blob() : null)).then((b) => b && new Promise((res) => { const fr = new FileReader(); fr.onload = () => res({ ...a, src: fr.result }); fr.onerror = () => res(null); fr.readAsDataURL(b); })).catch(() => null)))
-    .then((xs) => { const ok = xs.filter(Boolean); if (ok.length) ART = [...ok, ...ART]; }).catch(() => {});
+    .then((xs) => { const ok = xs.filter(Boolean); if (ok.length) { ART = [...ok, ...ART]; ARTV++; } }).catch(() => {});
 }
 // (after a pause from the lock screen the sound system is kept awake a while, so the play button
 // stays there to start again; then it rests as usual)
@@ -32,11 +33,13 @@ export function initNowPlaying({ describe, pause, resume }) {
     // (something plays again, started in Stand: the pause from the lock screen is over)
     if (d && paused) { paused = null; setRemotePaused(false); hold(false); }
     const what = d || (paused && paused.label ? { title: paused.label, paused: true } : null);
-    const key = what ? what.title + '|' + (what.paused ? 0 : 1) : '';
+    const key = (what ? what.title + '|' + (what.paused ? 0 : 1) : '-') + '|' + ARTV;
     if (key === last) return;
     last = key;
     try {
-      if (!what) { ms.metadata = null; ms.playbackState = 'none'; return; }
+      // (nothing plays: iOS may still show Stand's entry for a moment, while WebKit's sound is awake —
+      // it always has Stand's name and icon then, never an empty "app" and a grey speaker)
+      if (!what) { ms.metadata = new MediaMetadata({ title: 'Stand', artist: '', album: '', artwork: ART }); ms.playbackState = 'none'; return; }
       ms.metadata = new MediaMetadata({ title: what.title, artist: 'Stand', album: what.album || '', artwork: ART });
       ms.playbackState = what.paused ? 'paused' : 'playing';
     } catch {}

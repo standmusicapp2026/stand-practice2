@@ -42,7 +42,7 @@ window.standNear = (type, d) => {
   else if (type === 'gone') { if (d.dir === 'out' && N.busy && !N.busy.done) { N.busy.lost = true; for (const [, f] of W.sent) f('The other device went away.'); W.sent.clear(); if (W.ack) { const f = W.ack; W.ack = null; f({ ok: false, lost: true }); } } else if (d.dir === 'in') inGone(); }
   else if (type === 'invite') onInvite(d);
   else if (type === 'inviteGone') { const b = R.askBox; if (b && b.isConnected) b.remove(); R.askBox = null; }
-  else if (type === 'connected') { if (R.on) C.toast(`Receiving from ${R.from}…`, 600000); }
+  else if (type === 'connected') { if (R.on) { R.up = true; C.toast(`Receiving from ${R.from}…`, 600000); } }
   else if (type === 'file') inFile(d);
 };
 
@@ -268,7 +268,7 @@ async function send() {
   N.busy.total = N.busy.parts.reduce((s, p) => s + p.size, 0); drawProgress();
   const res = await new Promise((r) => { W.offer = r; post({ op: 'offer', to: peer.id, ctx: { x, s: cs, t: ct, f: cf, b: bytes, c: count } }); setTimeout(() => { if (W.offer === r) { W.offer = null; r({ ok: false, why: 'noanswer' }); } }, 70000); });
   if (N.busy.cancel) return;
-  if (!res.ok) { post({ op: 'end' }); endSend(false, res.why === 'noanswer' ? `${peer.name} did not answer.` : res.why === 'gone' ? `${peer.name} is no longer nearby.` : `${peer.name} said no.`); return; }
+  if (!res.ok) { post({ op: 'end' }); endSend(false, res.why === 'noanswer' ? `${peer.name} did not answer.` : res.why === 'noconnect' ? `Could not reach ${peer.name}. Keep both devices close, with Wi-Fi and Bluetooth on, and try again.` : res.why === 'gone' ? `${peer.name} is no longer nearby.` : `${peer.name} said no.`); return; }
   N.busy.waiting = false; drawProgress();
   // each part handed to the app and sent; the next is handed over while the one before is on its way
   const sent = [];
@@ -310,9 +310,13 @@ async function onInvite(d) {
   const pending = ask(tr(`${n} wants to send you ${what}`), { ok: 'Accept', cancel: 'Decline', sub: mb(b) + ' · ' + tr(d.k === 'iPhone' ? 'Straight from their iPhone. It is added to your library.' : 'Straight from their iPad. It is added to your library.') });
   R.askBox = [...document.querySelectorAll('.ask-back')].pop() || null;
   const yes = await pending; R.askBox = null;
-  if (yes) Object.assign(R, { on: true, x: String(d.x || ''), from: n, files: new Map(), n: 0, total: b, got: new Map(), done: false });
+  if (yes) Object.assign(R, { on: true, up: false, x: String(d.x || ''), from: n, files: new Map(), n: 0, total: b, got: new Map(), done: false });
   post({ op: 'answer', yes: !!yes, bytes: b });
-  if (yes) C.toast(`Receiving from ${n}…`, 600000);
+  if (yes) {
+    C.toast(`Connecting to ${n}…`, 600000);
+    // (never connected after a minute: given up, said plainly)
+    const x = R.x; setTimeout(() => { if (R.on && R.x === x && !R.up && !R.done) { R.on = false; post({ op: 'end' }); C.toast(`Could not connect to ${n}. Keep both devices close and try again.`, 5000); cleanup(); } }, 60000);
+  }
 }
 function inProgress(d) {
   if (!R.on) return;
@@ -329,7 +333,7 @@ function inFile(d) {
   maybeDone();
 }
 function saidIn(m) { if (!R.on || m.x !== R.x) return; if (m.t === 'end') { R.n = +m.n || 0; maybeDone(); } }
-function inGone() { if (R.on && !R.done) { R.on = false; C.toast(`${R.from} went away before everything arrived.`, 4500); cleanup(); } }
+function inGone() { if (R.on && !R.done) { R.on = false; C.toast(R.up ? `${R.from} went away before everything arrived.` : `Could not connect to ${R.from}. Keep both devices close and try again.`, 5000); cleanup(); } }
 function cleanup() { for (const [, f] of R.files) try { window.webkit.messageHandlers.standDone.postMessage({ path: f.path }); } catch {} R.files = new Map(); }
 async function maybeDone() {
   if (!R.on || R.done || !R.n || R.files.size < R.n) return;
