@@ -307,11 +307,16 @@ html:not([lang="en"]) .btn svg { flex: none; }
 .page-scrub { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); width: min(420px, 70vw); z-index: 9; transition: opacity .22s; }
 .page-scrub input { width: 100%; }
 /* bookmarked pages: dots on the page bar (a tap goes there) */
-.page-scrub { --bm: var(--accent); }
-.bm-dots { position: absolute; left: 0; right: 0; top: 0; height: 30px; pointer-events: none; }
+.bm-dots { position: absolute; left: 0; right: 0; top: 0; height: 30px; pointer-events: none; z-index: 0; }
+/* the bar's line is drawn under the dots, and the round handle over them: a dot passed under it
+   stays under it (the bar itself takes the taps; a tap near a dot goes there) */
+.page-scrub::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 4px; border-radius: 2px; background: var(--sunk-2); pointer-events: none; }
+.page-scrub #pageRange { position: relative; z-index: 1; }
+.page-scrub #pageRange::-webkit-slider-runnable-track { background: transparent; }
+.page-scrub #pageRange::-moz-range-track { background: transparent; }
 .page-scrub input { margin: 0; display: block; }   /* (so the dots line up with the bar exactly) */
-.bm-dot { position: absolute; top: 50%; left: calc(13px + (100% - 26px) * var(--f, 0)); width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; }
-.bm-dot::before { content: ""; position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--bm); box-shadow: 0 0 0 2px var(--surface-solid); }
+.bm-dot { position: absolute; top: 50%; left: calc(13px + (100% - 26px) * var(--f, 0)); width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; background: none; pointer-events: none; }
+.bm-dot::before { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--muted); opacity: .75; box-shadow: 0 0 0 2px var(--surface-solid); }
 /* the bookmark in the tools, filled on a marked page */
 .ink-tool#bmToggle.bm-on { color: var(--accent-text); }
 #bmList .bm-row { display: flex; align-items: center; gap: 6px; }
@@ -2135,7 +2140,8 @@ body:not(.phone) .phs-bar { display: none; }
 .ink-tab { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 72px); left: 50%; transform: translateX(-50%); z-index: 11; width: 46px; height: 30px; border-radius: 15px; border: 1px solid var(--line); background: var(--surface); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: var(--shadow); color: var(--accent-text, var(--accent)); display: grid; place-items: center; animation: ink-tab-in .3s ease; }
 .ink-tab[hidden] { display: none; }
 .ink-tab svg { width: 18px; height: 18px; }
-.chrome-off .ink-tab { opacity: 0; pointer-events: none; }
+/* (the tools and the bar at the top both stepped aside: the pen alone, at the very top) */
+.chrome-off .ink-tab { top: calc(env(safe-area-inset-top, 0px) + 10px); transition: top .25s ease; }
 @keyframes ink-tab-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translateX(-50%); } }
 
 #stage { transition: transform .25s ease; }
@@ -3260,3 +3266,21 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .near-set { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .near-set h4 { margin: 0; font-size: 15px; }
 .near-set .hint { margin: 0; }
+
+/* ---------- the eye: which markings are on the score ---------- */
+.view-pop { width: min(300px, calc(100vw - 32px)); }
+.vw-list { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 10px; }
+.vw-row { display: flex; align-items: center; border-radius: 12px; transition: background .15s; }
+.vw-row.on { background: var(--accent-soft); }
+.vw-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.vw-pick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vw-row.on .vw-pick { color: var(--accent-text); font-weight: 600; }
+.vw-dot { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1.8px solid var(--switch-off); box-sizing: border-box; transition: border-color .15s, border-width .15s; }
+.vw-row.on .vw-dot { border: 5.5px solid var(--accent); }
+.vw-edit { width: 40px; height: 40px; flex: none; border: 0; background: none; color: var(--muted); border-radius: 10px; display: grid; place-items: center; cursor: pointer; }
+.vw-edit svg { width: 20px; height: 20px; }
+.vw-new { display: flex; gap: 8px; }
+.vw-new input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); font: inherit; font-size: 14px; }
+/* (another set of markings on show: a small dot on the eye says so) */
+#hideInkBtn { position: relative; }
+#hideInkBtn.vw-set::after { content: ""; position: absolute; right: 7px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }

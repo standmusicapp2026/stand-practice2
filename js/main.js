@@ -15,7 +15,7 @@ import { initNotes, renderNotes, noteId, openNote, closeAllNotes } from './notes
 import { cleanLines, cleanEdges, eraseCrossings } from './picker-lines.js';
 import { openDocument, sizesKey, makeThumb, looksBlack, looksBlank, looksFlat, readScoreInfo, findComposer, findSplit, PAPERS, mapDoc, contentBox, unionBox, commonGaps, pageGaps } from './score.js';
 import { openCropper, openCutter, openGluer } from './pagetools.js';
-import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, SHAPE_GROUPS, SHAPE_ASPECT, DS_PRESETS, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad, tbFitFs, testPicture, putMask, pictureBlob } from './inkx.js';
+import { putPicture, PEN_KINDS, PEN_WIDTH, PEN_PRESSURE, PALETTE, TEXT_STYLES, TEXT_EFFECTS, STICKERS, TAPES, FONTS, FRAMES, LOOK_DEFAULT, picSize, tbFont, recogniseShape, SHAPES, SHAPE_GROUPS, SHAPE_ASPECT, DS_PRESETS, BACKGROUNDS, BG_PATTERNS, PHOTO_FILTERS, PHOTO_SHAPES, PALETTES, METALS, WORD_FONTS, shapePath, tbIndent, tbCssBaseline, tbPad, tbFitFs, testPicture, putMask, pictureBlob, setPopFast } from './inkx.js';
 import { ELEMENTS, ELEMENT_CATS, elementAspect } from './elements.js';
 import { snapMove, guidesFor, distribute } from './guides.js';
 import { engrave } from './engrave.js';
@@ -2007,7 +2007,7 @@ async function openScore(id, opts = {}) {
   V.score = score; V.file = file; V.base = base; V.doc = mapDoc(base, score.pageMap, score.cuts, score.glue);
   step0(() => droneListSwap(score.preview ? '' : score.id));
   applyScoreView(score);
-  LY.active = ''; setActiveLayer(''); syncLayerUi(); closeAllNotes();
+  LY.active = ''; setActiveLayer(''); applyInkView(); syncLayerUi(); closeAllNotes();
   $('#previewBar').hidden = !score.preview;
   follow.reset();
   clearCache(); READY.clear(); V.splits.clear(); V.undo = []; V.redo = []; V.half = false; V.usedJumps = new Set();
@@ -3183,6 +3183,8 @@ window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTi
   if (V.doc && !(typing && sameW)) { clearCache(); layout(); }
   sizeLive();
 }, 150); });
+// (a tap on the bar where a dot is goes to that page: every slider answers a touch anywhere on its
+// line, sliders.js)
 // (dragged, the page bar holds a little on a bookmarked page, with a click felt in the hand)
 const SCRUB = { last: 0 };
 $('#pageRange').addEventListener('input', (e) => {
@@ -4024,7 +4026,7 @@ function setInking(on) {
   closeInkPops(); clearSelection();
   if (on) {
     // writing always shows the markings, even if they were hidden to see the clean score
-    if (stage.classList.contains('hide-ink')) { stage.classList.remove('hide-ink'); $('#hideInkBtn').classList.remove('on'); $('#hideInkBtn').setAttribute('aria-pressed', 'false'); }
+    if (stage.classList.contains('hide-ink')) { if (V.score && V.score.view === 'none') { V.score.view = ''; db.put('scores', V.score); } applyInkView(); }
     showChrome(true); hidePanel(); loadMusicFont(); sizeLive(); syncInkBar();
     inkHint(INK.finger ? 'Your finger writes. Two fingers zoom and move; swipe with two fingers to turn.' : 'The Pencil writes. Your finger turns pages, pinches to zoom and moves the page.');
   } else { $('#inkHint').hidden = true; clearLive(); }
@@ -4033,7 +4035,14 @@ function setInking(on) {
 // theirs is open, or a text box is being written): a small pen at their place brings them back, and
 // a finger tap in the middle of the screen shows or hides them. In a notebook they always stay.
 let inkAwayT = 0;
-function inkBarBack() { clearTimeout(inkAwayT); $('#inkbar').classList.remove('away'); $('#inkTab').hidden = true; }
+// (on a score, when the tools step aside the bar at the top goes with them: only the music and the
+// small pen at the top are left; the pen brings both back)
+function inkBarBack() { clearTimeout(inkAwayT); $('#inkbar').classList.remove('away'); $('#inkTab').hidden = true; if (V.inking && !NBK() && $('#score').classList.contains('chrome-off')) showChrome(true); }
+function inkAsideAll() {
+  // (the pen in the middle at the top: never where a notebook's column of tools left it)
+  if (!RAIL.on) { const tab = $('#inkTab'); tab.style.left = ''; tab.style.top = ''; }
+  if (V.inking && !NBK() && !document.body.classList.contains('touring')) showChrome(false);
+}
 function inkBarAwaySoon() {
   clearTimeout(inkAwayT);
   if (!V.inking || S.inkBarStays || NBK()) return;
@@ -4041,10 +4050,10 @@ function inkBarAwaySoon() {
     if (!V.inking || $('#inkbar').hidden || NBK()) return;
     const busy = Object.keys(POP_OPENERS).some((id) => { const p = $(id); return p && !p.hidden; }) || !$('#tbBar').hidden || $('#inkbar').classList.contains('under');
     if (busy) { inkBarAwaySoon(); return; }
-    $('#inkbar').classList.add('away'); $('#inkTab').hidden = false;
+    $('#inkbar').classList.add('away'); $('#inkTab').hidden = false; inkAsideAll();
   }, 10000);
 }
-function inkBarAwayNow() { clearTimeout(inkAwayT); if (!V.inking || NBK()) return; closeInkPops(); $('#inkbar').classList.add('away'); $('#inkTab').hidden = false; }
+function inkBarAwayNow() { clearTimeout(inkAwayT); if (!V.inking || NBK()) return; closeInkPops(); $('#inkbar').classList.add('away'); $('#inkTab').hidden = false; inkAsideAll(); }
 $('#inkTab').addEventListener('click', (e) => { e.stopPropagation(); inkBarBack(); });
 $('#inkbar').addEventListener('pointerdown', () => clearTimeout(inkAwayT));
 document.addEventListener('pointerup', (e) => { if (V.inking && e.target && e.target.closest && e.target.closest('#stage')) inkBarAwaySoon(); }, true);
@@ -4054,7 +4063,7 @@ const POP_OPENERS = {
   '#eraserPop': '.ink-tool[data-tool="eraser"]', '#tapePop': '.ink-tool[data-tool="tape"]',
   '#stampPop': '.ink-tool[data-tool="stamp"]', '#erasePop': '.ink-tool[data-tool="print"]',
   '#insertPop': '#inkInsert, #nbPhotoBtn', '#picPop': '.sel-bar', '#shapePop': '.sel-bar', '#posPop': '.sel-bar',
-  '#addPagePop': '#nbAddBtn', '#textPop': '#tbBar', '#zoomPop': '#zoomBtn', '#layerPop': '#layerBtn',
+  '#addPagePop': '#nbAddBtn', '#textPop': '#tbBar', '#zoomPop': '#zoomBtn', '#layerPop': '#layerBtn', '#viewPop': '#hideInkBtn',
 };
 document.addEventListener('pointerdown', (e) => {
   const t = e.target;
@@ -4066,7 +4075,7 @@ document.addEventListener('pointerdown', (e) => {
     p.hidden = true;
   }
 }, true);
-function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
+function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#viewPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
 function syncInkBar() {
   requestAnimationFrame(fitInkbar);
   syncTbHist();
@@ -4263,12 +4272,72 @@ $$('#eraseMode button').forEach((b) => b.addEventListener('click', () => { INK.e
 $('#fingerBtn').addEventListener('click', () => { INK.finger = !INK.finger; syncInkBar(); persistInk(); inkHint(INK.finger ? 'Finger writing on. Two fingers zoom; swipe with two fingers to turn.' : 'Finger writing off. The Pencil writes, your finger turns pages.'); });
 $('#inkBtn').addEventListener('click', () => setInking(!V.inking));
 // Hide the markings to see the clean score (the markings stay where they are)
+// The eye: which markings are on the score — your own, another set kept beside them (a lesson, a
+// concert, a teacher's), or none (the clean score). One at a time; the one shown is the one written in.
+// Each score keeps its choice (score.view: '' yours, a set's id, or 'none').
+function inkViewName(id) { if (id === 'none') return 'No markings'; if (!id) return (V.score && V.score.mineName) || 'My markings'; const L = scoreLayers().find((x) => x.id === id); return L ? L.name : 'My markings'; }
+function applyInkView() {
+  const sc = V.score; if (!sc) return;
+  const ids = scoreLayers().map((x) => x.id);
+  let v = sc.view || ''; if (v !== 'none' && v && !ids.includes(v)) v = '';
+  const isSet = !!v && v !== 'none';
+  // (the sets not chosen are hidden — also on the iPhone and in what is exported)
+  S.hidLy = (S.hidLy || []).filter((x) => !ids.includes(x)).concat(ids.filter((x) => x !== v)); saveSettings();
+  setHiddenLayers([...S.hidLy, ...(isSet ? ['~mine'] : [])]);
+  LY.active = isSet ? v : ''; setActiveLayer(LY.active);
+  stage.classList.toggle('hide-ink', v === 'none');
+  const b = $('#hideInkBtn'); b.classList.toggle('on', v === 'none'); b.setAttribute('aria-label', 'Markings: ' + inkViewName(v));
+  b.classList.toggle('vw-set', isSet);
+  for (const p of V.pages) if (p.layer && p.layer.ready) p.layer.redraw();
+  PG.thumbs.forEach((t) => { t.stale = true; });
+}
+async function chooseInkView(v) {
+  const sc = V.score; if (!sc) return;
+  sc.view = v; await db.put('scores', sc);
+  clearSelection(); applyInkView(); markEdited(); phoneAnswers.clear(); drawInkViews();
+  if (v === 'none' && V.inking) { $('#viewPop').hidden = true; setInking(false); }
+  inkHint(v === 'none' ? 'The clean score.' : `Showing ${inkViewName(v)}.`, 1400);
+}
+function drawInkViews() {
+  const list = $('#vwList'); if (!list || !V.score) return; list.textContent = '';
+  const cur = V.score.view || '';
+  const row = (id, name, edit) => {
+    const r = el('div', 'vw-row' + (cur === id ? ' on' : ''));
+    const b = el('button', 'vw-pick'); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(cur === id));
+    const dot = el('i', 'vw-dot'); dot.setAttribute('aria-hidden', 'true');
+    b.append(dot, el('span', '', name));
+    b.addEventListener('click', () => { if ((V.score.view || '') !== id) chooseInkView(id); });
+    r.append(b);
+    if (edit) {
+      const m = el('button', 'vw-edit'); m.setAttribute('aria-label', 'Rename or delete ' + name); m.innerHTML = '<svg><use href="#i-more"/></svg>';
+      m.addEventListener('click', async () => {
+        const pick = await choose(name, [{ id: 'name', title: 'Rename' }, ...(id ? [{ id: 'del', title: 'Delete', sub: 'Everything written in it goes too.' }] : [])], { cancel: 'Cancel' });
+        if (pick === 'name') {
+          const nv = await askText('Name', name, { ok: 'Keep' }); if (nv == null || !nv.trim()) return;
+          const sc = V.score; if (!id) sc.mineName = nv.trim().slice(0, 40); else sc.layers = scoreLayers().map((x) => (x.id === id ? { ...x, name: nv.trim().slice(0, 40) } : x));
+          await db.put('scores', sc); drawInkViews(); applyInkView();
+        } else if (pick === 'del') { await deleteLayer(id, name); if ((V.score.view || '') === id) await chooseInkView(''); drawInkViews(); }
+      });
+      r.append(m);
+    }
+    list.append(r);
+  };
+  row('', inkViewName(''), true);
+  for (const x of scoreLayers()) row(x.id, x.name, true);
+  row('none', 'No markings', false);
+}
 $('#hideInkBtn').addEventListener('click', () => {
-  const on = !stage.classList.contains('hide-ink');
-  stage.classList.toggle('hide-ink', on);
-  $('#hideInkBtn').classList.toggle('on', on);
-  $('#hideInkBtn').setAttribute('aria-pressed', String(on));
-  if (on && V.inking) setInking(false);
+  const p = $('#viewPop'), open = p.hidden; closeInkPops(); p.hidden = !open;
+  if (open) { drawInkViews(); $('#vwName').value = ''; }
+});
+$('#vwNew').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#vwName').value.trim().slice(0, 40); if (!name || !V.score) { $('#vwName').focus(); return; }
+  const sc = V.score, id = 'ly' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  sc.layers = [...scoreLayers(), { id, name }];
+  $('#vwName').value = ''; $('#vwName').blur();
+  await chooseInkView(id);
+  inkHint(`${name}: a clean page to write on. Your own markings are kept, a tap away.`, 2600);
 });
 $('#inkDone').addEventListener('click', () => setInking(false));
 initNotes({
@@ -4329,7 +4398,7 @@ function syncLayerUi() {
   $('#lyWhere').textContent = V.score ? V.score.title : '';
 }
 async function deleteLayer(id, name) {
-  if (!(await ask(`Delete the layer “${name}”?`, { ok: 'Delete', danger: true, sub: 'Everything written in it, on every page, goes too.' }))) return;
+  if (!(await ask(`Delete “${name}”?`, { ok: 'Delete', danger: true, sub: 'Everything written in it, on every page, goes too.' }))) return;
   const sc = V.score; if (!sc) return;
   sc.layers = scoreLayers().filter((x) => x.id !== id); await db.put('scores', sc);
   const keys = (await db.keys('ink')).filter((k) => String(k).startsWith(sc.id + ':'));
@@ -4813,10 +4882,10 @@ function makeSelection(entry, idx) {
       drawLiveItem(entry, { ...drag.out[0], a: 0.4 }, null, false);
     } else if (Sel.crop && pic) cropGhost(entry, drag.out[0], drag.PS, false);
     else if (drag.mode === 'paint') {
-      // (the brush's trail follows the finger at once; the photo with what pops out — slow to make —
-      // is shown again a few times a second, and fully when the finger lifts)
+      // (the brush's trail follows the finger at once; the photo with what pops out follows it too, in
+      // a lighter picture — no soft edge, smaller — and in full when the finger lifts)
       if (drag.trail) drag.trail.add(P);
-      const tn = performance.now(); if (!(tn - (drag.ghostAt || 0) < 150)) { drag.ghostAt = tn; popGhost(entry, drag.out[0], drag.PS); }
+      const tn = performance.now(); if (!(tn - (drag.ghostAt || 0) < 28)) { drag.ghostAt = tn; setPopFast(true); try { popGhost(entry, drag.out[0], drag.PS); } finally { setPopFast(false); } }
     }
     else for (const it of drag.out) { if (other) drawLiveItem(other, toOtherPage(entry, other, it), null, false); else drawLiveItem(entry, it, null, false); }
     if (Sel.el) Sel.el.style.visibility = other || into >= 0 ? 'hidden' : '';
@@ -9209,7 +9278,7 @@ function railWanted() { return $('#score').classList.contains('nbmode') && !docu
 function syncRail() {
   if (!RAIL) return;
   const sc = $('#score'), bar = $('#inkbar'), on = railWanted();
-  if (on !== RAIL.on) { RAIL.on = on; sc.classList.toggle('rail', on); if (on) { bar.style.maxWidth = ''; bar.style.marginLeft = ''; RAIL.min = !!S.nbRailMin; sc.classList.toggle('rail-min', RAIL.min); } else { bar.style.top = ''; bar.style.left = ''; sc.classList.remove('rail-min'); } }
+  if (on !== RAIL.on) { RAIL.on = on; sc.classList.toggle('rail', on); if (on) { bar.style.maxWidth = ''; bar.style.marginLeft = ''; RAIL.min = !!S.nbRailMin; sc.classList.toggle('rail-min', RAIL.min); } else { bar.style.top = ''; bar.style.left = ''; sc.classList.remove('rail-min'); const tab = $('#inkTab'); if (tab) { tab.style.top = ''; tab.style.left = ''; } } }
   if (!on) return;
   placeRail();
 }
@@ -9594,6 +9663,8 @@ function pointerEnd(e) {
       // a quick two-finger swipe without zooming turns the page (in a notebook, where two fingers
       // also move the page, only a quick, clearly sideways one)
       const nbp = NBPAN();
+      // a tap with two fingers (down and up together, hardly moving) on a score: the writing tools
+      if (!V.inking && !nbp && !NBK() && now() - g.t0 < 320 && Math.abs((g.lastDs ?? 1) - 1) < 0.04 && Math.abs(g.lastDx || 0) < 14 && Math.abs(g.lastDy || 0) < 14 && Math.abs(Z.s - g.base.s) < 0.02) { setInking(true); return; }
       if (!scrollReady() && (nbp ? g.base.s === 1 : Z.s === 1) && Math.abs(g.lastDs - 1) < 0.08 && Math.abs(g.lastDx || 0) > (nbp ? 140 : 90) && now() - g.t0 < (nbp ? 450 : 700) && (!nbp || Math.abs(g.lastDy || 0) < Math.abs(g.lastDx) * 0.5)) turn(g.lastDx < 0 ? 1 : -1);
     }
     return;
@@ -9678,7 +9749,7 @@ function pointerEnd(e) {
     }
     lastTap = { t: now(), x: e.clientX, y: e.clientY };
     // a tap near the top, where the toolbar lives, brings the toolbar back (never turns a page)
-    if ($('#score').classList.contains('chrome-off') && e.clientY < stage.getBoundingClientRect().top + 80) { showChrome(true); return; }
+    if ($('#score').classList.contains('chrome-off') && e.clientY < stage.getBoundingClientRect().top + 80) { if (V.inking && !NBK() && $('#inkbar').classList.contains('away')) { inkBarBack(); inkBarAwaySoon(); } else showChrome(true); return; }
     if (e.clientX > w * 0.68 && !colTap) turn(1);
     else if (e.clientX < w * 0.32 && !colTap) turn(-1);
     // writing on a score: a finger tap in the middle shows or hides the writing tools
@@ -9758,9 +9829,7 @@ function syncBookmarkMarks() {
   if (dots.dataset.k === key) return; dots.dataset.k = key; dots.textContent = '';
   for (const pg of pages) {
     const b = list.find((x) => x.page === pg);
-    const d = el('button', 'bm-dot'); d.style.setProperty('--f', String(n > 1 ? (pg - 1) / (n - 1) : 0));
-    d.setAttribute('aria-label', 'Go to ' + bmName(b)); d.title = bmName(b);
-    d.addEventListener('click', (e) => { e.stopPropagation(); goTo(pg - 1); $('#pageRange').value = pg; tickHand(); });
+    const d = el('i', 'bm-dot'); d.style.setProperty('--f', String(n > 1 ? (pg - 1) / (n - 1) : 0)); d.title = bmName(b);
     dots.append(d);
   }
 }
@@ -15455,7 +15524,7 @@ function sendFace() {
   // (the eye levels always come: a wink is checked against them, the other eye clearly open)
   NATIVE.standFace.postMessage({ on: !!active, sensitivity: S.winkSens || 0.7, test: wink.testing || !!(S.winkGate ?? 1) });
   wink.on = !!active;
-  $('#winkBadge').hidden = !(S.wink && !$('#score').hidden && active);
+  $('#winkBadge').hidden = true;   // (it said nothing that was not already known: gone)
 }
 function syncWinkUI() {
   const ok = winkSupported();
@@ -16421,7 +16490,7 @@ $('#setDelete').addEventListener('click', async () => {
 // choosing music for a set: a score, then its pages from small pictures of them
 function openSetPicker(partIdx) {
   SETS.pick = { part: partIdx, sid: null, doc: null, base: null, a: 0, b: 0, taps: 0, token: 0 };
-  $('#spScores').hidden = false; $('#spPages').hidden = true; $('#spTitle').textContent = partIdx >= 0 ? 'Change pages' : 'Add music';
+  $('#spScores').hidden = false; $('#spPages').hidden = true; $('#spTitle').textContent = partIdx >= 0 ? 'Change pages' : 'Add score';
   $('#spSearch').value = '';
   showPanel('setpick');
   if (partIdx >= 0) { const it = SETS.edit.items[partIdx]; spOpenScore(it.sid, it.a - 1, it.b - 1); return; }
@@ -16532,7 +16601,7 @@ $('#spOk').addEventListener('click', () => {
 });
 $('#spBack').addEventListener('click', () => {
   const P = SETS.pick;
-  if (P && !$('#spPages').hidden && P.part < 0) { spFree(); $('#spScores').hidden = false; $('#spPages').hidden = true; $('#spTitle').textContent = 'Add music'; spRenderScores(); return; }
+  if (P && !$('#spPages').hidden && P.part < 0) { spFree(); $('#spScores').hidden = false; $('#spPages').hidden = true; $('#spTitle').textContent = 'Add score'; spRenderScores(); return; }
   spFree(); SETS.pick = null; renderSetParts(); showPanel('setedit');
 });
 $('#spClose').addEventListener('click', () => { spFree(); SETS.pick = null; renderSetParts(); showPanel('setedit'); });

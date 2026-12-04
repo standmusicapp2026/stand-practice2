@@ -101,7 +101,9 @@ export function setActiveLayer(id) { activeLy = id || ''; }
 // (the passages' boxes on the music: shown, or put away — the passages themselves stay)
 let passShown = true;
 export function setPassagesShown(on) { passShown = on !== false; }
-export const isHiddenItem = (s) => !!(s && s.ly && hidLy.has(s.ly));
+// ('~mine' in the hidden set: your own markings — those in no named set — are not shown either, the
+// passages and notes aside: a score seen with only another set of markings)
+export const isHiddenItem = (s) => !!(s && (s.ly ? hidLy.has(s.ly) : (hidLy.has('~mine') && s.t !== 'passage' && s.t !== 'note')));
 const tagNew = (s) => { if (activeLy && s && !('ly' in s) && s.t !== 'passage' && s.t !== 'bg') s.ly = activeLy; return s; };
 export const PASSAGE_KINDS = {
   melodic: { label: 'Melodic', color: '#2b6fd6' },
