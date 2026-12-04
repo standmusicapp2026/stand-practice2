@@ -246,6 +246,9 @@ async function buildPackage(x) {
 }
 
 // ---------- sending ----------
+// (how long each step takes, in the diagnostics log: Send tapped → ready → the other said yes → each part
+// on its way → all there → added on the other side)
+let T0 = 0; const step = (what) => { try { window.webkit.messageHandlers.standDiag.postMessage({ op: 'log', text: 'send nearby: ' + what + ' at ' + ((performance.now() - T0) / 1000).toFixed(1) + ' s' }); } catch {} };
 const b64Of = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(blob); });
 async function handOver(id, blob, name) {
   post({ op: 'fileBegin', id, name });
@@ -259,17 +262,17 @@ async function handOver(id, blob, name) {
 }
 async function send() {
   const peer = N.peers.find((p) => p.id === N.to); if (!peer || N.busy || !chosenCount()) return;
-  const x = uid();
+  const x = uid(); T0 = performance.now();
   N.busy = { parts: [], total: 0, waiting: true, text: 'Getting it ready…' }; W.prog.clear(); drawProgress(); drawFoot();
   const { pkg, media, what, bytes, count, s: cs, t: ct, f: cf } = await buildPackage(x);
   if (!count) { endSend(false, 'Nothing to send.'); return; }
-  N.busy.text = '';
+  N.busy.text = ''; step(`ready, ${count} item(s), ${(bytes / 1e6).toFixed(1)} MB`);
   N.busy.parts = [{ id: x + 'p', size: pkg.size }, ...media.map((m) => ({ id: x + m.k, size: m.size || 1 }))];
   N.busy.total = N.busy.parts.reduce((s, p) => s + p.size, 0); drawProgress();
   const res = await new Promise((r) => { W.offer = r; post({ op: 'offer', to: peer.id, ctx: { x, s: cs, t: ct, f: cf, b: bytes, c: count } }); setTimeout(() => { if (W.offer === r) { W.offer = null; r({ ok: false, why: 'noanswer' }); } }, 70000); });
   if (N.busy.cancel) return;
   if (!res.ok) { post({ op: 'end' }); endSend(false, res.why === 'noanswer' ? `${peer.name} did not answer.` : res.why === 'noconnect' ? `Could not reach ${peer.name}. Keep both devices close, with Wi-Fi and Bluetooth on, and try again.` : res.why === 'gone' ? `${peer.name} is no longer nearby.` : `${peer.name} said no.`); return; }
-  N.busy.waiting = false; drawProgress();
+  N.busy.waiting = false; drawProgress(); step('they said yes and are connected');
   // each part handed to the app and sent; the next is handed over while the one before is on its way
   const sent = [];
   const go = (id) => new Promise((r) => W.sent.set(id, r));
@@ -281,13 +284,13 @@ async function send() {
     else { await handOver(id, m.blob, name); post({ op: 'fileEnd', id }); }
     sent.push(p);
   }
-  const errs = (await Promise.all(sent)).filter(Boolean);
+  const errs = (await Promise.all(sent)).filter(Boolean); step('all sent' + (errs.length ? ' (' + errs.length + ' failed)' : ''));
   if (N.busy.cancel) return;
   if (errs.length || N.busy.lost) { post({ op: 'end' }); endSend(false, N.busy.lost ? `${peer.name} went away before it all arrived.` : errs[0]); return; }
   N.busy.text = 'Sent. They are adding it…'; for (const p of N.busy.parts) p.done = true; drawProgress();
   const ack = new Promise((r) => { W.ack = r; setTimeout(() => { if (W.ack === r) { W.ack = null; r({ ok: true, late: true }); } }, 180000); });
   post({ op: 'say', data: JSON.stringify({ t: 'end', x, n: N.busy.parts.length }) });
-  const a = await ack;
+  const a = await ack; step('added on the other side' + (a.late ? ' (no answer)' : ''));
   post({ op: 'end' });
   endSend(a.ok !== false, a.ok === false ? (a.lost ? `${peer.name} went away before adding it.` : 'They could not add it.') : `Sent to ${peer.name}: ${what}.`);
 }
