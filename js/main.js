@@ -4097,8 +4097,35 @@ function keepPopOnScreen(p) {
   if (!r.width || !r.height) return;
   const room = H - top0 - M;
   if (r.height > room) { p.style.maxHeight = Math.floor(room) + 'px'; p.style.overflowY = 'auto'; r = p.getBoundingClientRect(); }
-  let dy = 0; if (r.bottom > H - M) dy = (H - M) - r.bottom; if (r.top + dy < top0) dy = top0 - r.top;
+  // (too low to fit where it opened: in the middle of the screen's height, beside what opened it —
+  // not pushed to the bottom corner)
+  let dy = 0; if (r.bottom > H - M) dy = Math.max(top0, Math.round((H - r.height) / 2)) - r.top; if (r.top + dy < top0) dy = top0 - r.top;
   let dx = 0; if (r.right > W - M) dx = (W - M) - r.right; if (r.left + dx < M) dx = M - r.left;
+  // (never over what is being changed: a panel that would cover the chosen thing goes below it, or above
+  // it, where there is room; only when there is room on neither side does it stay where it is)
+  const ed = typeof tbEdit !== 'undefined' && tbEdit && tbEdit.ta ? tbEdit.ta.getBoundingClientRect() : null;
+  const sb = (ed && ed.width ? ed : null) || [...document.querySelectorAll('.sel-box')].map((e) => e.getBoundingClientRect()).find((b) => b.width && b.height);
+  if (sb && !p.contains(document.activeElement && document.activeElement.closest ? document.activeElement : null)) {
+    const t = r.top + dy, L = r.left + dx, G = 10;
+    const over = t < sb.bottom && t + r.height > sb.top && L < sb.right && L + r.width > sb.left;
+    if (over) {
+      const below = sb.bottom + G, above = sb.top - G - r.height;
+      // (above or below: centred on the thing, as far as the screen lets it)
+      const centre = () => { const L2 = Math.min(W - M - r.width, Math.max(M, (sb.left + sb.right) / 2 - r.width / 2)); dx = Math.round(L2 - r.left); };
+      if (below + r.height <= H - M) { dy = below - r.top; centre(); }
+      else if (above >= top0) { dy = above - r.top; centre(); }
+      else if (sb.right + G + r.width <= W - M) dx = sb.right + G - r.left;
+      else if (sb.left - G - r.width >= M) dx = sb.left - G - r.width - r.left;
+      else {
+        // (no room for all of it anywhere: in the larger space, above or below, shorter, scrolling inside)
+        const roomB = H - M - (sb.bottom + G), roomA = sb.top - G - top0;
+        if (Math.max(roomA, roomB) >= 140) {
+          const hh = Math.floor(Math.max(roomA, roomB)); p.style.maxHeight = hh + 'px'; p.style.overflowY = 'auto';
+          dy = (roomB >= roomA ? sb.bottom + G : sb.top - G - hh) - r.top; centre();
+        }
+      }
+    }
+  }
   if (dy) p.style.top = Math.round(parseFloat(cs.top) + dy) + 'px';
   if (dx) p.style.left = Math.round(parseFloat(cs.left) + dx) + 'px';
 }
