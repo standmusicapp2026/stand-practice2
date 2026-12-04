@@ -277,7 +277,7 @@ function showPanel(name, tab) {
   if (name === 'takes') { if (!VF.on && $('#player').hidden) $('#panel-takes').classList.remove('viewing'); if (!VF.on && !$('#player').hidden && !player.playing) { $('#player').hidden = true; $('#panel-takes').classList.remove('viewing'); currentTake = null; } refreshTakes(); }
   if (name === 'metronome') drawRamp();
   if (name === 'settings') fillScoreSettings();
-  if (name === 'app') { $('#pairNew').querySelector('span').textContent = PHONE ? 'Link an iPad' : 'Link an iPhone'; drawLinked($('#pairCard')); syncNearSet(); }
+  if (name === 'app') { $('#pairNew').querySelector('span').textContent = PHONE ? 'Link an iPad' : 'Link an iPhone'; drawLinked($('#pairCard')); syncNearSet(); setPage(null); }
   if (name === 'scales') renderScaleStrip();
   if (name === 'pages') { PG.sel.clear(); PG.selecting = false; PG.staged = null; for (const [o, t] of PG.thumbs) if (PG.edited.has(o)) t.stale = true; PG.edited.clear(); renderPagesPanel(); }
   if (name === 'passages') { renderPassages(); $('#passShow').checked = S.passShow !== false; }
@@ -15559,6 +15559,8 @@ $('#soundLog').closest('details').addEventListener('toggle', syncSoundState);
 $('#penOpens').addEventListener('change', (e) => { S.penOpens = e.target.checked; saveSettings(); });
 $('#winkSwap').addEventListener('change', (e) => { S.winkSwap = e.target.checked; saveSettings(); });
 $('#winkLook').addEventListener('change', (e) => { S.winkLook = e.target.checked; saveSettings(); });
+// (a wink turns the page only while you look at the iPad: always, no longer a choice)
+if (S.winkLook === false) { S.winkLook = true; saveSettings(); }
 $('#winkTest').addEventListener('click', () => { wink.testing = !wink.testing; $('#winkTest').textContent = wink.testing ? 'Stop test' : 'Test'; $('#winkMeter').hidden = !wink.testing; sendFace(); });
 // a wink seen (from the levels here, or the iPad's own): the page turns, once
 // (one wink seen twice, by the iPad and from the levels here, turns once; two winks of yours, one
@@ -16736,7 +16738,148 @@ function toolChips(box, getOn, setOn) {
     box.append(b);
   }
 }
-document.addEventListener('click', (e) => { if (e.target.closest('[data-panel="app"]')) toolChips($('#appTools'), shownTools, (v) => { S.tools = v; saveSettings(); applyTools(); }); });
+document.addEventListener('click', (e) => { if (e.target.closest('[data-panel="app"]')) homeToolsPick($('#appTools')); });
+// Settings › Your home screen: the tools shown, as they look there (a tap takes one away), and the
+// others below (a tap puts it on)
+function homeToolsPick(box) {
+  box.textContent = ''; box.className = 'ht-pick';
+  const on = new Set(shownTools()), all = [...TOOLS, ...(PHONE ? [['__ipad', 'iPad practice']] : [])];
+  const isOn = (k) => (k === '__ipad' ? S.ipadCard !== false : on.has(k));
+  const flip = (k) => {
+    if (k === '__ipad') { S.ipadCard = S.ipadCard === false; saveSettings(); applyTools(); }
+    else { if (on.has(k)) on.delete(k); else on.add(k); S.tools = TOOLS.map(([x]) => x).filter((x) => on.has(x)); saveSettings(); applyTools(); }
+    homeToolsPick(box);
+  };
+  const ico = (k) => {
+    const i = el('span', 'ht-ico');
+    const src = k && k !== '__ipad' && document.querySelector(`.tile[data-tile="${k}"] svg use`);
+    if (k === 'record') i.append(el('span', 'rec-dot')); else i.innerHTML = `<svg><use href="${src ? src.getAttribute('href') : '#i-video'}"/></svg>`;
+    return i;
+  };
+  const grid = el('div', 'ht-grid'), more = el('div', 'ht-more');
+  for (const [k, label] of all) {
+    if (isOn(k)) {
+      const b = el('button', 'ht-tool'); b.setAttribute('aria-label', tr('Take away') + ': ' + tr(label));
+      const x = el('i', 'ht-x'); x.setAttribute('aria-hidden', 'true'); x.innerHTML = '<svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      b.append(ico(k), el('span', 'ht-name', tr(label)), x); b.addEventListener('click', () => flip(k)); grid.append(b);
+    } else {
+      const b = el('button', 'ht-add'); b.setAttribute('aria-label', tr('Add') + ': ' + tr(label));
+      b.append(el('b', '', '+'), ico(k), el('span', '', tr(label))); b.addEventListener('click', () => flip(k)); more.append(b);
+    }
+  }
+  if (!grid.childElementCount) grid.append(el('p', 'hint ht-none', tr('Nothing on the home screen yet: add a tool below.')));
+  box.append(grid);
+  if (more.childElementCount) { box.append(el('div', 'ht-cap', tr('Add to the home screen')), more); }
+}
+
+// ---------- Settings: the first things first, the rest in sections opened from a short list ----------
+// (the controls are the same ones, with their own behaviour: only moved into their sections)
+const SETP = { built: false, pages: {}, rows: [] };
+const SET_ICONS = {
+  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5s1.1-6 3.5-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+  // (a string instrument: its body with the waist, the f-holes, the neck and the scroll)
+  inst: '<svg viewBox="0 0 24 24"><path d="M12 1.8v6.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="2.3" r="1.1" fill="currentColor"/><path d="M10 8.6c-2.2 0-3.4 1.6-3.4 3.2 0 1.2.8 1.8.8 2.6s-1.3 1.4-1.3 3.2c0 2.3 2 3.9 5.9 3.9s5.9-1.6 5.9-3.9c0-1.8-1.3-2.4-1.3-3.2s.8-1.4.8-2.6c0-1.6-1.2-3.2-3.4-3.2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9.6 12.8c-.4.9-.4 1.8 0 2.7M14.4 12.8c.4.9.4 1.8 0 2.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M12 9.5v8.3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M10.3 19.4h3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  turn: '<svg viewBox="0 0 24 24"><path d="M6 3.5h8.5L18 7v13.5H6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.5 12.5h5.5M12.5 9.5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pen: '<svg><use href="#i-pen"/></svg>',
+  sound: '<svg viewBox="0 0 24 24"><path d="M4.5 14v-2.5a7.5 7.5 0 0 1 15 0V14" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="3.5" y="13" width="4" height="7" rx="1.6" fill="currentColor"/><rect x="16.5" y="13" width="4" height="7" rx="1.6" fill="currentColor"/></svg>',
+  devices: '<svg viewBox="0 0 24 24"><rect x="3" y="3.5" width="12" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="15.5" y="9" width="6" height="11.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',
+  near: '<svg><use href="#i-share"/></svg>',
+  cloud: '<svg><use href="#i-cloud"/></svg>',
+  look: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>',
+  help: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.1" fill="currentColor"/></svg>',
+  about: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="7.8" r="1.1" fill="currentColor"/></svg>',
+};
+function setPage(id) {
+  buildSettingsPages();
+  const panel = $('#panel-app');
+  for (const [k, pg] of Object.entries(SETP.pages)) pg.box.hidden = k !== id;
+  panel.querySelector('.sx-main').hidden = !!id; panel.querySelector('.sx-sub').hidden = !id;
+  if (id) { const pg = SETP.pages[id]; panel.querySelector('.sx-title').textContent = tr(pg.title); const ip = panel.querySelector('.sx-intro'); ip.textContent = pg.intro ? tr(pg.intro) : ''; ip.hidden = !pg.intro; }
+  const pb = panel.querySelector('.panel-body'); if (pb) pb.scrollTop = 0;
+  syncSetRows();
+}
+// (a section shows in the list only when something in it is there on this device)
+const nodeHere = (n) => !!n && !n.hidden && !n.classList.contains('cut-out') && !(PHONE && n.classList.contains('ipad-only'));
+function syncSetRows() {
+  for (const r of SETP.rows) {
+    const pg = r.page && SETP.pages[r.page];
+    r.el.hidden = pg ? !pg.nodes.some(nodeHere) : false;
+    if (r.val) { const v = r.val(); r.valEl.textContent = v ? tr(v) : ''; }
+  }
+  for (const g of $$('#panel-app .sx-group')) g.hidden = ![...g.querySelectorAll('.sx-row')].some((x) => !x.hidden);
+}
+function buildSettingsPages() {
+  if (SETP.built) return; SETP.built = true;
+  const panel = $('#panel-app'), body = panel.querySelector('.panel-body');
+  const main = el('div', 'sx-main'), sub = el('div', 'sx-sub'); sub.hidden = true;
+  const back = el('button', 'sx-back'); back.innerHTML = '<svg><use href="#i-back"/></svg>'; back.append(el('span', '', tr('Settings')));
+  back.addEventListener('click', () => setPage(null));
+  sub.append(back, el('h2', 'sx-title'), el('p', 'hint sx-intro'));
+  const page = (id, title, intro, nodes, solo) => {
+    nodes = nodes.filter(Boolean);
+    const box = el('div', 'sx-page' + (solo ? ' solo' : '')); box.hidden = true; box.dataset.page = id;
+    for (const n of nodes) box.append(n);
+    sub.append(box); SETP.pages[id] = { title, intro, nodes, box };
+  };
+  const icon = (k, c) => { const i = el('span', 'sx-ic'); i.style.background = c; i.innerHTML = SET_ICONS[k]; return i; };
+  const row = (k, c, label, opts = {}) => {
+    const b = el('button', 'sx-row');
+    if (opts.panel) b.dataset.panel = opts.panel; else b.addEventListener('click', () => setPage(opts.page));
+    if (k) b.append(icon(k, c));
+    const v = el('span', 'sx-val');
+    b.append(el('span', 'sx-lbl', tr(label)), v, el('span', 'sx-chev'));
+    SETP.rows.push({ el: b, page: opts.page, val: opts.val, valEl: v });
+    return b;
+  };
+  const group = (tag, rows) => { const g = el('div', 'sx-group'); if (tag) g.append(el('div', 'sx-tag', tr(tag))); const c = el('div', 'sx-card'); c.append(...rows); g.append(c); return g; };
+  // language and instrument first: the same selects, in rows
+  const pick = (k, c, label, sel) => { const r = el('label', 'sx-row sx-pickrow'); r.append(icon(k, c), el('span', 'sx-lbl', tr(label))); const w = el('span', 'sx-select'); w.append(sel); r.append(w); return r; };
+  const langSel = $('#appLang'), instSel = $('#appInst'), instOther = $('#instOtherApp');
+  const langLbl = langSel.closest('label'), instLbl = instSel.closest('label');
+  const first = el('div', 'sx-card sx-first');
+  first.append(pick('globe', '#3D6FD8', 'Language', langSel), pick('inst', '#A65A2A', 'My instrument', instSel));
+  const otherRow = el('div', 'sx-other'); otherRow.append(instOther); first.append(otherRow);
+  langLbl.remove(); instLbl.remove();
+  // home screen tools
+  const toolsCard = $('#appTools').closest('section'); toolsCard.classList.add('sx-home');
+  const th = toolsCard.querySelector('.sub-head'); if (th) th.innerHTML = '<div><h3>' + tr('Your home screen') + '</h3><p class="hint">' + tr('The tools you use, one tap away.') + '</p></div>';
+  // the sections
+  const colourHead = $('#accentSeg').previousElementSibling, themeHead = $('#themeSeg').previousElementSibling;
+  const lookBox = el('section', 'sub-card sx-look'); lookBox.append(colourHead, $('#accentSeg'), themeHead, $('#themeSeg'));
+  page('look', 'Look', '', [lookBox], true);
+  page('turn', 'Turning pages', 'How the page turns while you play. Tapping the sides or a pedal always works too.', [$('#winkCard'), $('#followCard'), $('#tapCard')]);
+  page('writing', 'Writing', '', [$('#penOpens').closest('section')], true);
+  page('sound', 'Sound and Bluetooth', '', [$('#audioSpeaker').closest('section')], true);
+  const near = $('#nearSet'); const nearCard = el('section', 'sub-card sx-near'); nearCard.append(near);
+  page('devices', 'iPad and iPhone', '', [$('#iphoneCard'), $('#pairCard')]);
+  page('near', 'Send nearby', '', [nearCard], true);
+  SETP.pages.near.nodes = [near];   // (shown when sending nearby is there: the card itself always is)
+  page('help', 'Help and support', '', [$('#reportCard'), $('#crashBox')], true);
+  const aboutBox = el('section', 'sub-card sx-about'); aboutBox.append($('#credits'), $('#tourAgain'), $('#welcomeAgain'), body.querySelector('.legal-links'));
+  page('about', 'About Stand', '', [aboutBox], true);
+  const bkCard = $('#bkSettingsState').closest('section');
+  const verP = $('#appVersion').closest('p'); verP.classList.add('sx-foot');
+  const onOf = (seg) => { const b = seg.querySelector('button.on'); return b ? b.textContent.trim() : ''; };
+  main.append(
+    first, toolsCard,
+    group('Look', [row('look', '#4C5872', 'Appearance', { page: 'look', val: () => onOf($('#accentSeg')) + ' · ' + onOf($('#themeSeg')) })]),
+    group('Playing', [
+      row('turn', '#1E8E55', 'Turning pages', { page: 'turn', val: () => { const w = []; if ($('#winkOn').checked) w.push(tr('Wink')); if ($('#followOn').checked) w.push(tr('Listening')); if ($('#tapOn').checked) w.push(tr('Knock')); return w.join(', '); } }),
+      row('pen', '#2E5BCB', 'Writing', { page: 'writing' }),
+      row('sound', '#6B3FA0', 'Sound and Bluetooth', { page: 'sound' }),
+    ]),
+    group('Your devices', [
+      row('devices', '#2E7CB8', 'iPad and iPhone', { page: 'devices' }),
+      row('near', '#C27A00', 'Send nearby', { page: 'near', val: () => (S.nearVisible !== false ? 'On' : 'Off') }),
+      row('cloud', '#5C6475', 'Backup to iCloud Drive', { panel: 'backup' }),
+    ]),
+    group('', [row('help', '#1E8E55', 'Help and support', { page: 'help' }), row('about', '#61687B', 'About Stand', { page: 'about' })]),
+    verP,
+  );
+  bkCard.hidden = true; main.append(bkCard);   // (its words are still kept up to date; the row opens the backup)
+  body.textContent = ''; body.append(main, sub);
+  setPage(null);
+}
 // "Show the tour again": plays the main tour now, and clears the tool tours so each one
 // appears the next time its tool is opened (metronome tour when you open the metronome, and so on)
 $('#tourAgain').addEventListener('click', () => {
