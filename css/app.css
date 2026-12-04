@@ -3284,3 +3284,61 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 /* (another set of markings on show: a small dot on the eye says so) */
 #hideInkBtn { position: relative; }
 #hideInkBtn.vw-set::after { content: ""; position: absolute; right: 7px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+/* ---------- Settings: the first things first, the rest in sections from a short list ---------- */
+#panel-app .panel-body { gap: 0; }
+.sx-main, .sx-sub { display: flex; flex-direction: column; gap: 18px; }
+.sx-main[hidden], .sx-sub[hidden], .sx-page[hidden], .sx-group[hidden], .sx-row[hidden] { display: none; }
+/* (the panel's own grey, white cards on it, as in iOS settings) */
+#panel-app { background: var(--bg); }
+#panel-app .sub-card { background: var(--surface-solid); }
+#panel-app .sub-card .seg { background: var(--sunk); }
+.sx-card { display: flex; flex-direction: column; background: var(--surface-solid); border-radius: 16px; overflow: hidden; }
+.sx-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 14px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sx-card > .sx-row:not([hidden]) ~ .sx-row:not([hidden]) { border-top: 1px solid var(--line); }
+.sx-row:active { background: var(--sunk); }
+.sx-ic { width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; color: #fff; }
+.sx-ic svg { width: 18px; height: 18px; }
+.sx-lbl { flex: 1; min-width: 0; font-size: 16px; }
+.sx-val { flex: none; max-width: 45%; font-size: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sx-chev { flex: none; width: 8px; height: 8px; border-right: 2px solid var(--switch-off); border-top: 2px solid var(--switch-off); transform: rotate(45deg); margin: 0 4px 0 2px; }
+.sx-tag { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 6px 7px; }
+.sx-pickrow { cursor: default; }
+.sx-select { flex: none; position: relative; max-width: 62%; }
+.sx-select select { -webkit-appearance: none; appearance: none; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 15px; font-weight: 500; text-align: right; text-align-last: right; padding: 8px 22px 8px 4px; max-width: 100%; cursor: pointer; }
+.sx-select::after { content: ""; position: absolute; right: 5px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--accent-text); border-bottom: 2px solid var(--accent-text); transform: rotate(45deg); pointer-events: none; }
+.sx-other { padding: 0 14px; }
+.sx-other input:not([hidden]) { display: block; width: 100%; margin: 0 0 12px; }
+.sx-foot { margin: 0; text-align: center; }
+/* a section opened */
+.sx-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 8px 0 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-size: 16px; cursor: pointer; margin-bottom: -10px; }
+.sx-back svg { width: 20px; height: 20px; }
+.sx-title { margin: 0; font-family: var(--font-serif); font-size: 26px; font-weight: 700; }
+.sx-intro { margin: -8px 0 0; }
+.sx-intro[hidden] { display: none; }
+.sx-page { display: flex; flex-direction: column; gap: 14px; }
+.sx-page > .sub-card { margin: 0; }
+.sx-page.solo > .sub-card:first-child > .sub-head h3 { display: none; }
+.sx-look .ctl-head { margin-top: 4px; }
+.sx-about { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.sx-about .legal-links { margin: 8px 0 0; }
+.sx-near .near-set { margin: 0; padding: 0; border: 0; }
+.sx-near .near-set h4 { display: none; }
+/* Your home screen */
+.ht-pick { display: flex; flex-direction: column; gap: 12px; }
+.ht-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 12px 8px; }
+.ht-tool { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.ht-tool .ht-ico { width: 56px; height: 56px; border-radius: 16px; background: var(--accent-soft); color: var(--accent-text); display: grid; place-items: center; }
+.ht-tool .ht-ico svg { width: 26px; height: 26px; }
+.ht-name { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+.ht-x { position: absolute; top: 0; left: calc(50% + 18px); width: 22px; height: 22px; border-radius: 11px; background: var(--surface-solid); color: var(--muted); box-shadow: 0 1px 4px rgba(14, 20, 45, .22); display: grid; place-items: center; }
+.ht-x svg { width: 12px; height: 12px; }
+.ht-ico .rec-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--rec); display: block; }
+.ht-cap { font-size: 13px; color: var(--muted); padding-top: 12px; border-top: 1px solid var(--line); }
+.ht-more { display: flex; flex-wrap: wrap; gap: 8px; }
+.ht-add { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px 0 10px; border-radius: 19px; border: 1px dashed var(--switch-off); background: none; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+.ht-add b { color: var(--accent-text); font-size: 17px; font-weight: 600; line-height: 1; }
+.ht-add .ht-ico { display: grid; place-items: center; }
+.ht-add .ht-ico svg { width: 17px; height: 17px; }
+.ht-add .rec-dot { width: 11px; height: 11px; }
+.ht-none { margin: 0; }
