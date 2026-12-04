@@ -4086,51 +4086,55 @@ function safeTop() {
   return SAFE_T;
 }
 function popOff(p) { const r = p.getBoundingClientRect(), vv = window.visualViewport, H = vv ? vv.height : innerHeight, W = vv ? vv.width : innerWidth; return r.height && (r.bottom > H - 7 || r.top < 0 || r.right > W - 7 || r.left < 7); }
+// Every panel opens in the same place, always: the top left of the screen, just under the bars at the
+// top (to the right of the writing column when the column is there). Only when that would cover the
+// thing being changed does it open in the top right instead. Taller than the room: it scrolls inside.
 function keepPopOnScreen(p) {
   if (!p || p.hidden || !p.isConnected) return;
   p.style.top = ''; p.style.left = ''; p.style.maxHeight = '';
   const cs = getComputedStyle(p); if (cs.display === 'none' || (cs.position !== 'absolute' && cs.position !== 'fixed')) return;
   const vv = window.visualViewport, H = vv ? vv.height : innerHeight, W = vv ? vv.width : innerWidth;
-  const safeT = safeTop();
-  const M = 8, top0 = Math.max(M, safeT + M);
+  const M = 12, vis = (e) => e && !e.hidden && e.getBoundingClientRect().height > 0 && getComputedStyle(e).display !== 'none';
   let r = p.getBoundingClientRect();
   if (!r.width || !r.height) return;
-  const room = H - top0 - M;
+  // under the bars at the top (the page's bar, the text box's bar when it shows there)
+  let top0 = Math.max(M, safeTop() + M);
+  for (const b of document.querySelectorAll('#topbar, #tbBar')) if (vis(b)) { const br = b.getBoundingClientRect(); if (br.top < H * 0.3) top0 = Math.max(top0, br.bottom + 8); }
+  // (the writing tools lying flat: the panel just under them when they are near the top, and above them
+  // when they are near the bottom; standing up, beside them — see below)
+  const rail = $('#inkbar'), rr0 = vis(rail) ? rail.getBoundingClientRect() : null, flat = rr0 && rr0.width > rr0.height;
+  let bottom0 = H - M;
+  if (flat && rr0.top < H * 0.4) top0 = Math.max(top0, rr0.bottom + 8);
+  else if (flat) bottom0 = Math.min(bottom0, rr0.top - 8);
+  const rr = flat ? null : rr0;
+  const room = bottom0 - top0;
   if (r.height > room) { p.style.maxHeight = Math.floor(room) + 'px'; p.style.overflowY = 'auto'; r = p.getBoundingClientRect(); }
-  // (too low to fit where it opened: in the middle of the screen's height, beside what opened it —
-  // not pushed to the bottom corner)
-  let dy = 0; if (r.bottom > H - M) dy = Math.max(top0, Math.round((H - r.height) / 2)) - r.top; if (r.top + dy < top0) dy = top0 - r.top;
-  let dx = 0; if (r.right > W - M) dx = (W - M) - r.right; if (r.left + dx < M) dx = M - r.left;
-  // (never over what is being changed: a panel that would cover the chosen thing goes below it, or above
-  // it, where there is room; only when there is room on neither side does it stay where it is)
+  // (the column standing on the left: always just right of it, wherever it is up or down — the same place)
+  let L = rr && rr.left < W / 2 ? rr.right + 10 : M;
+  // never over what is being changed: then the top right
   const ed = typeof tbEdit !== 'undefined' && tbEdit && tbEdit.ta ? tbEdit.ta.getBoundingClientRect() : null;
   const sb = (ed && ed.width ? ed : null) || [...document.querySelectorAll('.sel-box')].map((e) => e.getBoundingClientRect()).find((b) => b.width && b.height);
-  if (sb && !p.contains(document.activeElement && document.activeElement.closest ? document.activeElement : null)) {
-    const t = r.top + dy, L = r.left + dx, G = 10;
-    const over = t < sb.bottom && t + r.height > sb.top && L < sb.right && L + r.width > sb.left;
-    if (over) {
-      const below = sb.bottom + G, above = sb.top - G - r.height;
-      // (above or below: centred on the thing, as far as the screen lets it)
-      const centre = () => { const L2 = Math.min(W - M - r.width, Math.max(M, (sb.left + sb.right) / 2 - r.width / 2)); dx = Math.round(L2 - r.left); };
-      if (below + r.height <= H - M) { dy = below - r.top; centre(); }
-      else if (above >= top0) { dy = above - r.top; centre(); }
-      else if (sb.right + G + r.width <= W - M) dx = sb.right + G - r.left;
-      else if (sb.left - G - r.width >= M) dx = sb.left - G - r.width - r.left;
-      else {
-        // (no room for all of it anywhere: in the larger space, above or below, shorter, scrolling inside)
-        const roomB = H - M - (sb.bottom + G), roomA = sb.top - G - top0;
-        if (Math.max(roomA, roomB) >= 140) {
-          const hh = Math.floor(Math.max(roomA, roomB)); p.style.maxHeight = hh + 'px'; p.style.overflowY = 'auto';
-          dy = (roomB >= roomA ? sb.bottom + G : sb.top - G - hh) - r.top; centre();
-        }
-      }
+  const covers = (x) => sb && top0 < sb.bottom && top0 + r.height > sb.top && x < sb.right && x + r.width > sb.left;
+  if (covers(L)) {
+    let R = W - M - r.width;
+    if (rr && rr.left >= W / 2) R = rr.left - 10 - r.width;
+    if (!covers(R)) L = R;
+    // (covering it on both sides: the same place, shorter — ending above the thing, scrolling inside)
+    else if (sb.top - 8 - top0 >= 140) { p.style.maxHeight = Math.floor(sb.top - 8 - top0) + 'px'; p.style.overflowY = 'auto'; r = p.getBoundingClientRect(); }
+    // (no room above it either — a small screen on its side: just under it, the one time it moves)
+    else if (bottom0 - (sb.bottom + 8) >= 120) {
+      const hh = Math.floor(bottom0 - (sb.bottom + 8)); if (r.height > hh) { p.style.maxHeight = hh + 'px'; p.style.overflowY = 'auto'; r = p.getBoundingClientRect(); }
+      top0 = sb.bottom + 8;
     }
   }
+  L = Math.max(M, Math.min(W - M - r.width, L));
+  const dx = Math.round(L - r.left), dy = Math.round(top0 - r.top);
   if (dy) p.style.top = Math.round(parseFloat(cs.top) + dy) + 'px';
   if (dx) p.style.left = Math.round(parseFloat(cs.left) + dx) + 'px';
+  p.__kpAt = performance.now();
 }
 {
-  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((es) => { for (const e of es) requestAnimationFrame(() => { if (!e.target.hidden && popOff(e.target)) keepPopOnScreen(e.target); }); }) : null;
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((es) => { for (const e of es) requestAnimationFrame(() => { const t = e.target; if (t.hidden || performance.now() - (t.__kpAt || 0) < 200) return; t.__kpAt = performance.now(); keepPopOnScreen(t); }); }) : null;
   const watch = (p) => { if (p.__kp) return; p.__kp = 1; if (ro) ro.observe(p); };
   const all = () => document.querySelectorAll(POP_SEL);
   for (const p of all()) watch(p);
