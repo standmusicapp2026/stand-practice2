@@ -641,12 +641,17 @@ function belowLine(c, s) {
   g.fillStyle = gr; g.fillRect(0, y0 - f, c.width, c.height); g.restore();
   return c;
 }
+// (while the brush is going: a lighter picture of what pops out — smaller and without the soft edge,
+// so it keeps up with the finger; the full one when the finger lifts)
+let POP_FAST = false;
+export function setPopFast(on) { POP_FAST = !!on; }
 function popCanvas(s, p, w, h, k) {
-  const sc = Math.min(k, 1600 / Math.max(w, h, 1)), Wc = Math.max(8, Math.round(w * sc)), Hc = Math.max(8, Math.round(h * sc));
+  const fast = POP_FAST;
+  const sc = Math.min(k, (fast ? 760 : 1600) / Math.max(w, h, 1)), Wc = Math.max(8, Math.round(w * sc)), Hc = Math.max(8, Math.round(h * sc));
   const f = s.f || LOOK_DEFAULT, cr = s.cr || [0, 0, 1, 1];
   // (the subject's cut-out first, when there is one: the painted strokes then add to it or rub out)
   const cm = s.cut ? picture(s.cut) : null, cmOk = !!(cm && cm.ready && cm.img.naturalWidth);
-  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw, f.bl || 0, s.cut || '', cmOk ? 1 : 0, s.cutc ? 1 : 0, (s.pop && s.pop.hy) ?? ''].join('|');
+  const key = [Wc, Hc, cr.join(), f.b, f.c, f.s, f.w, f.bw, f.bl || 0, s.cut || '', cmOk ? 1 : 0, s.cutc ? 1 : 0, (s.pop && s.pop.hy) ?? '', fast ? 'f' : ''].join('|');
   const st0 = (s.pop && s.pop.st) || [], holder = s.pop || s;
   const had = pops.get(holder); if (had && had.key === key) return had.c;
   const cw = Math.max(1e-6, cr[2] - cr[0]), ch = Math.max(1e-6, cr[3] - cr[1]);
@@ -673,9 +678,9 @@ function popCanvas(s, p, w, h, k) {
     g3.drawImage(lookCanvas({ ...s, id: s.cut }, cm), 0, 0, Wc, Hc);
     if (st0.length) {
       const soft = Math.max(0.6, Wc / 500).toFixed(2), keep = strokes(true), add = strokes(false);
-      g3.globalCompositeOperation = 'destination-in'; try { g3.filter = `blur(${soft}px)`; } catch {} g3.drawImage(keep, 0, 0); g3.filter = 'none';
+      g3.globalCompositeOperation = 'destination-in'; if (!fast) try { g3.filter = `blur(${soft}px)`; } catch {} g3.drawImage(keep, 0, 0); g3.filter = 'none';
       const a2 = document.createElement('canvas'); a2.width = Wc; a2.height = Hc; const q2 = a2.getContext('2d');
-      try { q2.filter = `blur(${soft}px)`; } catch {} q2.drawImage(add, 0, 0); q2.filter = 'none';
+      if (!fast) try { q2.filter = `blur(${soft}px)`; } catch {} q2.drawImage(add, 0, 0); q2.filter = 'none';
       q2.globalCompositeOperation = 'source-in'; q2.imageSmoothingQuality = 'high'; q2.drawImage(lookCanvas(s, p), 0, 0, Wc, Hc);
       g3.globalCompositeOperation = 'source-over'; g3.drawImage(a2, 0, 0);
       keep.width = add.width = a2.width = 0;
@@ -700,7 +705,7 @@ function popCanvas(s, p, w, h, k) {
   const c = document.createElement('canvas'); c.width = Wc; c.height = Hc;
   const g2 = c.getContext('2d');
   // (a cut-out already has a soft edge of its own: only painted strokes are softened more)
-  try { g2.filter = `blur(${Math.max(0.6, Wc / (cmOk ? 1400 : 500)).toFixed(2)}px)`; } catch {}
+  if (!fast) try { g2.filter = `blur(${Math.max(0.6, Wc / (cmOk ? 1400 : 500)).toFixed(2)}px)`; } catch {}
   g2.drawImage(m, 0, 0); g2.filter = 'none';
   g2.globalCompositeOperation = 'source-in'; g2.imageSmoothingQuality = 'high'; g2.drawImage(lookCanvas(s, p), 0, 0, Wc, Hc);
   m.width = m.height = 0;

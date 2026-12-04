@@ -416,6 +416,11 @@
     <label class="check" id="shapeFillRow" hidden><input type="checkbox" id="shapeFill"> Fill neat shapes with a light colour</label>
     <canvas class="ink-preview" id="inkPreview" height="54"></canvas>
   </div>
+  <div class="ink-pop view-pop" id="viewPop" hidden>
+    <div class="ctl-head"><span>Markings</span></div>
+    <div class="vw-list" id="vwList" role="radiogroup" aria-label="Markings shown"></div>
+    <form class="vw-new" id="vwNew"><input id="vwName" maxlength="40" placeholder="New markings, e.g. Lesson" autocomplete="off" aria-label="Name of the new markings"><button class="btn small primary">Add</button></form>
+  </div>
   <div class="ink-pop layer-pop" id="layerPop" hidden>
     <div class="ctl-head"><span>Layers</span><span class="hint" id="lyWhere"></span></div>
     <div class="ly-list" id="lyList"></div>
@@ -1100,13 +1105,13 @@
     <label class="field"><span>Name</span><input id="setName" maxlength="40" autocomplete="off" placeholder="Concert, audition, exam…"></label>
     <ol class="set-parts" id="setParts"></ol>
     <p class="hint center" id="setPartsEmpty">Add the music in the order you will play it.</p>
-    <button class="btn wide" id="setAdd"><svg><use href="#i-plus"/></svg><span>Add music</span></button>
+    <button class="btn wide" id="setAdd"><svg><use href="#i-plus"/></svg><span>Add score</span></button>
     <div class="row-even"><button class="btn danger-text" id="setDelete">Delete set</button><button class="btn primary" id="setPlay"><svg><use href="#i-play"/></svg><span>Play the set</span></button></div>
   </div>
 </aside>
 
 <aside class="panel wide" id="panel-setpick" hidden aria-label="Choose music">
-  <div class="panel-head"><button class="icon-btn small" id="spBack" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2 id="spTitle">Add music</h2><button class="icon-btn small" id="spClose" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div class="panel-head"><button class="icon-btn small" id="spBack" aria-label="Back"><svg><use href="#i-back"/></svg></button><h2 id="spTitle">Add score</h2><button class="icon-btn small" id="spClose" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
   <div class="panel-body">
     <div id="spScores">
       <label class="search"><svg><use href="#i-search"/></svg><input id="spSearch" type="search" placeholder="Search your scores" autocomplete="off"></label>
