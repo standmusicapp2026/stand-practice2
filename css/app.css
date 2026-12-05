@@ -3342,3 +3342,7 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .ht-add .ht-ico svg { width: 17px; height: 17px; }
 .ht-add .rec-dot { width: 11px; height: 11px; }
 .ht-none { margin: 0; }
+
+/* the handles on a shape just drawn in a notebook: pull one to change the shape */
+.shape-handle { position: fixed; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: #fff; border: 2.5px solid var(--accent, #2b6fd6); box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 40; touch-action: none; cursor: grab; }
+.shape-handle::after { content: ''; position: absolute; inset: -12px; border-radius: 50%; }
