@@ -12567,6 +12567,8 @@ function renderIntonation() {
     if (st.trend !== null) t += st.trend > 1.5 ? ' Better this week than before.' : st.trend < -1.5 ? ' Less in tune this week than before.' : ' About the same as before.';
     det.textContent = t; det.hidden = false;
   } else det.hidden = true;
+  let go = $('#intoOpen'); if (!go) { go = el('button', 'btn primary into-open', 'See analysis'); go.id = 'intoOpen'; go.addEventListener('click', openIntoAnalysis); det.after(go); }
+  go.hidden = !any;
   const all = cols.filter((c) => c.st);
   const off = all.filter((c) => Math.abs(c.st.avg) >= 6).sort((x, y) => Math.abs(y.st.avg) - Math.abs(x.st.avg));
   $('#intoSummary').textContent = !all.length ? 'Play scales or a passage with the tuner on. Stand learns which notes you tend to play sharp or flat.'
@@ -12574,6 +12576,179 @@ function renderIntonation() {
       : 'Watch ' + off.slice(0, 3).map((c) => `${c.label}${c.sub || ''} (${Math.round(Math.abs(c.st.avg))}¢ ${c.st.avg > 0 ? 'sharp' : 'flat'})`).join(', ') + '. Bars above the line are sharp, below are flat; tap a note for more.';
 }
 $('#intoReset').addEventListener('click', () => { if ($('#intoReset').dataset.armed !== '1') { $('#intoReset').dataset.armed = '1'; $('#intoReset').textContent = 'Tap again to clear'; setTimeout(() => { $('#intoReset').dataset.armed = ''; $('#intoReset').textContent = 'Start over'; }, 3000); return; } S.into = null; S.into2 = null; saveSettings(); renderIntonation(); });
+// ---------- intonation analysis: the whole picture, opened from "See analysis" ----------
+// Over the last 8 weeks: how much is in tune (and week by week), every note by octave, one note
+// followed over time, the notes to fix first, and the scale that holds them, played over a drone.
+// (a note counts as in tune on a day when its average that day is within 5 cents)
+const IA = { sel: null };
+const IA_OK = 5.5, IA_W = 8;
+const iaSgn = (v) => { const r = Math.round(v); return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r); };
+const iaCls = (v) => (Math.abs(v) <= IA_OK ? 'ok' : v > 0 ? 'sharp' : 'flat');
+// the major keys worth practising, most usual first
+const IA_KEYS = { strings: [7, 2, 9, 0, 5, 10, 4], other: [0, 5, 7, 10, 2, 3, 9] };
+const IA_MAJ = [0, 2, 4, 5, 7, 9, 11];
+const IA_JUST = [0, 4, -14, -2, 2, -16, -12];   // pure over the drone, cents from the piano
+const IA_DEG = ['root', '2nd', '3rd', '4th', '5th', '6th', '7th'];
+// a key's notes as musicians write them (F♯ in D major, B♭ in F major)
+function iaSpell(t) {
+  const NAT = [0, 2, 4, 5, 7, 9, 11], flatKey = [5, 10, 3, 8, 1].includes(t);
+  let li = NAT.indexOf(t); let acc = 0;
+  if (li < 0) { li = flatKey ? NAT.indexOf(t + 1) : NAT.indexOf(t - 1); acc = flatKey ? -1 : 1; }
+  const out = {};
+  IA_MAJ.forEach((st, i) => {
+    const pc = (t + st) % 12, L = NAT[(li + i) % 7]; let a = ((pc - L + 18) % 12) - 6;
+    let nm = NOTE_NAMES[L] + (a > 0 ? '♯'.repeat(a) : a < 0 ? '♭'.repeat(-a) : '');
+    if (L === 11 && a === -1 && NOTE_NAMES[11] === 'H') nm = 'B';   // (German: B♭ is B)
+    out[pc] = nm;
+  });
+  void acc; return out;
+}
+function iaData() {
+  const d = intoStore(), now = new Date(); now.setHours(12, 0, 0, 0);
+  const notes = {};
+  for (const [k, e] of Object.entries(d.notes)) {
+    const m = +k, wk = Array.from({ length: IA_W }, () => [0, 0, 0, 0]);   // [count, sum, count in tune, count of days]
+    let any = false;
+    for (const [day, [c, s]] of Object.entries(e.days || {})) {
+      const t = new Date(day + 'T12:00:00'); const ago = Math.round((now - t) / 864e5); const w = Math.floor(ago / 7);
+      if (!(w >= 0 && w < IA_W) || !c) continue;
+      any = true; wk[w][0] += c; wk[w][1] += s; if (Math.abs(s / c) <= 5) wk[w][2] += c; wk[w][3]++;
+    }
+    let n = 0, sum = 0; for (const w of wk) { n += w[0]; sum += w[1]; }
+    if (!any) { n = e.n || 0; sum = e.sum || 0; }   // (older notes kept without days)
+    if (n >= MIN_N) notes[m] = { n, avg: sum / n, wk };
+  }
+  return notes;
+}
+function iaShare(notes, from, to) {
+  let a = 0, ok = 0;
+  for (const e of Object.values(notes)) for (let w = from; w < to; w++) { a += e.wk[w][0]; ok += e.wk[w][2]; }
+  return a >= MIN_N * 4 ? (ok / a) * 100 : null;
+}
+const iaSvg = (w, h, inner) => `<svg class="ia-svg" viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px;display:block" aria-hidden="true">${inner}</svg>`;
+function iaWeekLabel(w) { const d = new Date(Date.now() - (w * 7 + 6) * 864e5); try { return d.toLocaleDateString(document.documentElement.lang || undefined, { month: 'short', day: 'numeric' }); } catch { return d.getDate() + '/' + (d.getMonth() + 1); } }
+// a calm line over the 8 weeks (oldest on the left), gaps where nothing was played
+function iaLine(vals, lo, hi, fmt, opt = {}) {
+  const W = opt.W || 640, H = opt.H || 150, x0 = 46, x1 = W - 56, top = 12, bot = H - 30;
+  const X = (i) => x0 + (i * (x1 - x0)) / (vals.length - 1), Y = (v) => bot - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * (bot - top);
+  let o = '';
+  if (opt.band) o += `<rect class="ia-band" x="${x0 - 6}" y="${Y(opt.band[1])}" width="${x1 - x0 + 12}" height="${Y(opt.band[0]) - Y(opt.band[1])}" rx="8"/>`;
+  for (const t of opt.ticks || [lo, (lo + hi) / 2, hi]) { o += `<text class="ia-ax" x="0" y="${Y(t) + 4}">${fmt(t)}</text>`; if (!opt.band) o += `<line class="ia-grid" x1="${x0 - 6}" x2="${x1 + 6}" y1="${Y(t)}" y2="${Y(t)}"/>`; }
+  let path = '', pen = false;
+  vals.forEach((v, i) => { if (v === null) { pen = false; return; } path += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1); pen = true; });
+  o += `<path class="ia-path${opt.cls ? ' soft' : ''}" d="${path}"/>`;
+  let last = -1;
+  vals.forEach((v, i) => { if (v === null) return; last = i; o += `<circle class="ia-dot ${opt.cls ? opt.cls(v) : ''}" cx="${X(i)}" cy="${Y(v)}" r="3.5"/>`; });
+  vals.forEach((v, i) => { if (i % 2 === 1 || i === vals.length - 1) o += `<text class="ia-ax" x="${X(i)}" y="${H - 8}" text-anchor="middle">${iaWeekLabel(vals.length - 1 - i)}</text>`; });
+  if (last >= 0) { const v = vals[last]; o += `<circle class="ia-dot big ${opt.cls ? opt.cls(v) : ''}" cx="${X(last)}" cy="${Y(v)}" r="5.5"/><text class="ia-end ${opt.cls ? opt.cls(v) : ''}" x="${X(last) + 12}" y="${Y(v) + 5}">${fmt(v)}</text>`; }
+  return iaSvg(W, H, o);
+}
+function iaGrid(notes) {
+  const ms = Object.keys(notes).map(Number); const octs = []; for (let o = Math.floor(Math.min(...ms) / 12); o <= Math.floor(Math.max(...ms) / 12); o++) octs.push(o);
+  const phone = innerWidth < 600, W = phone ? 342 : 640, x0 = phone ? 18 : 74, gap = phone ? 2.5 : 4, cw = (W - x0 - 11 * gap) / 12, ch = phone ? 30 : 36, top = 22;
+  let o = '';
+  for (let pc = 0; pc < 12; pc++) o += `<text class="ia-ax b" x="${x0 + pc * (cw + gap) + cw / 2}" y="13" text-anchor="middle">${NOTE_NAMES[pc]}</text>`;
+  octs.slice().reverse().forEach((oc, r) => {
+    const y = top + r * (ch + (phone ? 4 : 5));
+    o += `<text class="ia-oct" x="0" y="${y + ch / 2 + 5}">${phone ? oc - 1 : 'Octave ' + (oc - 1)}</text>`;
+    for (let pc = 0; pc < 12; pc++) {
+      const m = oc * 12 + pc, x = x0 + pc * (cw + gap), e = notes[m];
+      if (!e) { o += `<rect class="ia-none" x="${x + 0.5}" y="${y + 0.5}" width="${cw - 1}" height="${ch - 1}" rx="${phone ? 6 : 9}"/>`; continue; }
+      const c = iaCls(e.avg), strong = Math.abs(e.avg) >= 10 ? ' strong' : '';
+      o += `<g class="ia-cell" data-m="${m}"><rect class="ia-c ${c}${strong}" x="${x}" y="${y}" width="${cw}" height="${ch}" rx="${phone ? 6 : 9}"/>`;
+      if (c !== 'ok') o += `<text class="ia-cv ${c}" x="${x + cw / 2}" y="${y + ch / 2 + 4.5}" text-anchor="middle">${iaSgn(e.avg)}</text>`;
+      if (m === IA.sel) o += `<rect class="ia-sel" x="${x - 3}" y="${y - 3}" width="${cw + 6}" height="${ch + 6}" rx="${phone ? 8 : 11}"/>`;
+      o += `<rect class="ia-hit" x="${x - gap / 2}" y="${y - 2}" width="${cw + gap}" height="${ch + 4}"/></g>`;
+    }
+  });
+  return iaSvg(W, top + octs.length * (ch + (phone ? 4 : 5)), o);
+}
+function openIntoAnalysis() {
+  let back = $('#iaBack');
+  if (!back) {
+    back = el('div', 'ia-back'); back.id = 'iaBack';
+    back.innerHTML = '<div class="ia-sheet" role="dialog" aria-modal="true" aria-labelledby="iaTitle"><div class="ia-top"><h2 id="iaTitle">Intonation</h2><span class="ia-pill" id="iaInst" translate="no"></span><span class="ia-pill ia-per">Last 8 weeks</span><button class="ia-x" id="iaClose" aria-label="Close"><svg><use href="#i-close"/></svg></button></div><div id="iaBody"></div></div>';
+    document.body.append(back);
+    back.addEventListener('click', (e) => { if (e.target === back) closeIntoAnalysis(); });
+    $('#iaClose').addEventListener('click', closeIntoAnalysis);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#iaBack').hidden) closeIntoAnalysis(); });
+    back.addEventListener('click', (e) => {
+      const g = e.target.closest && e.target.closest('.ia-cell'); if (g) { IA.sel = +g.dataset.m; renderIntoAnalysis(); return; }
+      const go = e.target.closest && e.target.closest('#iaGo'); if (go) iaPractise(JSON.parse(go.dataset.s));
+    });
+  }
+  IA.sel = null; renderIntoAnalysis(); back.hidden = false; back.scrollTop = 0;
+  requestAnimationFrame(() => back.classList.add('on'));
+}
+function closeIntoAnalysis() { const b = $('#iaBack'); if (!b) return; b.classList.remove('on'); b.hidden = true; }
+function iaPractise(s) {
+  closeIntoAnalysis();
+  Object.assign(scale, { tonic: s.t, octave: s.oct, octaves: s.octs, type: 'major', drone: true, system: 'just' });
+  scaleChanged(false); showPanel('scales');
+}
+function renderIntoAnalysis() {
+  const body = $('#iaBody'); if (!body) return;
+  const inst = INSTRUMENTS[S.instrument]; $("#iaInst").textContent = inst ? inst.label : "";
+  const notes = iaData(), ms = Object.keys(notes).map(Number);
+  if (!ms.length) { body.innerHTML = '<p class="ia-hint">Play scales or a passage with the tuner on. Stand learns which notes you tend to play sharp or flat.</p>'; return; }
+  let h = '';
+  // how much is in tune: the last 4 weeks, against the 4 before
+  const now = iaShare(notes, 0, 4) ?? iaShare(notes, 0, IA_W), was = iaShare(notes, 4, IA_W);
+  if (now !== null) {
+    h += `<div class="ia-hero"><b class="${now >= 50 ? 'ok' : ''}">${Math.round(now)}%</b><span>of the notes you held were in tune</span></div>`;
+    if (was !== null && Math.round(now - was)) h += `<span class="ia-chg ${now > was ? 'up' : 'down'}"><span>${now > was ? '▲' : '▼'} ${Math.abs(Math.round(now - was))}%</span> <span>since the 4 weeks before</span></span>`;
+  }
+  const weekly = Array.from({ length: IA_W }, (_, i) => iaShare(notes, IA_W - 1 - i, IA_W - i));
+  if (weekly.filter((v) => v !== null).length >= 2) {
+    const got = weekly.filter((v) => v !== null); let lo = Math.max(0, Math.floor((Math.min(...got) - 8) / 10) * 10), hi0 = Math.min(100, Math.ceil((Math.max(...got) + 8) / 10) * 10), hi = (hi0 - lo) % 20 ? (hi0 < 100 ? hi0 + 10 : hi0) : hi0; if ((hi - lo) % 20) lo -= 10;
+    h += `<h3>Week by week</h3><p class="ia-hint">How many of the notes you held were in tune each week.</p>` + iaLine(weekly, lo, hi, (v) => Math.round(v) + '%', { W: (innerWidth < 600) ? 342 : 640 });
+  }
+  // every note
+  if (IA.sel === null || !notes[IA.sel]) IA.sel = ms.slice().sort((a, b) => Math.abs(notes[b].avg) - Math.abs(notes[a].avg))[0];
+  h += `<h3>Every note</h3><p class="ia-hint">Each note you held, by octave. Coloured ones are out; tap one to follow it over time.</p>` + iaGrid(notes);
+  h += '<div class="ia-legend"><span><i class="flat"></i>played flat</span><span><i class="ok"></i>in tune (±5¢)</span><span><i class="sharp"></i>played sharp</span><span><i class="none"></i>not played yet</span></div>';
+  { const e = notes[IA.sel], vals = e.wk.map((w) => (w[0] >= MIN_N ? w[1] / w[0] : null)).reverse(), got = vals.filter((v) => v !== null);
+    let say = '';
+    if (got.length >= 2) { const a = got[0], b = got[got.length - 1], d = Math.abs(a) - Math.abs(b); say = `<span>${iaSgn(a)}¢ → ${iaSgn(b)}¢</span> <span>${d > 1.5 ? 'getting closer' : d < -1.5 ? 'further out lately' : 'about the same'}</span>`; }
+    else say = `<span>${iaSgn(e.avg)}¢</span> <span>${Math.abs(e.avg) <= IA_OK ? 'in tune' : e.avg > 0 ? 'played sharp' : 'played flat'}</span>`;
+    h += `<div class="ia-note"><div class="ia-note-h"><b translate="no">${midiName(IA.sel)}</b><span class="ia-hint">${say}</span></div>`;
+    h += got.length >= 2 ? iaLine(vals, -20, 20, (v) => (Math.round(v) ? iaSgn(v) + '¢' : '0'), { band: [-5, 5], ticks: [-20, -10, 0, 10, 20], H: 150, W: (innerWidth < 600) ? 320 : 620, cls: iaCls }) : '<p class="ia-hint">Play it on two or more weeks to see how it changes.</p>';
+    h += '</div>'; }
+  // the notes to fix first
+  const pcs = {}; for (const m of ms) { const pc = ((m % 12) + 12) % 12, e = notes[m]; const p = pcs[pc] = pcs[pc] || { n: 0, s: 0, ms: [], rn: 0, rs: 0, on: 0, os: 0 }; p.n += e.n; p.s += e.avg * e.n; p.ms.push(m); for (let w = 0; w < IA_W; w++) { if (w < 2) { p.rn += e.wk[w][0]; p.rs += e.wk[w][1]; } else { p.on += e.wk[w][0]; p.os += e.wk[w][1]; } } }
+  for (const p of Object.values(pcs)) p.avg = p.s / p.n;
+  const bad = Object.keys(pcs).map(Number).filter((pc) => Math.abs(pcs[pc].avg) > IA_OK).sort((a, b) => Math.abs(pcs[b].avg) - Math.abs(pcs[a].avg)).slice(0, 3);
+  if (!bad.length) { h += '<div class="ia-fine">Every note you held is within 5 cents on average. Lovely.</div>'; body.innerHTML = h; return; }
+  h += `<h3>Fix these first</h3><p class="ia-hint">The notes most often out, which way to move them, and where.</p><div class="ia-fix">`;
+  for (const pc of bad) {
+    const p = pcs[pc], c = iaCls(p.avg), worst = p.ms.filter((m) => Math.abs(notes[m].avg) > IA_OK).sort((a, b) => Math.abs(notes[b].avg) - Math.abs(notes[a].avg)).slice(0, 2).sort((a, b) => a - b);
+    let tr2 = '';
+    if (p.rn >= MIN_N && p.on >= MIN_N) { const g = Math.round(Math.abs(p.os / p.on) - Math.abs(p.rs / p.rn)); tr2 = g >= 1 ? `<span class="ia-tr up">▲ ${g}¢ better</span>` : g <= -1 ? `<span class="ia-tr down">▼ ${-g}¢ further out</span>` : '<span class="ia-tr">no change yet</span>'; }
+    h += `<div class="ia-row"><b class="ia-nn" translate="no">${NOTE_NAMES[pc]}</b><span class="ia-val ${c}">${iaSgn(p.avg)}¢</span><span class="ia-what"><span>${p.avg > 0 ? 'Sharp: aim a little lower' : 'Flat: aim a little higher'}</span>`;
+    if (worst.length) h += `<small><span>Most out:</span> <span translate="no">${worst.map((m) => midiName(m) + ' (' + iaSgn(notes[m].avg) + ')').join(', ')}</span></small>`;
+    h += `</span>${tr2}</div>`;
+  }
+  h += '</div>';
+  // the scale that holds them: a usual key for the instrument, in the octaves where they are out
+  const keys = inst && inst.group === 'Strings' ? IA_KEYS.strings : IA_KEYS.other;
+  const t = keys.slice().sort((a, b) => { const sc = (k) => bad.reduce((s, pc) => s + (IA_MAJ.includes((pc - k + 12) % 12) ? Math.abs(pcs[pc].avg) : 0), 0); return sc(b) - sc(a) || keys.indexOf(a) - keys.indexOf(b); })[0];
+  const hit = bad.filter((pc) => IA_MAJ.includes((pc - t + 12) % 12));
+  const lo = Math.min(...ms), hi = Math.max(...ms), outs = ms.filter((m) => hit.includes(((m % 12) + 12) % 12) && Math.abs(notes[m].avg) > IA_OK);
+  const cand = []; for (const span of [24, 12]) for (let m = lo; m + span <= hi; m++) if (((m % 12) + 12) % 12 === t) cand.push([m, span]);
+  if (!cand.length) { let m = lo; while (((m % 12) + 12) % 12 !== t) m++; cand.push([m, 12]); }
+  const [start, span] = cand.sort((a, b) => { const sc = ([m, s]) => outs.reduce((x, w) => x + (w >= m && w <= m + s ? Math.abs(notes[w].avg) : 0), 0) / (1 + s / 48); return sc(b) - sc(a) || b[1] - a[1]; })[0];
+  const sp = iaSpell(t), tn = sp[t], oct = Math.floor(start / 12) - 1;
+  h += `<div class="ia-scale"><div class="ia-k"><h4>${tn} major</h4><span class="ia-oct2"><span translate="no">${tn}${oct} – ${tn}${oct + span / 12}</span> · <span>${span / 12 === 1 ? '1 octave, slowly' : '2 octaves, slowly'}</span></span></div>`;
+  h += `<p><span>Play it over a drone on the key note and hold each coloured note until it stops beating.</span>`;
+  for (const pc of hit) { const i = IA_MAJ.indexOf((pc - t + 12) % 12); h += i === 0 ? `<br><span><b translate="no">${sp[pc]}</b> <span>is the key note: match the drone exactly.</span> <span>You play it ${iaSgn(pcs[pc].avg)}¢.</span></span>` : `<br><span><b translate="no">${sp[pc]}</b> <span>is the ${IA_DEG[i]}: over the drone it rings pure at ${iaSgn(IA_JUST[i])}¢.</span> <span>You play it ${iaSgn(pcs[pc].avg)}¢.</span></span>`; }
+  h += '</p><div class="ia-notes">';
+  for (let i = 0; i < 8; i++) {
+    const pc = (t + IA_MAJ[i % 7]) % 12, on = hit.includes(pc), v = pcs[pc] ? pcs[pc].avg : 0, dlt = Math.round(IA_JUST[i % 7] - v);
+    h += `<div class="ia-nt"><span class="ia-c2${on ? ' ' + (v > 0 ? 'sharp' : 'flat') : ''}" translate="no">${sp[pc]}</span><span class="ia-lab">${on ? `<b>${IA_DEG[i % 7] === 'root' ? 'key note' : IA_DEG[i % 7]}</b><br><span>${dlt < 0 ? 'lower' : 'higher'} ${Math.abs(dlt)}¢</span>` : i === 0 || i === 7 ? 'key note' : i === 4 ? '5th' : ''}</span></div>`;
+  }
+  h += `</div><button class="btn primary ia-go" id="iaGo" data-s='${JSON.stringify({ t, oct, octs: span / 12 })}'>Practise with drone</button></div>`;
+  body.innerHTML = h;
+}
 // The tuner's screen timers run only while the tuner listens (none at all when it is off).
 const TT = { t: 0, n: 0 };
 function tunerTimers() {
