@@ -44,7 +44,7 @@ import { ask, choose, askText } from './dialog.js';
 import { forScorePdfs } from './forscore.js';
 import { partMap, makeDuo, barsOf, clefEnd, lineUnits, columns } from './duo.js';
 import { DuoFollower, shiftOfName } from './duofollow.js';
-import { InkLayer, inkHooks, COLORS, STAMPS, drawItem, loadMusicFont, setPaperColor, setMaskReadyHandler, itemBounds, itemsInLasso, transformItem, smartMask, saveItems, loadItems, itemHit, textFont, measureTextBox, preloadAssets, PASSAGE_KINDS, setHiddenLayers, setActiveLayer, setPassagesShown, isHiddenItem, flushInk, dropInk, preloadMasks, inkActive, liveInk } from './ink.js';
+import { InkLayer, inkHooks, smudgeStroke, COLORS, STAMPS, drawItem, loadMusicFont, setPaperColor, setMaskReadyHandler, itemBounds, itemsInLasso, transformItem, smartMask, saveItems, loadItems, itemHit, textFont, measureTextBox, preloadAssets, PASSAGE_KINDS, setHiddenLayers, setActiveLayer, setPassagesShown, isHiddenItem, flushInk, dropInk, preloadMasks, inkActive, liveInk } from './ink.js';
 import { initPassages, loadPassages, renderPassages, markRegion, dropScorePassages, allPassages, setPriority, priorityOf, missed as passMissed, progress as passProgress, passageOf, logTempo, setPassageNote } from './passages.js';
 import { exportPicture, exportPdf, imagesToPdf } from './export.js';
 import { cutPcm, segmentsFor, segmentsLength, renderVideoCut } from './cut.js';
@@ -4009,7 +4009,7 @@ const inkSize = (tool, v) => tool === 'pen' ? 0.0007 + Math.pow(v / 10, 1.5) * 0
 const penColor = () => INK.slots[INK.slot];
 function persistInk() { S.ink = { tool: ['pen', 'hl', 'stamp'].includes(INK.tool) ? INK.tool : 'pen', finger: INK.finger, stamp: INK.stamp, erase: INK.erase, penKind: INK.penKind, recent: INK.recent, kinds: INK.kinds, eraser: INK.eraser, tape: INK.tape, shapeFill: INK.shapeFill, steady: INK.steady, slots: INK.slots, slot: INK.slot, hlSlots: INK.hlSlots, hlSlot: INK.hlSlot, pen: INK.pen, hl: INK.hl, stampStyle: INK.stampStyle, white: INK.white }; saveSettings(); }
 function styleFor(tool) {
-  if (tool === 'pen' && NBK()) { const k = INK.penKind; return INK.kinds[k] || (INK.kinds[k] = { size: ['marker', 'brush', 'water', 'paint', 'air', 'pastel', 'charcoal', 'crayon'].includes(k) ? 4 : INK.pen.size, a: INK.pen.a }); }
+  if (tool === 'pen' && NBK()) { const k = INK.penKind; return INK.kinds[k] || (INK.kinds[k] = { size: ['marker', 'brush', 'water', 'paint', 'air', 'pastel', 'charcoal', 'crayon', 'smudge'].includes(k) ? 4 : INK.pen.size, a: INK.pen.a }); }
   return tool === 'stamp' ? INK.stampStyle : tool === 'hl' ? INK.hl : INK.pen;
 }
 // the eraser's reach (page fractions); in a notebook it can be made much bigger
@@ -4249,6 +4249,7 @@ function fillInkPop() {
       const ks = INK.kinds[kd.k];
       const it = { t: 'pen', pk: kd.k, c: cur, a: 1, s: inkSize('pen', ks ? Math.min(ks.size, 8) : 4) * PEN_WIDTH[kd.k] * 3.2 * (150 / CW), p: pts };
       if (ks && typeof ks.pv === 'number') it.pv = ks.pv;
+      it.r = 1; if (kd.k === 'smudge') smudgeUnder(cv.getContext('2d'), CW * dpr, CH * dpr);
       drawItem(cv.getContext('2d'), it, CW * dpr, CH * dpr);
       b.addEventListener('click', () => { INK.penKind = kd.k; const st2 = styleFor('pen'); if (st2.c) INK.slots[INK.slot] = st2.c; else st2.c = INK.slots[INK.slot]; persistInk(); fillInkPop(); syncInkBar(); });
       pk.append(b);
@@ -4272,7 +4273,12 @@ function drawInkPreview() {
   const pts = []; for (let i = 0; i <= 40; i++) { const t = i / 40; pts.push([0.08 + 0.84 * t, 0.5 + 0.22 * Math.sin(t * Math.PI * 2), tool === 'pen' ? 0.35 + 0.5 * Math.sin(t * Math.PI) : 0.5]); }
   const pkd = tool === 'pen' && NBK() ? INK.penKind : undefined;
   const pit = { t: tool, pk: pkd, c: colorFor(tool), a: st.a, s: inkSize(tool, st.size) * (800 / W) * (pkd ? PEN_WIDTH[pkd] : 1), p: pts }; if (pkd && typeof st.pv === 'number') pit.pv = st.pv;
+  if (pkd) { pit.r = 1; if (pkd === 'smudge') smudgeUnder(g, c.width, c.height); }
   drawItem(g, pit, c.width, c.height);
+}
+// (the finger's sample: two colours side by side for it to smudge into each other)
+function smudgeUnder(g, W, H) {
+  g.save(); g.fillStyle = '#2b6fd6'; g.fillRect(W * 0.1, H * 0.18, W * 0.4, H * 0.64); g.fillStyle = '#e6b800'; g.fillRect(W * 0.5, H * 0.18, W * 0.4, H * 0.64); g.restore();
 }
 $('#inkSize').addEventListener('input', (e) => { const tool = INK.tool === 'hl' ? 'hl' : INK.tool === 'stamp' ? 'stamp' : 'pen'; styleFor(tool).size = +e.target.value; $('#inkSizeVal').textContent = e.target.value; drawInkPreview(); syncSizes(); persistInk(); });
 $('#inkAlpha').addEventListener('input', (e) => { const tool = INK.tool === 'hl' ? 'hl' : INK.tool === 'stamp' ? 'stamp' : 'pen'; styleFor(tool).a = +e.target.value / 100; $('#inkAlphaVal').textContent = e.target.value + '%'; drawInkPreview(); syncInkBar(); persistInk(); });
@@ -8722,6 +8728,20 @@ function entryAt(x, y) {
   for (const p of V.pages) { const r = p.pg.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return p; }
   return null;
 }
+// How the Pencil is held, for the real materials: p[3] how far it lies over (0 upright, from about
+// 55°, … 1 nearly flat, about 20°), p[4] which way it points (radians). Nothing when not known.
+function penAngle(p, e) {
+  let alt = e.altitudeAngle, az = e.azimuthAngle;
+  const tx = e.tiltX || 0, ty = e.tiltY || 0;
+  if (alt == null || (alt >= 1.5707 && (tx || ty))) {
+    // (nothing known, or a value no Pencil gives: left out rather than guessed)
+    if ((!tx && !ty) || Math.abs(tx) >= 85 || Math.abs(ty) >= 85) return;
+    const a = Math.tan((tx * Math.PI) / 180), b = Math.tan((ty * Math.PI) / 180);
+    alt = Math.atan2(1, Math.hypot(a, b)); az = Math.atan2(b, a);
+  }
+  if (!(alt > 0.15)) return;
+  p[3] = +clamp((0.96 - alt) / 0.61, 0, 1).toFixed(2); p[4] = +(az || 0).toFixed(2);
+}
 function relPos(entry, e, rect) {
   const r = rect || entry.inner.getBoundingClientRect();
   const [fx, fy] = fracOf(e.clientX, e.clientY, r);
@@ -8752,6 +8772,7 @@ function slurItem(a, b, path, rect) {
   return { t: 'pen', c: penColor(), a: st.a ?? 1, s: inkSize('pen', st.size) * 0.9, p: pts };
 }
 function startInk(e, entry) {
+  hideShapeEdit();   // (drawing on: the last shape's handles go)
   lastEntry = entry; inkActive();
   const tool = INK.tool;
   // markings still loading (a moment after the page opens): a pen or highlighter line is kept and
@@ -8808,7 +8829,8 @@ function startInk(e, entry) {
   const st = t === 'white' ? INK.white : styleFor(t);
   const pk = t === 'pen' && tool === 'pen' && NBK() ? INK.penKind : null;
   const item = { t, c: t === 'white' ? '#fff' : colorFor(t), a: t === 'white' ? 1 : st.a, s: inkSize(t, st.size) * (pk ? PEN_WIDTH[pk] : 1), p: [p] };
-  if (pk && pk !== 'fountain') item.pk = pk;
+  // (in a notebook, a design or a template: the real materials, brush2.js — r: 1 — and how the Pencil is held)
+  if (pk) { item.pk = pk; item.r = 1; if (pk === 'smudge') item.c = 'rgba(0,0,0,0)'; if (e.pointerType === 'pen') penAngle(item.p[0], e); }
   // (the pressure chosen for this kind of pen, when set)
   if (pk && typeof st.pv === 'number') item.pv = st.pv;
   if (tool === 'text') wordPenDown();
@@ -8821,10 +8843,21 @@ function scheduleLive() {
   if (liveRaf) return;
   liveRaf = requestAnimationFrame(() => {
     liveRaf = 0;
-    if (GS && (GS.kind === 'ink' || GS.kind === 'smart')) { drawLiveItem(GS.entry, GS.item, GS.predicted); if (GS.more) for (const it of GS.more) drawLiveItem(GS.entry, it, null, false); }
+    if (GS && GS.kind === 'ink' && GS.item.pk === 'smudge') liveSmudge(GS);
+    else if (GS && (GS.kind === 'ink' || GS.kind === 'smart')) { drawLiveItem(GS.entry, GS.item, GS.predicted); if (GS.more) for (const it of GS.more) drawLiveItem(GS.entry, it, null, false); }
     else if (GS && GS.kind === 'tape' && GS.item) drawLiveItem(GS.entry, GS.item, null);
     else if (GS && GS.kind === 'lasso') drawLasso(GS.pts);
   });
+}
+// The finger smudges the page's own markings as it goes (only the new part of its path each time);
+// kept, the line is not drawn again (it is already there).
+function liveSmudge(g) {
+  const L = g.entry && g.entry.layer; if (!L || !L.ready || L.liveOf != null) return;
+  const ctx = L.canvas.getContext('2d'), W = L.fullW, H = L.fullH;
+  L.prep(ctx);
+  g.smudge = smudgeStroke(ctx, g.item.p.map((q) => [q[0] * W, q[1] * H, q[2]]), Math.max(1, g.item.s * W), SMUDGE, g.smudge);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  g.item._drawn = true;
 }
 function moveInk(e) {
   inkActive();
@@ -8843,7 +8876,7 @@ function moveInk(e) {
   if (GS.kind === 'lasso') { for (const ev of list) { GS.pts.push([ev.clientX, ev.clientY]); GS.rel.push(relPos(GS.entry, ev, GS.rect)); } scheduleLive(); return; }
   if (GS.kind === 'tape' && GS.slur) { const p = relPos(GS.entry, e, GS.rect); GS.path.push([p[0], p[1]]); GS.item = slurItem(GS.a, [p[0], p[1]], GS.path, GS.rect); scheduleLive(); return; }
   if (GS.kind === 'tape') { const p = relPos(GS.entry, e, GS.rect); GS.item.x1 = +p[0].toFixed(4); GS.item.y1 = +p[1].toFixed(4); scheduleLive(); return; }
-  if (GS.straight && GS.straight.shape) return;
+  if (GS.straight && GS.straight.shape) { if (GS.straight.geo) shapeDrag(GS, relPos(GS.entry, e, GS.rect)); return; }
   if (GS.kind === 'ink' && GS.ruler) { rulerMove(GS, e); GS.predicted = null; scheduleLive(); return; }
   const pts = GS.item.p;
   for (const ev of list) {
@@ -8852,6 +8885,7 @@ function moveInk(e) {
     if (Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) < 0.00025) continue;
     // calm the pressure a little: Pencil pressure is noisy at the start of a stroke
     p[2] = last[2] + (p[2] - last[2]) * 0.45;
+    if (GS.item.r && ev.pointerType === 'pen') penAngle(p, ev);
     // steady hand: the line follows the Pencil on a short string, so wobbles smooth out
     if (INK.steady && GS.kind === 'ink' && GS.item.t === 'pen') { GS.rawLast = [p[0], p[1]]; const f = 1 - INK.steady * 0.082; p[0] = last[0] + (p[0] - last[0]) * f; p[1] = last[1] + (p[1] - last[1]) * f; }
     pts.push(p);
@@ -8890,14 +8924,120 @@ function watchHold(g, e) {
       const shp = recogniseShape(px); if (!shp) return;
       const pr = clamp(pts.reduce((m, q) => m + q[2], 0) / pts.length, 0.35, 0.65);
       g.item.p = shp.pts.map((q) => [q[0] / PS[0], q[1] / PS[1], pr]); g.item.sh = 1; if (NBK() && INK.shapeFill) g.item.fill = 1;
-      g.straight = { shape: shp.kind }; g.predicted = null; scheduleLive();
-      inkHint({ ellipse: 'Circle', rect: 'Rectangle', triangle: 'Triangle' }[shp.kind], 900);
+      g.straight = { shape: shp.kind }; g.predicted = null;
+      // (in a notebook: the shape's corners are kept, so it can still be pulled bigger, turned, and
+      // changed by its corners after the Pencil lifts; nearly square or nearly round becomes exactly so)
+      let name = { ellipse: 'Circle', rect: 'Rectangle', triangle: 'Triangle' }[shp.kind];
+      if (NBK() && shp.v) {
+        const geo = neatGeo({ k: shp.kind, v: shp.v.map((q) => [q[0], q[1]]) });
+        if (geo.k === 'rect' && geo.square) name = 'Square';
+        if (geo.k === 'ellipse' && !geo.round) name = 'Ellipse';
+        g.straight = { shape: shp.kind, geo, base: geo, at: [b[0] * PS[0], b[1] * PS[1]], pr, PS };
+        g.item.p = geoPoints(geo).map((q) => [q[0] / PS[0], q[1] / PS[1], pr]);
+      }
+      scheduleLive();
+      inkHint(name, 900);
       return;
     }
     g.straight = { a: [a[0], a[1]], pr: pts.reduce((m, p) => m + p[2], 0) / pts.length };
     straightLine(g, b); g.predicted = null; scheduleLive();
   }, 650);
 }
+// ---------- shapes that stay shapes ----------
+// A shape is kept as its corners (page pixels while it is made, page fractions after): a rectangle's
+// or a triangle's corners, an ellipse's middle and the ends of its two half-axes.
+function neatGeo(geo) {
+  const v = geo.v;
+  if (geo.k === 'ellipse') {
+    const c = v[0], rx = Math.hypot(v[1][0] - c[0], v[1][1] - c[1]), ry = Math.hypot(v[2][0] - c[0], v[2][1] - c[1]);
+    if (Math.abs(rx - ry) / Math.max(rx, ry, 1) < 0.14) { const r = (rx + ry) / 2; return { k: 'ellipse', round: true, v: [c, [c[0] + r, c[1]], [c[0], c[1] + r]] }; }
+    return geo;
+  }
+  if (geo.k === 'rect') {
+    // an upright rectangle with nearly equal sides: a square, about the same middle
+    const xs = v.map((q) => q[0]), ys = v.map((q) => q[1]), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+    const upright = v.every((q, i) => { const n = v[(i + 1) % 4]; return Math.abs(q[0] - n[0]) < 1 || Math.abs(q[1] - n[1]) < 1; });
+    if (upright && Math.abs(w - h) / Math.max(w, h, 1) < 0.12) { const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2, a = (w + h) / 4; return { k: 'rect', square: true, v: [[cx - a, cy - a], [cx + a, cy - a], [cx + a, cy + a], [cx - a, cy + a]] }; }
+  }
+  return geo;
+}
+// the outline of a shape, as points along it (closed shapes come back to where they began)
+function geoPoints(geo) {
+  const v = geo.v;
+  if (geo.k === 'ellipse') {
+    const c = v[0], a = [v[1][0] - c[0], v[1][1] - c[1]], b = [v[2][0] - c[0], v[2][1] - c[1]], out = [];
+    for (let i = 0; i <= 72; i++) { const t = (i / 72) * Math.PI * 2; out.push([c[0] + a[0] * Math.cos(t) + b[0] * Math.sin(t), c[1] + a[1] * Math.cos(t) + b[1] * Math.sin(t)]); }
+    return out;
+  }
+  const poly = geo.k === 'line' ? v : [...v, v[0]], out = [];
+  for (let i = 1; i < poly.length; i++) {
+    const a = poly[i - 1], b = poly[i], n = geo.k === 'line' ? 13 : 16;
+    for (let k = 0; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  }
+  out.push(poly[poly.length - 1]);
+  return out;
+}
+const geoMid = (geo) => geo.k === 'ellipse' ? geo.v[0] : [geo.v.reduce((m, q) => m + q[0], 0) / geo.v.length, geo.v.reduce((m, q) => m + q[1], 0) / geo.v.length];
+// Still holding after the shape became clean: moving the Pencil makes it bigger or smaller and turns
+// it about its middle (nearly level stays level).
+function shapeDrag(g, p) {
+  const S0 = g.straight, PS = S0.PS, q = [p[0] * PS[0], p[1] * PS[1]], c = geoMid(S0.base);
+  const v0 = [S0.at[0] - c[0], S0.at[1] - c[1]], v1 = [q[0] - c[0], q[1] - c[1]], l0 = Math.hypot(...v0), l1 = Math.hypot(...v1);
+  if (l0 < 8 || l1 < 4) return;
+  const k = clamp(l1 / l0, 0.15, 6);
+  let ang = Math.atan2(v1[1], v1[0]) - Math.atan2(v0[1], v0[0]);
+  ang -= Math.round(ang / (Math.PI * 2)) * Math.PI * 2;
+  if (Math.abs(ang) < 0.12) ang = 0;
+  const cs = Math.cos(ang) * k, sn = Math.sin(ang) * k;
+  const geo = { ...S0.base, v: S0.base.v.map((u) => [c[0] + (u[0] - c[0]) * cs - (u[1] - c[1]) * sn, c[1] + (u[0] - c[0]) * sn + (u[1] - c[1]) * cs]) };
+  S0.geo = geo;
+  g.item.p = geoPoints(geo).map((u) => [u[0] / PS[0], u[1] / PS[1], S0.pr]);
+  scheduleLive();
+}
+// After the Pencil lifts: round handles on the shape's corners (an ellipse's: the ends of its axes;
+// a line's: its ends). Pull one and the shape changes; they go away when you draw on, tap somewhere
+// else, or leave the page.
+let SE = null;
+const SMUDGE = 0.7;   // (how much the finger carries: the same here and in ink.js)
+function showShapeEdit(entry, item, geo, pr) {
+  hideShapeEdit();
+  const L = entry.layer; if (!L) return;
+  const handles = geo.k === 'ellipse' ? [1, 2, -1, -2] : geo.v.map((_, i) => i);
+  SE = { entry, item, geo, pr, hs: [] };
+  const at = (h) => { const g2 = SE.geo, v = g2.v; if (g2.k !== 'ellipse') return v[h]; const c = v[0], u = v[Math.abs(h)], sg = h > 0 ? 1 : -1; return [c[0] + (u[0] - c[0]) * sg, c[1] + (u[1] - c[1]) * sg]; };
+  const place = () => {
+    if (!SE) return;
+    if (!entry.inner.isConnected || !L.items.includes(SE.item) || !document.querySelector('#stage').classList.contains('inking')) { hideShapeEdit(); return; }
+    const r = entry.inner.getBoundingClientRect();
+    SE.hs.forEach((d, i) => { const q = at(handles[i]), s2 = screenOf(q[0], q[1], r); d.style.transform = `translate(${s2[0]}px, ${s2[1]}px)`; });
+    SE.raf = requestAnimationFrame(place);
+  };
+  handles.forEach((h) => {
+    const d = el('div', 'shape-handle'); d.setAttribute('aria-label', tr('Corner'));
+    d.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); e.preventDefault(); try { d.setPointerCapture(e.pointerId); } catch {}
+      SE.drag = { h, before: L.items.slice() };
+    });
+    d.addEventListener('pointermove', (e) => {
+      if (!SE || !SE.drag || SE.drag.h !== h) return;
+      e.stopPropagation();
+      const r = entry.inner.getBoundingClientRect(), q = fracOf(e.clientX, e.clientY, r), g2 = SE.geo;
+      const v = g2.v.map((u) => u.slice());
+      if (g2.k === 'ellipse') { const c = v[0], sg = h > 0 ? 1 : -1; v[Math.abs(h)] = [c[0] + (q[0] - c[0]) * sg, c[1] + (q[1] - c[1]) * sg]; } else v[h] = q;
+      SE.geo = { ...g2, v };
+      const i = L.items.indexOf(SE.item); if (i < 0) { hideShapeEdit(); return; }
+      const it = { ...SE.item, p: geoPoints(SE.geo).map((u) => [+u[0].toFixed(5), +u[1].toFixed(5), SE.pr]) };
+      L.items = L.items.map((x, j) => (j === i ? it : x)); SE.item = it;
+      L.redraw();
+    });
+    const up = (e) => { if (!SE || !SE.drag || SE.drag.h !== h) return; e.stopPropagation(); const b0 = SE.drag.before; SE.drag = null; L.save(); pushUndo(L.key, b0, L.items.slice()); };
+    d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
+    document.body.append(d); SE.hs.push(d);
+  });
+  place();
+}
+function hideShapeEdit() { if (!SE) return; cancelAnimationFrame(SE.raf); for (const d of SE.hs) d.remove(); SE = null; }
+window.__shapeEdit = () => (SE ? { k: SE.geo.k, n: SE.hs.length } : null);   // (tests)
 function straightLine(g, end) {
   const r = g.rect, a = g.straight.a;
   let bx = end[0], by = end[1];
@@ -9450,7 +9590,7 @@ function endInk(cancelled) {
   if (g) clearTimeout(g.holdT);
   cancelAnimationFrame(liveRaf); liveRaf = 0; clearLive(); hideEraserDot();
   if (!g) return;
-  if (cancelled) return;
+  if (cancelled) { if (g.item && g.item._drawn && g.entry && g.entry.layer) g.entry.layer.redraw(); return; }
   // the steadied line catches up with where the Pencil lifted
   if (g.kind === 'ink' && g.rawLast && !g.straight && g.item && g.item.p.length) {
     const pts = g.item.p, l = pts[pts.length - 1];
@@ -9505,9 +9645,16 @@ function endInk(cancelled) {
     return;
   }
   const done = g.item;
-  done.p = done.p.map((p) => [+p[0].toFixed(5), +p[1].toFixed(5), +p[2].toFixed(2)]);
+  if (done.pk === 'smudge' && done._drawn) liveSmudge(g);   // (the last bit of its path)
+  done.p = done.p.map((p) => p.length > 3 ? [+p[0].toFixed(5), +p[1].toFixed(5), +p[2].toFixed(2), +(p[3] ?? 0).toFixed(2), +(p[4] ?? 0).toFixed(2)] : [+p[0].toFixed(5), +p[1].toFixed(5), +p[2].toFixed(2)]);
   if (!L.ready) { L.commit(done); L.loaded.then(() => pushUndo(L.key, L.items.filter((x) => x !== done), L.items.slice())); return; }
   L.commit(done);
+  // (a clean shape or a straight line in a notebook: handles to change it, now it is down)
+  if (NBK() && done.t === 'pen' && g.straight && !g.ruler) {
+    const S0 = g.straight;
+    if (S0.geo) showShapeEdit(g.entry, done, { ...S0.geo, v: S0.geo.v.map((q) => [q[0] / S0.PS[0], q[1] / S0.PS[1]]) }, S0.pr);
+    else if (S0.a && done.p.length > 1) { const z = done.p[done.p.length - 1]; showShapeEdit(g.entry, done, { k: 'line', v: [[S0.a[0], S0.a[1]], [z[0], z[1]]] }, clamp(S0.pr, 0.35, 0.65)); }
+  }
   // (the staff ruler's other four lines)
   if (g.more) for (const it of g.more) { it.p = it.p.map((p) => [+p[0].toFixed(5), +p[1].toFixed(5), +p[2].toFixed(2)]); L.commit(it); }
   pushUndo(L.key, g.before, L.items.slice());
