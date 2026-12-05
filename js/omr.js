@@ -1741,13 +1741,14 @@ function readStaff(s, ctx, header) {
   const yTop = (x) => Math.round(yAt(s, 8, x)), yBot = (x) => Math.round(yAt(s, 0, x));
   for (let x = Math.round(s.x0); x <= Math.round(s.x1); x++) {
     const cover = (xx) => { const a = yTop(xx), z = yBot(xx); let n = 0; for (let y = a; y <= z; y++) n += B[y * w + xx] || 0; return n / (z - a + 1); };
-    if (cover(x) < 0.9) continue;
-    let e = x; while (e + 1 <= s.x1 && cover(e + 1) >= 0.9) e++;
+    const CV = globalThis.__barCover ?? 0.9;
+    if (cover(x) < CV) continue;
+    let e = x; while (e + 1 <= s.x1 && cover(e + 1) >= CV) e++;
     const width = e - x + 1, cx = (x + e) / 2;
     // a barline stands alone: just beside it the staff is empty (unlike the digits of a time signature)
     const side = (xx) => { const a = yTop(xx), z = yBot(xx); let n = 0; for (let y = a; y <= z; y++) n += C[y * w + xx] || 0; return n / (z - a + 1); };
     const beside = Math.min(side(Math.round(x - sp * 0.22)), side(Math.round(e + sp * 0.22)));
-    if (beside > 0.45) { barLog(ctx, { x, why: 'beside', beside }); x = e + 1; continue; }
+    if (beside > 0.45) { barLog(ctx, { st: Math.round(s.top), x, why: 'beside', beside }); x = e + 1; continue; }
     // and straight: hardly anything joins it sideways (digits and clefs have strokes off their sides)
     {
       const a0 = yTop(cx), z0 = yBot(cx); let wide = 0, tot = 0;
@@ -1755,7 +1756,7 @@ function readStaff(s, ctx, header) {
         let l = x, r = e; while (l > 0 && C[y * w + l - 1]) l--; while (r < w - 1 && C[y * w + r + 1]) r++;
         tot++; if (r - l + 1 > (e - x + 1) + sp * 0.35) wide++;
       }
-      if (tot && wide / tot > 0.3) { barLog(ctx, { x, why: 'wide', r: wide / tot }); x = e + 1; continue; }
+      if (tot && wide / tot > (globalThis.__barWide ?? 0.3)) { barLog(ctx, { st: Math.round(s.top), x, why: 'wide', r: wide / tot }); x = e + 1; continue; }
     }
     const stemOfHead = heads.some((hd) => hd.stem && Math.abs(hd.stem.x - cx) < sp * 0.45);
     // a stem from the top line to the bottom line looks like a barline, but has a head (or a beam)
@@ -1772,7 +1773,7 @@ function readStaff(s, ctx, header) {
       return tot && tt && t / tt > 0.4 ? n / tot : 0;
     };
     const capped = [yTop(cx), yBot(cx)].some((y) => blobAt(y, 1) > 0.6 || blobAt(y, -1) > 0.6);
-    if (capped) { barLog(ctx, { x, why: 'capped' }); x = e + 1; continue; }
+    if (capped) { barLog(ctx, { st: Math.round(s.top), x, why: 'capped' }); x = e + 1; continue; }
     const ya = yTop(cx), yb = yBot(cx);
     let up = 0; while (ya - up - 1 > 0 && (B[(ya - up - 1) * w + Math.round(cx)])) up++;
     let dn = 0; while (yb + dn + 1 < h && (B[(yb + dn + 1) * w + Math.round(cx)])) dn++;
@@ -1785,12 +1786,13 @@ function readStaff(s, ctx, header) {
     if (!stemOfHead && shaped) bars.push({ x: cx, w: width, thick: width > sp * 0.3, run: !!(toPrev || toNext) });
     // (the 'head' whose stem it seemed to be may turn out to be part of a time signature or a clef
     // just after it: decided once those are read)
-    else if (shaped && stemOfHead) { pendingBars.push({ x: cx, w: width, thick: width > sp * 0.3, by: heads.filter((hd) => hd.stem && Math.abs(hd.stem.x - cx) < sp * 0.45) }); x = e + 1; continue; }
-    else barLog(ctx, { x, why: 'ends', stemOfHead, width, up: up / sp, dn: dn / sp, toPrev, toNext });
+    else if (shaped && stemOfHead) { pendingBars.push({ x: cx, w: width, thick: width > sp * 0.3, y0: ya - up, y1: yb + dn, by: heads.filter((hd) => hd.stem && Math.abs(hd.stem.x - cx) < sp * 0.45) }); x = e + 1; continue; }
+    else barLog(ctx, { st: Math.round(s.top), x, why: 'ends', stemOfHead, width, up: up / sp, dn: dn / sp, toPrev, toNext });
     x = e + 1;
   }
   const merged = [];
   for (const b of bars) { const l = merged[merged.length - 1]; if (l && b.x - l.x < sp * 1.0) { l.x = b.x; l.w += b.w; l.double = true; l.thick = l.thick || b.thick; } else merged.push({ ...b }); }
+  if (globalThis.__barDbg) console.log('DBG barsFound', Math.round(s.top), JSON.stringify(merged.map((b) => Math.round(b.x))), 'pending', JSON.stringify(pendingBars.map((b) => Math.round(b.x))));
   // repeat dots beside thick barlines
   for (const b of merged) {
     const dotAt = (x) => [3, 5].every((p) => { const y = Math.round(yAt(s, p, x)); let n = 0; for (let dx = -sp * 0.25; dx <= sp * 0.25; dx++) n += C[y * w + Math.round(x + dx)] || 0; return n >= sp * 0.2; });
@@ -2555,6 +2557,25 @@ function readStaff(s, ctx, header) {
     if (mi >= 0) { merged[mi].x = Math.max(twin.x, pb.x); merged[mi].double = true; merged[mi].w += pb.w; }
     else { merged.push({ x: Math.max(pb.x, twin.x), w: pb.w + twin.w, thick: pb.thick || twin.thick, double: true }); merged.sort((a, b2) => a.x - b2.x); }
   }
+  // (a stem ends at its head: a stroke from the top line to the bottom one whose 'heads' all sit away
+  // from both its ends — the tip of an eighth's flag curled down against the barline, taken for a head
+  // with the barline for its stem — is a barline, and those 'heads' were ink of the flag)
+  if (globalThis.__pendReach ?? 1) for (const pb of pendingBars) {
+    if (pb.done || !pb.by.length || pb.y0 === undefined) continue;
+    // (a head is a full oval beside its stem, about a space wide on rows through its middle, or half a
+    // space on some row for a hollow head seen off its middle; the tip of a flag is thin on every row)
+    const runLeft = (y) => { const yy = Math.round(y); let x = Math.round(pb.x - pb.w / 2) - 1, n = 0; while (x > 0 && !C[yy * w + x] && n < sp * 0.25) { x--; n++; } let r = 0; while (x > 0 && C[yy * w + x]) { x--; r++; } return r; };
+    const runRight = (y) => { const yy = Math.round(y); let x = Math.round(pb.x + pb.w / 2) + 1, n = 0; while (x < w - 1 && !C[yy * w + x] && n < sp * 0.25) { x++; n++; } let r = 0; while (x < w - 1 && C[yy * w + x]) { x++; r++; } return r; };
+    const oval = (hd) => { const side = hd.cx < pb.x ? runLeft : runRight; const rs = [-0.2, 0, 0.2, 0.4].map((d) => side(hd.cy + d * sp)); return Math.min(...rs.slice(0, 3)) >= sp * 0.6 || Math.max(...rs) >= sp * 0.5; };
+    // (the tip of a flag is the note's before the barline: always on its left, inside the staff; a head
+    // on its right, or on or past the outer lines, is a note's)
+    const reach = (hd) => hd.cx > pb.x || hd.p >= 8 || hd.p <= 0 || oval(hd) || hd.cy < pb.y0 - sp * 0.2 || hd.cy > pb.y1 + sp * 0.2;
+    if (globalThis.__barDbg) console.log('DBG oval', Math.round(s.top), Math.round(pb.x), JSON.stringify(pb.by.map((hd) => [hd.cx < pb.x ? 'L' : 'R', ...[-0.2, 0, 0.2].map((d) => +(((hd.cx < pb.x ? runLeft : runRight)(hd.cy + d * sp)) / sp).toFixed(2))])));
+    if (globalThis.__barDbg) console.log('DBG pend', Math.round(s.top), Math.round(pb.x), Math.round(pb.y0), Math.round(pb.y1), JSON.stringify(pb.by.map((hd) => [Math.round(hd.cx), Math.round(hd.cy), hd.p, hd.stem && Math.round(hd.stem.x), hd.stem && [Math.round(hd.stem.y0 ?? -1), Math.round(hd.stem.y1 ?? -1)]])));
+    if (pb.by.some(reach) || merged.some((b) => Math.abs(b.x - pb.x) < sp * 1.0)) continue;
+    for (const hd of pb.by) { const i = heads.indexOf(hd); if (i >= 0 && Math.abs(hd.cx - pb.x) < sp * 0.8) heads.splice(i, 1); }
+    pb.done = true; merged.push({ x: pb.x, w: pb.w, thick: pb.thick }); merged.sort((a, b2) => a.x - b2.x);
+  }
   for (const pb of pendingBars) {
     if (pb.done) continue;
     if (pb.by.length && pb.by.every((hd) => heads.includes(hd)) && bareBy(pb) && !merged.some((b) => Math.abs(b.x - pb.x) < sp * 1.0)) {
@@ -2739,15 +2760,21 @@ function readStaff(s, ctx, header) {
       const barLine = (q) => (globalThis.__multiDbl ?? 1) && q.w < sp * 0.6 && Math.abs(q.y0 - yAt(s, 8, q.x0)) < sp * 0.35 && Math.abs(q.y1 - yAt(s, 0, q.x0)) < sp * 0.35 && (q.x0 - a < sp * 1.6 || z - q.x1 < sp * 1.6);
       { const st = compsC.find((q) => q.x0 > a + sp * 0.3 && q.x1 < z - sp * 0.3 && q.h > sp * 2.5 && q.y1 > yAt(s, 8, q.x0) && q.y0 < yAt(s, 0, q.x0) && !barLine(q)); if (st) { W('stem ' + [st.x0, st.x1, st.y0, st.y1, (st.w / sp).toFixed(2), (st.h / sp).toFixed(2), yAt(s, 8, st.x0).toFixed(0), yAt(s, 0, st.x0).toFixed(0)].join(' ')); continue; } }
       // (rest-like ink in the staff's middle: something is printed there)
-      const inks = compsC.filter((q) => q.x0 > a + sp * 0.3 && q.x1 < z - sp * 0.3 && Math.abs(pAt(s, (q.y0 + q.y1) / 2, (q.x0 + q.x1) / 2) - 4) < 2.5 && q.h > sp * 0.35 && q.w > sp * 0.25);
+      // (a rest printed high — lifted for a second voice, or by the engraver, up to the top line and
+      // just above it — is still the bar's rest: looked for there too)
+      const HI = globalThis.__multiHigh ?? 1;
+      const inks = compsC.filter((q) => { const pp = pAt(s, (q.y0 + q.y1) / 2, (q.x0 + q.x1) / 2); return q.x0 > a + sp * 0.3 && q.x1 < z - sp * 0.3 && (Math.abs(pp - 4) < 2.5 || (HI && pp >= 6.5 && pp <= 10.5 && q.h < sp * 2.2 && q.h > sp * 0.45 && q.w < sp * 3)) && q.h > sp * 0.35 && q.w > sp * 0.25; });
       if (!inks.length) { W('no ink'); continue; }
       // (a bar with nothing read in it but rest-like ink — a short block, a thick bar — is still a bar:
       // at least one bar of rest, when its number cannot be read)
       const bare = (globalThis.__bareRest ?? 1) && !rests.some((r) => r.cx > a && r.cx < z);
       const im = (Math.min(...inks.map((q) => q.x0)) + Math.max(...inks.map((q) => q.x1))) / 2;
       const one1 = () => { if (bare) { rests.push({ x: Math.round(im - sp), t: 1, cx: im, w: sp * 2, dots: 0, full: true, multi: 1 }); W('bare rest'); } };
-      let ds = compsC.filter((q) => { const qc = (q.x0 + q.x1) / 2, top = yAt(s, 8, qc); return qc > a + (z - a) * 0.2 && qc < z - (z - a) * 0.2 && q.y1 < top - sp * 0.25 && q.y0 > top - sp * 3.5 && q.h > sp * 0.9 && q.h < sp * 2.6 && q.w < sp * 3.4 && ctx.staffOf((q.y0 + q.y1) / 2, qc) === s; }).sort((p1, p2) => p1.x0 - p2.x0);
+      // (the number stands over the rest: over the staff, or over the rest when it is printed high)
+      const inkTop = HI ? Math.min(...inks.map((q) => q.y0)) : Infinity;
+      let ds = compsC.filter((q) => { if (inks.includes(q)) return false; const qc = (q.x0 + q.x1) / 2, top = Math.min(yAt(s, 8, qc) - sp * 0.25, inkTop + 1); return qc > a + (z - a) * 0.2 && qc < z - (z - a) * 0.2 && q.y1 < top && q.y0 > top - sp * 3.75 && q.h > sp * 0.9 && q.h < sp * 2.6 && q.w < sp * 3.4 && ctx.staffOf((q.y0 + q.y1) / 2, qc) === s; }).sort((p1, p2) => p1.x0 - p2.x0);
       // (only the row of print nearest the staff: a tempo mark above the number is no part of it)
+      if (globalThis.__multiDbg) console.log('DBG multiInk', Math.round(a), 'top8', Math.round(yAt(s, 8, m)), 'inks', JSON.stringify(inks.map((q) => [q.x0, q.y0, q.x1, q.y1])), 'above', JSON.stringify(compsC.filter((q) => (q.x0 + q.x1) / 2 > a && (q.x0 + q.x1) / 2 < z && q.y1 < yAt(s, 8, m) + sp && q.y1 > yAt(s, 8, m) - sp * 7).map((q) => [q.x0, q.y0, q.x1, q.y1, +(q.h / sp).toFixed(2), +(q.w / sp).toFixed(2)])));
       if ((globalThis.__multiRow ?? 1) && ds.length) { const low = Math.max(...ds.map((q) => q.y1)); ds = ds.filter((q) => q.y1 > low - sp * 0.6); }
       // (more print than a number: only what stands right over the rest — a tempo mark run into it)
       if (ds.length > 2 && (globalThis.__multiNear ?? 1)) { const nr = ds.filter((q) => Math.abs((q.x0 + q.x1) / 2 - im) < sp * 1.3); if (nr.length >= 1 && nr.length <= 2) ds = nr; }
