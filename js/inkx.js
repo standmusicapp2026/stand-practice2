@@ -346,16 +346,16 @@ export function recogniseShape(pts) {
   if (err < 0.12 || corners > 6) {
     const n = 64, out = [];
     for (let i = 0; i <= n; i++) { const t = (i / n) * Math.PI * 2; out.push([cx + Math.cos(t) * w / 2, cy + Math.sin(t) * h / 2]); }
-    return { kind: 'ellipse', pts: out };
+    return { kind: 'ellipse', pts: out, v: [[cx, cy], [cx + w / 2, cy], [cx, cy + h / 2]] };
   }
   if (corners === 4 || corners === 5) {
     // nearly level sides: an upright rectangle
     const c = poly.slice(0, 4);
     const level = c.every((p, i) => { const q = c[(i + 1) % 4]; const ang = Math.abs(Math.atan2(q[1] - p[1], q[0] - p[0])) * 180 / Math.PI; return Math.min(ang % 90, 90 - (ang % 90)) < 14; });
     const quad = level ? [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] : c;
-    return { kind: 'rect', pts: densify([...quad, quad[0]]) };
+    return { kind: 'rect', pts: densify([...quad, quad[0]]), v: quad };
   }
-  if (corners === 3) { const t = poly.slice(0, 3); return { kind: 'triangle', pts: densify([...t, t[0]]) }; }
+  if (corners === 3) { const t = poly.slice(0, 3); return { kind: 'triangle', pts: densify([...t, t[0]]), v: t }; }
   return null;
 }
 function densify(poly) {

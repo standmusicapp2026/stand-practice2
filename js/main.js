@@ -3188,7 +3188,63 @@ window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTi
 // line, sliders.js)
 // (dragged, the page bar holds a little on a bookmarked page, with a click felt in the hand)
 const SCRUB = { last: 0 };
+// In a set or a practice session the page bar is the whole set: its pages one after another, piece
+// after piece, a dot where each piece begins (the score's own bookmarks are not shown: they belong to
+// the whole score, not to the part of it in the set). Dragged within the piece on show it turns its
+// pages; let go on another piece, that piece opens.
+function runSegs() {
+  // (never before the app is fully up: the page bar can be set before the sets are)
+  let on = false; try { on = RUN.on && RUN.items.length > 0; } catch { return null; }
+  if (!on) return null;
+  let at = 0;
+  return RUN.items.map((it, idx) => { const n = it.orig !== undefined ? 1 : Math.max(1, (it.b ?? it.a) - it.a + 1); const sg = { idx, sid: it.sid, n, start: at }; at += n; return sg; });
+}
+function runBar(dots) {
+  const segs = runSegs(); if (!segs) return false;
+  const T = segs[segs.length - 1].start + segs[segs.length - 1].n, cur = segs[RUN.idx], r = runRange();
+  const range = $('#pageRange'); range.max = Math.max(2, T);
+  if (cur && !SCRUB.run) range.value = cur.start + 1 + (r ? clamp(V.page - r[0], 0, cur.n - 1) : 0);
+  $('#pageScrub').hidden = T < 2;
+  // (on a narrow screen the bar keeps clear of the set's pill: shorter, from the left)
+  requestAnimationFrame(runScrubFit);
+  const starts = segs.filter((sg, i) => i === 0 || sg.sid !== segs[i - 1].sid).map((sg) => sg.start);
+  const key = 'run:' + T + ':' + starts.join(',');
+  if (dots.dataset.k === key) return true;
+  dots.dataset.k = key; dots.textContent = '';
+  for (const st of starts) { const d = el('i', 'bm-dot'); d.style.setProperty('--f', String(T > 1 ? st / (T - 1) : 0)); dots.append(d); }
+  return true;
+}
+function runScrubFit() {
+  const sc = $('#pageScrub'), pb = $('#runBar');
+  sc.style.left = sc.style.width = sc.style.transform = '';
+  let on = false; try { on = RUN.on; } catch {}
+  if (!on || !pb || $('#runPill').hidden) return;
+  const a = sc.getBoundingClientRect(), b = pb.getBoundingClientRect();
+  if (!b.width || a.right <= b.left - 8 || a.bottom <= b.top || a.top >= b.bottom) return;
+  const L = 14, W = b.left - 12 - L;
+  if (W < 120) return;
+  sc.style.left = L + 'px'; sc.style.transform = 'none'; sc.style.width = W + 'px';
+}
+function runScrub(input, done) {
+  const segs = runSegs(); if (!segs) return;
+  const T = segs[segs.length - 1].start + segs[segs.length - 1].n;
+  let v = +input.value;
+  // (held a little on the start of a piece, with a click felt in the hand, like a bookmark)
+  const starts = segs.filter((sg, i) => i === 0 || sg.sid !== segs[i - 1].sid).map((sg) => sg.start + 1);
+  const per = (input.getBoundingClientRect().width - 26) / Math.max(1, T - 1);
+  let best = null; for (const st of starts) { const d = Math.abs(st - v) * per; if (d <= 9 && (!best || d < best.d)) best = { d, v: st }; }
+  if (best && best.v !== v) { v = best.v; input.value = v; }
+  if (best && best.v === v && SCRUB.last !== v) tickHand();
+  SCRUB.last = v;
+  const sg = segs.find((x) => v - 1 >= x.start && v - 1 < x.start + x.n) || segs[segs.length - 1];
+  if (sg.idx === RUN.idx) { const r = runRange(); if (r) goTo(clamp(r[0] + v - 1 - sg.start, r[0], r[1]), false); SCRUB.run = !done; return; }
+  // another piece: it opens when the bar is let go (not at every step of the drag)
+  SCRUB.run = !done;
+  if (done) { SCRUB.run = false; runGo(sg.idx); }
+}
+$('#pageRange').addEventListener('change', (e) => { if (runSegs()) runScrub(e.target, true); });
 $('#pageRange').addEventListener('input', (e) => {
+  if (runSegs()) { runScrub(e.target, false); return; }
   let v = +e.target.value;
   const list = (V.score && V.score.bookmarks) || [], n = V.doc ? V.doc.pages : 1;
   if (list.length && n > 1) {
@@ -8752,6 +8808,7 @@ function slurItem(a, b, path, rect) {
   return { t: 'pen', c: penColor(), a: st.a ?? 1, s: inkSize('pen', st.size) * 0.9, p: pts };
 }
 function startInk(e, entry) {
+  hideShapeEdit();   // (drawing on: the last shape's handles go)
   lastEntry = entry; inkActive();
   const tool = INK.tool;
   // markings still loading (a moment after the page opens): a pen or highlighter line is kept and
@@ -8843,7 +8900,7 @@ function moveInk(e) {
   if (GS.kind === 'lasso') { for (const ev of list) { GS.pts.push([ev.clientX, ev.clientY]); GS.rel.push(relPos(GS.entry, ev, GS.rect)); } scheduleLive(); return; }
   if (GS.kind === 'tape' && GS.slur) { const p = relPos(GS.entry, e, GS.rect); GS.path.push([p[0], p[1]]); GS.item = slurItem(GS.a, [p[0], p[1]], GS.path, GS.rect); scheduleLive(); return; }
   if (GS.kind === 'tape') { const p = relPos(GS.entry, e, GS.rect); GS.item.x1 = +p[0].toFixed(4); GS.item.y1 = +p[1].toFixed(4); scheduleLive(); return; }
-  if (GS.straight && GS.straight.shape) return;
+  if (GS.straight && GS.straight.shape) { if (GS.straight.geo) shapeDrag(GS, relPos(GS.entry, e, GS.rect)); return; }
   if (GS.kind === 'ink' && GS.ruler) { rulerMove(GS, e); GS.predicted = null; scheduleLive(); return; }
   const pts = GS.item.p;
   for (const ev of list) {
@@ -8890,14 +8947,119 @@ function watchHold(g, e) {
       const shp = recogniseShape(px); if (!shp) return;
       const pr = clamp(pts.reduce((m, q) => m + q[2], 0) / pts.length, 0.35, 0.65);
       g.item.p = shp.pts.map((q) => [q[0] / PS[0], q[1] / PS[1], pr]); g.item.sh = 1; if (NBK() && INK.shapeFill) g.item.fill = 1;
-      g.straight = { shape: shp.kind }; g.predicted = null; scheduleLive();
-      inkHint({ ellipse: 'Circle', rect: 'Rectangle', triangle: 'Triangle' }[shp.kind], 900);
+      g.straight = { shape: shp.kind }; g.predicted = null;
+      // (in a notebook: the shape's corners are kept, so it can still be pulled bigger, turned, and
+      // changed by its corners after the Pencil lifts; nearly square or nearly round becomes exactly so)
+      let name = { ellipse: 'Circle', rect: 'Rectangle', triangle: 'Triangle' }[shp.kind];
+      if (NBK() && shp.v) {
+        const geo = neatGeo({ k: shp.kind, v: shp.v.map((q) => [q[0], q[1]]) });
+        if (geo.k === 'rect' && geo.square) name = 'Square';
+        if (geo.k === 'ellipse' && !geo.round) name = 'Ellipse';
+        g.straight = { shape: shp.kind, geo, base: geo, at: [b[0] * PS[0], b[1] * PS[1]], pr, PS };
+        g.item.p = geoPoints(geo).map((q) => [q[0] / PS[0], q[1] / PS[1], pr]);
+      }
+      scheduleLive();
+      inkHint(name, 900);
       return;
     }
     g.straight = { a: [a[0], a[1]], pr: pts.reduce((m, p) => m + p[2], 0) / pts.length };
     straightLine(g, b); g.predicted = null; scheduleLive();
   }, 650);
 }
+// ---------- shapes that stay shapes ----------
+// A shape is kept as its corners (page pixels while it is made, page fractions after): a rectangle's
+// or a triangle's corners, an ellipse's middle and the ends of its two half-axes.
+function neatGeo(geo) {
+  const v = geo.v;
+  if (geo.k === 'ellipse') {
+    const c = v[0], rx = Math.hypot(v[1][0] - c[0], v[1][1] - c[1]), ry = Math.hypot(v[2][0] - c[0], v[2][1] - c[1]);
+    if (Math.abs(rx - ry) / Math.max(rx, ry, 1) < 0.14) { const r = (rx + ry) / 2; return { k: 'ellipse', round: true, v: [c, [c[0] + r, c[1]], [c[0], c[1] + r]] }; }
+    return geo;
+  }
+  if (geo.k === 'rect') {
+    // an upright rectangle with nearly equal sides: a square, about the same middle
+    const xs = v.map((q) => q[0]), ys = v.map((q) => q[1]), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+    const upright = v.every((q, i) => { const n = v[(i + 1) % 4]; return Math.abs(q[0] - n[0]) < 1 || Math.abs(q[1] - n[1]) < 1; });
+    if (upright && Math.abs(w - h) / Math.max(w, h, 1) < 0.12) { const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2, a = (w + h) / 4; return { k: 'rect', square: true, v: [[cx - a, cy - a], [cx + a, cy - a], [cx + a, cy + a], [cx - a, cy + a]] }; }
+  }
+  return geo;
+}
+// the outline of a shape, as points along it (closed shapes come back to where they began)
+function geoPoints(geo) {
+  const v = geo.v;
+  if (geo.k === 'ellipse') {
+    const c = v[0], a = [v[1][0] - c[0], v[1][1] - c[1]], b = [v[2][0] - c[0], v[2][1] - c[1]], out = [];
+    for (let i = 0; i <= 72; i++) { const t = (i / 72) * Math.PI * 2; out.push([c[0] + a[0] * Math.cos(t) + b[0] * Math.sin(t), c[1] + a[1] * Math.cos(t) + b[1] * Math.sin(t)]); }
+    return out;
+  }
+  const poly = geo.k === 'line' ? v : [...v, v[0]], out = [];
+  for (let i = 1; i < poly.length; i++) {
+    const a = poly[i - 1], b = poly[i], n = geo.k === 'line' ? 13 : 16;
+    for (let k = 0; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  }
+  out.push(poly[poly.length - 1]);
+  return out;
+}
+const geoMid = (geo) => geo.k === 'ellipse' ? geo.v[0] : [geo.v.reduce((m, q) => m + q[0], 0) / geo.v.length, geo.v.reduce((m, q) => m + q[1], 0) / geo.v.length];
+// Still holding after the shape became clean: moving the Pencil makes it bigger or smaller and turns
+// it about its middle (nearly level stays level).
+function shapeDrag(g, p) {
+  const S0 = g.straight, PS = S0.PS, q = [p[0] * PS[0], p[1] * PS[1]], c = geoMid(S0.base);
+  const v0 = [S0.at[0] - c[0], S0.at[1] - c[1]], v1 = [q[0] - c[0], q[1] - c[1]], l0 = Math.hypot(...v0), l1 = Math.hypot(...v1);
+  if (l0 < 8 || l1 < 4) return;
+  const k = clamp(l1 / l0, 0.15, 6);
+  let ang = Math.atan2(v1[1], v1[0]) - Math.atan2(v0[1], v0[0]);
+  ang -= Math.round(ang / (Math.PI * 2)) * Math.PI * 2;
+  if (Math.abs(ang) < 0.12) ang = 0;
+  const cs = Math.cos(ang) * k, sn = Math.sin(ang) * k;
+  const geo = { ...S0.base, v: S0.base.v.map((u) => [c[0] + (u[0] - c[0]) * cs - (u[1] - c[1]) * sn, c[1] + (u[0] - c[0]) * sn + (u[1] - c[1]) * cs]) };
+  S0.geo = geo;
+  g.item.p = geoPoints(geo).map((u) => [u[0] / PS[0], u[1] / PS[1], S0.pr]);
+  scheduleLive();
+}
+// After the Pencil lifts: round handles on the shape's corners (an ellipse's: the ends of its axes;
+// a line's: its ends). Pull one and the shape changes; they go away when you draw on, tap somewhere
+// else, or leave the page.
+let SE = null;
+function showShapeEdit(entry, item, geo, pr) {
+  hideShapeEdit();
+  const L = entry.layer; if (!L) return;
+  const handles = geo.k === 'ellipse' ? [1, 2, -1, -2] : geo.v.map((_, i) => i);
+  SE = { entry, item, geo, pr, hs: [] };
+  const at = (h) => { const g2 = SE.geo, v = g2.v; if (g2.k !== 'ellipse') return v[h]; const c = v[0], u = v[Math.abs(h)], sg = h > 0 ? 1 : -1; return [c[0] + (u[0] - c[0]) * sg, c[1] + (u[1] - c[1]) * sg]; };
+  const place = () => {
+    if (!SE) return;
+    if (!entry.inner.isConnected || !L.items.includes(SE.item) || !document.querySelector('#stage').classList.contains('inking')) { hideShapeEdit(); return; }
+    const r = entry.inner.getBoundingClientRect();
+    SE.hs.forEach((d, i) => { const q = at(handles[i]), s2 = screenOf(q[0], q[1], r); d.style.transform = `translate(${s2[0]}px, ${s2[1]}px)`; });
+    SE.raf = requestAnimationFrame(place);
+  };
+  handles.forEach((h) => {
+    const d = el('div', 'shape-handle'); d.setAttribute('aria-label', tr('Corner'));
+    d.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); e.preventDefault(); try { d.setPointerCapture(e.pointerId); } catch {}
+      SE.drag = { h, before: L.items.slice() };
+    });
+    d.addEventListener('pointermove', (e) => {
+      if (!SE || !SE.drag || SE.drag.h !== h) return;
+      e.stopPropagation();
+      const r = entry.inner.getBoundingClientRect(), q = fracOf(e.clientX, e.clientY, r), g2 = SE.geo;
+      const v = g2.v.map((u) => u.slice());
+      if (g2.k === 'ellipse') { const c = v[0], sg = h > 0 ? 1 : -1; v[Math.abs(h)] = [c[0] + (q[0] - c[0]) * sg, c[1] + (q[1] - c[1]) * sg]; } else v[h] = q;
+      SE.geo = { ...g2, v };
+      const i = L.items.indexOf(SE.item); if (i < 0) { hideShapeEdit(); return; }
+      const it = { ...SE.item, p: geoPoints(SE.geo).map((u) => [+u[0].toFixed(5), +u[1].toFixed(5), SE.pr]) };
+      L.items = L.items.map((x, j) => (j === i ? it : x)); SE.item = it;
+      L.redraw();
+    });
+    const up = (e) => { if (!SE || !SE.drag || SE.drag.h !== h) return; e.stopPropagation(); const b0 = SE.drag.before; SE.drag = null; L.save(); pushUndo(L.key, b0, L.items.slice()); };
+    d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
+    document.body.append(d); SE.hs.push(d);
+  });
+  place();
+}
+function hideShapeEdit() { if (!SE) return; cancelAnimationFrame(SE.raf); for (const d of SE.hs) d.remove(); SE = null; }
+window.__shapeEdit = () => (SE ? { k: SE.geo.k, n: SE.hs.length } : null);   // (tests)
 function straightLine(g, end) {
   const r = g.rect, a = g.straight.a;
   let bx = end[0], by = end[1];
@@ -9508,6 +9670,12 @@ function endInk(cancelled) {
   done.p = done.p.map((p) => [+p[0].toFixed(5), +p[1].toFixed(5), +p[2].toFixed(2)]);
   if (!L.ready) { L.commit(done); L.loaded.then(() => pushUndo(L.key, L.items.filter((x) => x !== done), L.items.slice())); return; }
   L.commit(done);
+  // (a clean shape or a straight line in a notebook: handles to change it, now it is down)
+  if (NBK() && done.t === 'pen' && g.straight && !g.ruler) {
+    const S0 = g.straight;
+    if (S0.geo) showShapeEdit(g.entry, done, { ...S0.geo, v: S0.geo.v.map((q) => [q[0] / S0.PS[0], q[1] / S0.PS[1]]) }, S0.pr);
+    else if (S0.a && done.p.length > 1) { const z = done.p[done.p.length - 1]; showShapeEdit(g.entry, done, { k: 'line', v: [[S0.a[0], S0.a[1]], [z[0], z[1]]] }, clamp(S0.pr, 0.35, 0.65)); }
+  }
   // (the staff ruler's other four lines)
   if (g.more) for (const it of g.more) { it.p = it.p.map((p) => [+p[0].toFixed(5), +p[1].toFixed(5), +p[2].toFixed(2)]); L.commit(it); }
   pushUndo(L.key, g.before, L.items.slice());
@@ -9899,6 +10067,7 @@ function syncBookmarkMarks() {
     const u = btn.querySelector('use'); if (u) u.setAttribute('href', on ? '#i-bookmark-on' : '#i-bookmark');
   }
   const dots = $('#bmDots'); if (!dots) return;
+  if (runBar(dots)) return;
   const n = V.doc ? V.doc.pages : 0;
   const pages = [...new Set(list.map((b) => b.page))].filter((p) => p >= 1 && p <= n);
   const key = n + ':' + pages.join(',');
@@ -16308,6 +16477,8 @@ function endRun() {
   RUN.on = false; RUN.items = []; RUN.idx = 0;
   runCard(false); runPeek(false);
   $('#runPill').hidden = true; runReserve();
+  // (the page bar is the score's own again, with its bookmarks)
+  SCRUB.run = false; runScrubFit(); if (V.doc) { $('#bmDots').dataset.k = ''; updateScrub(); }
   if (V.doc && !$('#score').hidden) layout();
   if (was && Date.now() - was.t0 > 60000) studyEndShow(was);
 }
@@ -16417,6 +16588,7 @@ function runShow(newScore) {
   // (the pill: just the name, and the tempo; the card says the rest)
   const name = RUN.kind === 'study' ? it.name : title || RUN.name;
   const nm = $('#runTitle'); if (nm.textContent !== name) { nm.textContent = name; nm.classList.remove('swap'); void nm.offsetWidth; nm.classList.add('swap'); }
+
   if (RUN.kind === 'study') {
     $('#runCardTitle').textContent = it.name;
     $('#runSub').textContent = [`${tr('Passage')} ${RUN.idx + 1} / ${n}`, tr(PRIO_LABEL[it.prio] || ''), title].filter(Boolean).join(' · ');
