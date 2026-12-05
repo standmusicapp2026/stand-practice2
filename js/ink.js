@@ -8,10 +8,6 @@ import { getStroke } from '../vendor/perfect-freehand.mjs';
 import { db } from './db.js';
 import { strokeOptions, paintKind, drawNib, drawPicture, drawTextBox, tbHeight, setAssetReady, PEN_WIDTH, drawTape, tapeBounds, tapeHit, drawShape, drawBackground, loadWebFonts } from './inkx.js';
 export { preloadAssets } from './inkx.js';
-import { paintStroke, handles, smudgeStroke, setKeptHandler } from './brush2.js';
-// (drawing a whole page of markings: lines of the real materials not worked out yet may come a moment later)
-let DEFER = false;
-export { forgetStrokes, smudgeStroke } from './brush2.js';
 
 export const COLORS = ['#16181d', '#5b616e', '#d12f2f', '#ea7a17', '#e6b800', '#2f9e55', '#0f8f8f', '#2b6fd6', '#1f3a8f', '#7b3fc4', '#d23c8f', '#7a4b2a'];
 
@@ -68,9 +64,7 @@ function smoothPoints(pts) {
   const out = [pts[0]];
   for (let i = 1; i < pts.length - 1; i++) {
     const a = pts[i - 1], b = pts[i], c = pts[i + 1];
-    const q = [(a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4, (a[2] + 2 * b[2] + c[2]) / 4];
-    if (b.length > 3) q.push(b[3], b[4]);
-    out.push(q);
+    out.push([(a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4, (a[2] + 2 * b[2] + c[2]) / 4]);
   }
   out.push(pts[pts.length - 1]);
   return out;
@@ -78,7 +72,7 @@ function smoothPoints(pts) {
 
 const maskImages = new Map();
 let onMaskReady = null;
-export function setMaskReadyHandler(fn) { onMaskReady = fn; setAssetReady(fn); setKeptHandler(fn); }
+export function setMaskReadyHandler(fn) { onMaskReady = fn; setAssetReady(fn); }
 function maskImage(src) {
   let m = maskImages.get(src);
   if (!m) {
@@ -172,20 +166,12 @@ export function drawItem(ctx, s, W, H, live) {
   if (s.t === 'tape') { drawTape(ctx, s, W, H); ctx.restore(); return; }
   if (s.t === 'shape') { drawShape(ctx, s, W, H); ctx.restore(); return; }
   if (s.t === 'bg') { drawBackground(ctx, s, W, H); ctx.restore(); return; }
-  const raw = s.p.map((p) => p.length > 3 ? [p[0] * W, p[1] * H, p[2] ?? 0.5, p[3], p[4]] : [p[0] * W, p[1] * H, p[2] ?? 0.5]);   // (p[3], p[4]: the Pencil's tilt and turn, when kept)
+  const raw = s.p.map((p) => [p[0] * W, p[1] * H, p[2] ?? 0.5]);
   if (!raw.length) { ctx.restore(); return; }
   const kind = s.t === 'pen' ? s.pk || 'fountain' : null;
   const pts = s.t === 'pen' && !s.sh ? smoothPoints(raw) : raw;
   const size = Math.max(1, s.s * W);
   const hasPressure = s.t === 'pen' && pts.some((p) => Math.abs(p[2] - 0.5) > 0.01);
-  // lines drawn in a notebook, a design or a template with this version: real materials (brush2.js)
-  if (s.t === 'pen' && (s.r || globalThis.__inkV2) && s.pk && !globalThis.__inkOld) {
-    if (s.pk === 'smudge') { if (!live) smudgeStroke(ctx, raw, size, 0.7); ctx.restore(); return; }
-    if (handles(kind)) {
-      if (s.sh && s.fill && pts.length > 2) { ctx.save(); ctx.globalAlpha = (s.a ?? 1) * 0.22; ctx.fillStyle = s.c; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); ctx.closePath(); ctx.fill(); ctx.restore(); }
-      if (paintStroke(ctx, s, pts, size, W, H, live, DEFER)) { ctx.restore(); return; }
-    }
-  }
   if (kind === 'calli') { drawNib(ctx, pts, size, s.c, s.a ?? 1); ctx.restore(); return; }
   let opts;
   if (s.t === 'pen') {
@@ -337,7 +323,7 @@ export function transformItem(s, dx, dy, k, ox, oy) {
   if (s.t === 'bg') return s;
   if (s.t === 'tape') return { ...s, x0: tx(s.x0), y0: ty(s.y0), x1: tx(s.x1), y1: ty(s.y1), w: s.w * k };
   if (s.t === 'tb') return measureTextBox({ ...s, x: tx(s.x), y: ty(s.y), w: s.w * k, fs: s.fs * k, ...(s.mh ? { mh: s.mh * k } : {}) });
-  return { ...s, s: s.s * k, p: s.p.map((p) => [+tx(p[0]).toFixed(5), +ty(p[1]).toFixed(5), p[2], ...p.slice(3)]) };
+  return { ...s, s: s.s * k, p: s.p.map((p) => [+tx(p[0]).toFixed(5), +ty(p[1]).toFixed(5), p[2]]) };
 }
 
 export function itemHit(s, x, y, r, W, H) {
@@ -516,15 +502,12 @@ export class InkLayer {
     const W = this.fullW, H = this.fullH;
     this.prep(ctx);
     const v = this.view;
-    DEFER = true;
-    try {
-      this.items.forEach((s, i) => {
-        if ((hide && hide.has(i)) || i === this.liveOf) return;
-        // zoomed in: what is off the part on show is not drawn at all
-        if (v && s.t !== 'bg' && s.t !== 'passage') { const b = itemBounds(s); if (b && (b.x1 < v.x - 0.02 || b.x0 > v.x + v.w + 0.02 || b.y1 < v.y - 0.02 || b.y0 > v.y + v.h + 0.02)) return; }
-        drawItem(ctx, s, W, H, false);
-      });
-    } finally { DEFER = false; }
+    this.items.forEach((s, i) => {
+      if ((hide && hide.has(i)) || i === this.liveOf) return;
+      // zoomed in: what is off the part on show is not drawn at all
+      if (v && s.t !== 'bg' && s.t !== 'passage') { const b = itemBounds(s); if (b && (b.x1 < v.x - 0.02 || b.x0 > v.x + v.w + 0.02 || b.y1 < v.y - 0.02 || b.y0 > v.y + v.h + 0.02)) return; }
+      drawItem(ctx, s, W, H, false);
+    });
     if (this.live) { this.prep(ctx); drawItem(ctx, this.live, W, H, false); }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this._hide = hide;
@@ -553,7 +536,7 @@ export class InkLayer {
     if (b.width !== W || b.height !== H) { b.width = W; b.height = H; }
     const ctx = b.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
-    const hide = this._hide; DEFER = true; try { this.items.forEach((s, i) => { if (!(hide && hide.has(i)) && i !== this.liveOf) drawItem(ctx, s, W, H, false); }); } finally { DEFER = false; }
+    const hide = this._hide; this.items.forEach((s, i) => { if (!(hide && hide.has(i)) && i !== this.liveOf) drawItem(ctx, s, W, H, false); });
     if (this.live) drawItem(ctx, this.live, W, H, false);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // (where the sharp part is, nothing: a highlighter drawn twice would look darker)
@@ -564,8 +547,7 @@ export class InkLayer {
     tagNew(item);
     this.items = [...this.items, item];
     const ctx = this.canvas.getContext('2d');
-    if (!item._drawn) { this.prep(ctx); drawItem(ctx, item, this.fullW, this.fullH, false); ctx.setTransform(1, 0, 0, 1, 0, 0); }
-    delete item._drawn;
+    this.prep(ctx); drawItem(ctx, item, this.fullW, this.fullH, false); ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (this.view) this._baseLater();
     told(this, item);
     this.save();
@@ -621,14 +603,11 @@ export class InkLayer {
     this.prep(ctx);
     // (in the box, back to page fractions, for choosing what to draw)
     const fx0 = (px0 + ox) / W, fy0 = (py0 + oy) / H, fx1 = (px1 + ox) / W, fy1 = (py1 + oy) / H, hide = this._hide;
-    DEFER = true;
-    try {
-      this.items.forEach((s, i) => {
-        if ((hide && hide.has(i)) || i === this.liveOf) return;
-        if (s.t !== 'bg' && s.t !== 'passage') { const bb = itemBounds(s); if (bb && (bb.x1 + 0.01 < fx0 || bb.x0 - 0.01 > fx1 || bb.y1 + 0.01 < fy0 || bb.y0 - 0.01 > fy1)) return; }
-        drawItem(ctx, s, W, H, false);
-      });
-    } finally { DEFER = false; }
+    this.items.forEach((s, i) => {
+      if ((hide && hide.has(i)) || i === this.liveOf) return;
+      if (s.t !== 'bg' && s.t !== 'passage') { const bb = itemBounds(s); if (bb && (bb.x1 + 0.01 < fx0 || bb.x0 - 0.01 > fx1 || bb.y1 + 0.01 < fy0 || bb.y0 - 0.01 > fy1)) return; }
+      drawItem(ctx, s, W, H, false);
+    });
     if (this.live) { this.prep(ctx); drawItem(ctx, this.live, W, H, false); }
     ctx.restore();
     if (v) this._baseLater();
@@ -676,13 +655,13 @@ function cutStroke(pts, x, y, r, W, H) {
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
     const n = Math.ceil(Math.hypot((b[0] - a[0]) * W, (b[1] - a[1]) * H) / (step * W));
-    for (let k = 1; k < n; k++) { const t = k / n; dense.push(a.length > 3 ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3], a[4]] : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); }
+    for (let k = 1; k < n; k++) { const t = k / n; dense.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); }
     dense.push(b);
   }
   const parts = []; let cur = [];
   for (const p of dense) {
     if (Math.hypot((p[0] - x) * W, (p[1] - y) * H) < r * W) { if (cur.length > 1) parts.push(cur); cur = []; }
-    else cur.push([+p[0].toFixed(5), +p[1].toFixed(5), p[2], ...p.slice(3)]);
+    else cur.push([+p[0].toFixed(5), +p[1].toFixed(5), p[2]]);
   }
   if (cur.length > 1) parts.push(cur);
   // (a crumb left at the end of a line — shorter than the line is wide — goes too: drawn alone it made a

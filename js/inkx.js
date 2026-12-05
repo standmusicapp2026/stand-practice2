@@ -22,14 +22,13 @@ export const PEN_KINDS = [
   { k: 'paint', label: 'Gouache', g: 'Paint' },
   { k: 'water', label: 'Watercolour', g: 'Paint' },
   { k: 'air', label: 'Airbrush', g: 'Paint' },
-  { k: 'smudge', label: 'Smudge (finger)', g: 'Paint' },
   { k: 'rainbow', label: 'Rainbow', g: 'Effects' },
   { k: 'glitter', label: 'Glitter', g: 'Effects' },
 ];
 // how much wider than the plain pen each kind draws, at the same thickness setting
-export const PEN_WIDTH = { fountain: 1, ball: 0.75, fine: 0.7, gel: 1.05, pencil: 1.35, charcoal: 2.6, crayon: 2.3, pastel: 3.2, marker: 3.4, felt: 1.7, brush: 3, paint: 3.4, calli: 2.6, water: 4.2, air: 6, neon: 1.6, rainbow: 2.4, glitter: 2.2, smudge: 7 };
+export const PEN_WIDTH = { fountain: 1, ball: 0.75, fine: 0.7, gel: 1.05, pencil: 1.35, charcoal: 2.6, crayon: 2.3, pastel: 3.2, marker: 3.4, felt: 1.7, brush: 3, paint: 3.4, calli: 2.6, water: 4.2, air: 6, neon: 1.6, rainbow: 2.4, glitter: 2.2 };
 // how much a kind answers the Pencil's pressure (0 none … 1 a lot), unless set otherwise
-export const PEN_PRESSURE = { fountain: 0.55, ball: 0.12, fine: 0, gel: 0.2, pencil: 0.28, charcoal: 0.4, crayon: 0.15, pastel: 0.3, marker: 0, felt: 0.1, brush: 0.82, paint: 0.35, calli: 0.5, water: 0.5, air: 0.6, neon: 0.05, rainbow: 0.05, glitter: 0.2, smudge: 0.3 };
+export const PEN_PRESSURE = { fountain: 0.55, ball: 0.12, fine: 0, gel: 0.2, pencil: 0.28, charcoal: 0.4, crayon: 0.15, pastel: 0.3, marker: 0, felt: 0.1, brush: 0.82, paint: 0.35, calli: 0.5, water: 0.5, air: 0.6, neon: 0.05, rainbow: 0.05, glitter: 0.2 };
 
 export const PALETTE = [
   '#16181d', '#3d4350', '#7a808c', '#b9bec7', '#ffffff',
@@ -347,16 +346,16 @@ export function recogniseShape(pts) {
   if (err < 0.12 || corners > 6) {
     const n = 64, out = [];
     for (let i = 0; i <= n; i++) { const t = (i / n) * Math.PI * 2; out.push([cx + Math.cos(t) * w / 2, cy + Math.sin(t) * h / 2]); }
-    return { kind: 'ellipse', pts: out, v: [[cx, cy], [cx + w / 2, cy], [cx, cy + h / 2]] };
+    return { kind: 'ellipse', pts: out };
   }
   if (corners === 4 || corners === 5) {
     // nearly level sides: an upright rectangle
     const c = poly.slice(0, 4);
     const level = c.every((p, i) => { const q = c[(i + 1) % 4]; const ang = Math.abs(Math.atan2(q[1] - p[1], q[0] - p[0])) * 180 / Math.PI; return Math.min(ang % 90, 90 - (ang % 90)) < 14; });
     const quad = level ? [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] : c;
-    return { kind: 'rect', pts: densify([...quad, quad[0]]), v: quad };
+    return { kind: 'rect', pts: densify([...quad, quad[0]]) };
   }
-  if (corners === 3) { const t = poly.slice(0, 3); return { kind: 'triangle', pts: densify([...t, t[0]]), v: t }; }
+  if (corners === 3) { const t = poly.slice(0, 3); return { kind: 'triangle', pts: densify([...t, t[0]]) }; }
   return null;
 }
 function densify(poly) {
