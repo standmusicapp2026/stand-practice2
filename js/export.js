@@ -1,6 +1,9 @@
 // Export a score as a PDF, with or without the markings. Original PDF pages are copied as
 // vectors, so the music stays sharp; markings are laid on top as a transparent image.
 import { drawItem, loadItems, loadMusicFont, setPaperColor, preloadAssets, preloadMasks } from './ink.js';
+// (a photo place left empty goes out as its quiet colour only — no picture sign, no "Add photo":
+// a design printed or sent as it is looks finished)
+const forOut = (s) => (s && s.t === 'img' && !s.id ? { ...s, pv: 1 } : s);
 
 let lib = null;
 async function pdfLib() { if (!lib) lib = await import('../vendor/pdf-lib.mjs'); return lib; }
@@ -15,7 +18,7 @@ async function inkPng(items, wPx, hPx) {
   if (!items.length) return null;
   const c = document.createElement('canvas'); c.width = wPx; c.height = hPx;
   const g = c.getContext('2d');
-  for (const s of items) drawItem(g, s, wPx, hPx, false);
+  for (const s of items) drawItem(g, forOut(s), wPx, hPx, false);
   const bytes = await canvasToBytes(c, 'image/png');
   c.width = c.height = 0;
   return bytes;
@@ -80,7 +83,7 @@ export async function exportPdf({ score, file, doc, withInk, onProgress, boxOf, 
     const c = document.createElement('canvas');
     await doc.render(i, c, cw, ch);
     const g = c.getContext('2d');
-    for (const s of items) drawItem(g, s, c.width, c.height, false);
+    for (const s of items) drawItem(g, forOut(s), c.width, c.height, false);
     let cc = c, fw = 1, fh = 1;
     if (cropped) {
       cc = document.createElement('canvas'); cc.width = Math.round(c.width * bx.w); cc.height = Math.round(c.height * bx.h);
@@ -113,7 +116,7 @@ export async function exportPicture({ score, doc, i, withInk, box, long = 2400, 
   const g = c.getContext('2d');
   if (withInk) {
     const items = (await loadItems(score.id + ':' + inkKeyOf(doc, i))).filter((s) => s.t !== 'passage' && s.t !== 'note');
-    if (items.length) { await preloadAssets(items); await settleMasks(items); for (const s of items) drawItem(g, s, c.width, c.height, false); }
+    if (items.length) { await preloadAssets(items); await settleMasks(items); for (const s of items) drawItem(g, forOut(s), c.width, c.height, false); }
   }
   let out = c;
   if (box && !(box.x < 0.002 && box.y < 0.002 && box.w > 0.998 && box.h > 0.998)) {
