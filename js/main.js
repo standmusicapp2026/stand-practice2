@@ -15860,8 +15860,7 @@ function winkLookOk(evLook) {
   // page turned while you were looking elsewhere. And back on the music for a moment first: a wink
   // as the eyes come back is a blink more often than a wink)
   if (wink.look === false && !(globalThis.__winkLookOld ?? false)) return false;
-  // (the iPad already waits a moment after the eyes come back: no second wait here, which lost winks)
-  return !(wink.lookBackAt && performance.now() - wink.lookBackAt < (globalThis.__winkBack ?? 0));
+  return !(wink.lookBackAt && performance.now() - wink.lookBackAt < 350);
 }
 // a wink as the iPad saw it, checked against the levels of both eyes just before it: the winking eye
 // clearly shut, the other clearly open all along (with no levels to go by, it stands)

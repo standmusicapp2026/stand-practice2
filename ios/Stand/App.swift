@@ -1221,21 +1221,20 @@ final class FaceTurner: NSObject, ARSessionDelegate {
             let la = face.lookAtPoint
             if simd_length(la) > 0.01 { lookGaze = deg(simd_normalize(simd_mul(rot, la)), toCam) }
         }
-        // (wide enough for the whole page from where a player stands — the bottom of a big iPad low on its
-        // stand, or the far side of it held across, was taken for looking away and the wink was lost —
-        // and still well short of a teacher or a partner beside the stand)
-        let now_ok = lookHead < 45 && lookGaze < 50
+        // (the eyes on the music, the face toward it: a look at a teacher or a partner beside the stand —
+        // even with the head still turned toward the iPad, the eyes alone gone aside — is not)
+        let now_ok = lookHead < 30 && lookGaze < 28
         if !now_ok {
             // (a frame or two out of range — a jitter of the tracking — changes nothing; a quarter of a
             // second away does)
             let away = awaySince ?? now; awaySince = away
-            if now - away < 0.35, let since = lookSince { return now - since >= 0.3 }
+            if now - away < 0.2, let since = lookSince { return now - since >= 0.6 }
             lookSince = nil; return false
         }
         awaySince = nil
         let since = lookSince ?? now; lookSince = since
         // (back on the music for a moment first: the face turning back is not a wink)
-        return now - since >= 0.3
+        return now - since >= 0.6
     }
     func session(_ session: ARSession, didFailWithError error: Error) {
         running = false
