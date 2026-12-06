@@ -2569,7 +2569,12 @@ function readStaff(s, ctx, header) {
     const oval = (hd) => { const side = hd.cx < pb.x ? runLeft : runRight; const rs = [-0.2, 0, 0.2, 0.4].map((d) => side(hd.cy + d * sp)); return Math.min(...rs.slice(0, 3)) >= sp * 0.6 || Math.max(...rs) >= sp * 0.5; };
     // (the tip of a flag is the note's before the barline: always on its left, inside the staff; a head
     // on its right, or on or past the outer lines, is a note's)
-    const reach = (hd) => hd.cx > pb.x || hd.p >= 8 || hd.p <= 0 || oval(hd) || hd.cy < pb.y0 - sp * 0.2 || hd.cy > pb.y1 + sp * 0.2;
+    // (a flag's tip can curl down onto the bottom line: there too it is thin, so on the outer lines only
+    // an oval is a head)
+    // (and a 'head' on its right that does not touch it at all — the eighth rest just after a barline —
+    // is no head of it: a note whose stem this is has its head against it)
+    const touch = (hd) => { const side = hd.cx < pb.x ? runLeft : runRight; return Math.max(...[-0.4, -0.2, 0, 0.2, 0.4].map((d) => side(hd.cy + d * sp))) >= sp * 0.25; };
+    const reach = (hd) => (hd.cx > pb.x && (touch(hd) || !(globalThis.__restRight ?? 1))) || ((hd.p >= 8 || hd.p <= 0) && !(globalThis.__flagOuter ?? 1)) || oval(hd) || hd.cy < pb.y0 - sp * 0.2 || hd.cy > pb.y1 + sp * 0.2;
     if (globalThis.__barDbg) console.log('DBG oval', Math.round(s.top), Math.round(pb.x), JSON.stringify(pb.by.map((hd) => [hd.cx < pb.x ? 'L' : 'R', ...[-0.2, 0, 0.2].map((d) => +(((hd.cx < pb.x ? runLeft : runRight)(hd.cy + d * sp)) / sp).toFixed(2))])));
     if (globalThis.__barDbg) console.log('DBG pend', Math.round(s.top), Math.round(pb.x), Math.round(pb.y0), Math.round(pb.y1), JSON.stringify(pb.by.map((hd) => [Math.round(hd.cx), Math.round(hd.cy), hd.p, hd.stem && Math.round(hd.stem.x), hd.stem && [Math.round(hd.stem.y0 ?? -1), Math.round(hd.stem.y1 ?? -1)]])));
     if (pb.by.some(reach) || merged.some((b) => Math.abs(b.x - pb.x) < sp * 1.0)) continue;
