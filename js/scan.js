@@ -678,3 +678,130 @@ export function finishPage(c) {
   g.putImageData(img, 0, 0);
   return c;
 }
+
+// ---- an open book --------------------------------------------------------------------------------
+// The camera on one page of an open book takes in the edge of the other page too: the page found runs
+// over the spine. The spine is a dark valley from top to bottom with paper on both sides of it; the
+// page is cut there, keeping the side the camera was pointed at (the bigger one). Returns the canvas,
+// cut or as it was.
+export function cutAtSpine(src) {
+  const c = small(src, 700), w = c.width, h = c.height;
+  if (w < 120 || h < 120) return src;
+  const d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  // each column's paper: a high percentile of its brightness (the ink left out), rows 5–95 %
+  const P = new Float32Array(w), y0 = Math.round(h * 0.05), y1 = Math.round(h * 0.95), col = new Float32Array(y1 - y0);
+  for (let x = 0; x < w; x++) {
+    for (let y = y0; y < y1; y++) col[y - y0] = lumOf(d, (y * w + x) * 4);
+    const s = col.slice().sort(); P[x] = s[Math.floor(s.length * 0.85)];
+  }
+  const Ps = P.map((_, x) => { let s = 0, n = 0; for (let k = -2; k <= 2; k++) if (x + k >= 0 && x + k < w) { s += P[x + k]; n++; } return s / n; });
+  const med = (a, b) => { const v = Array.from(Ps.slice(Math.max(0, a), Math.min(w, b))).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : 0; };
+  let best = null;
+  for (let x = Math.round(w * 0.08); x < Math.round(w * 0.92); x++) {
+    const v = Ps[x];
+    const L = med(x - w * 0.3, x - w * 0.05), R = med(x + w * 0.05, x + w * 0.3);
+    // (paper on both sides, the valley clearly darker than the darker of them, and the deepest point)
+    if (L < 120 || R < 120 || v > Math.min(L, R) * 0.82) continue;
+    const depth = Math.min(L, R) - v;
+    if (!best || depth > best.depth) best = { x, depth };
+  }
+  if (!best) return src;
+  // (a valley, not a dark band: it comes back to paper within a short way on each side)
+  const back = (dir) => { for (let k = 1; k < w * 0.12; k++) { const x = best.x + dir * k; if (x < 0 || x >= w) return false; if (Ps[x] > Ps[best.x] + best.depth * 0.7) return true; } return false; };
+  if (!back(-1) || !back(1)) return src;
+  const keepLeft = best.x > w / 2, k = src.width / w;
+  const cutX = Math.round(best.x * k);
+  const o = document.createElement('canvas');
+  o.width = keepLeft ? cutX : src.width - cutX; o.height = src.height;
+  o.getContext('2d').drawImage(src, keepLeft ? 0 : cutX, 0, o.width, o.height, 0, 0, o.width, o.height);
+  return o;
+}
+// The paper curling down into the spine bends the staff lines near it. Their bend is followed across
+// the page — the rows of ink in narrow upright strips matched strip by strip from the straightest part
+// of the page outwards — and each column moved up or down by it, so every staff line runs level again.
+// Kept only when the lines are measured to be clearly more level after; otherwise the page as it was.
+export function unbendStaves(src) {
+  const c = small(src, 900), w = c.width, h = c.height;
+  const d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const Lm = new Float32Array(w * h); for (let i = 0, j = 0; j < w * h; i += 4, j++) Lm[j] = lumOf(d, i);
+  const bg = boxBlur(Lm, w, h, 12);
+  // how dark each point is against its paper, smoothed along the rows (lines stand out, stems fade)
+  const D = new Float32Array(w * h); for (let j = 0; j < w * h; j++) D[j] = Math.max(0, bg[j] - Lm[j]) / Math.max(1, bg[j]);
+  const Hs = runMean(D, w, h, 6, true);
+  const NS = 48, sw = w / NS, prof = [];
+  for (let k = 0; k < NS; k++) {
+    const a = Math.round(k * sw), b = Math.round((k + 1) * sw), p = new Float32Array(h);
+    for (let y = 0; y < h; y++) { let s = 0; for (let x = a; x < b; x++) s += Hs[y * w + x]; p[y] = s / Math.max(1, b - a); }
+    prof.push(p);
+  }
+  const NB = 32, bh = h / NB, win = Math.round(bh * 1.3), MAXS = 5;
+  const at = (p, y) => { const y0 = Math.floor(y); if (y0 < 0 || y0 + 1 >= h) return 0; const f = y - y0; return p[y0] * (1 - f) + p[y0 + 1] * f; };
+  // the strip to start from: the most lines in the middle half of the page
+  let k0 = Math.round(NS / 2), bv = -1;
+  for (let k = Math.round(NS * 0.25); k < Math.round(NS * 0.75); k++) { let m = 0, v = 0; for (const q of prof[k]) m += q; m /= h; for (const q of prof[k]) v += (q - m) * (q - m); if (v > bv) { bv = v; k0 = k; } }
+  const S = Array.from({ length: NS }, () => new Float32Array(NB).fill(NaN)); S[k0].fill(0);
+  const match = (kFrom, kTo) => {
+    const A = prof[kFrom], B = prof[kTo];
+    for (let j = 0; j < NB; j++) {
+      const prev = S[kFrom][j]; if (Number.isNaN(prev)) continue;
+      const yc = (j + 0.5) * bh;
+      let ma = 0, va = 0, n = 0; for (let y = yc - win; y <= yc + win; y++) { const q = at(A, y + prev); ma += q; n++; } ma /= n;
+      for (let y = yc - win; y <= yc + win; y++) { const q = at(A, y + prev) - ma; va += q * q; }
+      if (va / n < 1e-5) continue;   // (no lines here)
+      let bs = -Infinity, bsh = 0; const sc = [];
+      for (let s = -MAXS; s <= MAXS; s++) {
+        let mb = 0; for (let y = yc - win; y <= yc + win; y++) mb += at(B, y + prev + s); mb /= n;
+        let cv = 0, vb = 0; for (let y = yc - win; y <= yc + win; y++) { const qa = at(A, y + prev) - ma, qb = at(B, y + prev + s) - mb; cv += qa * qb; vb += qb * qb; }
+        const r = cv / Math.sqrt(va * vb + 1e-12); sc.push(r); if (r > bs) { bs = r; bsh = s; }
+      }
+      if (bs < 0.6) continue;
+      // (to a fraction of a point: the peak of a parabola through the best and its neighbours)
+      const i = bsh + MAXS; let fine = bsh;
+      if (i > 0 && i < sc.length - 1) { const den = sc[i - 1] - 2 * sc[i] + sc[i + 1]; if (den < 0) fine = bsh + 0.5 * (sc[i - 1] - sc[i + 1]) / den; }
+      S[kTo][j] = prev + fine;
+    }
+    // (a block not matched takes its neighbours' bend, so the next strip can go on from it)
+    fillGaps(S[kTo]);
+  };
+  const fillGaps = (row) => {
+    const ok = []; row.forEach((v, j) => { if (!Number.isNaN(v)) ok.push(j); });
+    if (!ok.length) return;
+    for (let j = 0; j < row.length; j++) {
+      if (!Number.isNaN(row[j])) continue;
+      const a = ok.filter((q) => q < j).pop(), b = ok.find((q) => q > j);
+      row[j] = a === undefined ? row[b] : b === undefined ? row[a] : row[a] + (row[b] - row[a]) * (j - a) / (b - a);
+    }
+  };
+  for (let k = k0 + 1; k < NS; k++) match(k - 1, k);
+  for (let k = k0 - 1; k >= 0; k--) match(k + 1, k);
+  for (const row of S) if (row.some(Number.isNaN)) row.fill(0);
+  // smoothed across the strips and down the blocks
+  const Sm = S.map((row, k) => row.map((_, j) => { let s = 0, n = 0; for (let dk = -1; dk <= 1; dk++) for (let dj = -1; dj <= 1; dj++) { const kk = k + dk, jj = j + dj; if (kk < 0 || kk >= NS || jj < 0 || jj >= NB) continue; const wt = (dk ? 0.5 : 1) * (dj ? 0.5 : 1); s += S[kk][jj] * wt; n += wt; } return s / n; }));
+  let big = 0; for (const row of Sm) for (const v of row) big = Math.max(big, Math.abs(v));
+  if (big < 1.2) return src;   // (the lines are level already)
+  const out = remapRows(src, Sm, NS, NB, src.height / h);
+  const before = offLevel(src), after = offLevel(out);
+  return before != null && after != null && after < before * 0.8 ? out : src;
+}
+// each column moved up or down by the bend found on a grid (strips × blocks, in the small picture's
+// points, scaled by k)
+function remapRows(src, Sm, NS, NB, k) {
+  const W = src.width, H = src.height, sd = src.getContext('2d').getImageData(0, 0, W, H).data;
+  const o = document.createElement('canvas'); o.width = W; o.height = H;
+  const og = o.getContext('2d'), img = og.createImageData(W, H), od = img.data, pv = inkLevels(src).paper;
+  const colS = new Float32Array(NB);
+  for (let x = 0; x < W; x++) {
+    const fk = clampN((x + 0.5) / W * NS - 0.5, 0, NS - 1), k0 = Math.floor(fk), k1 = Math.min(NS - 1, k0 + 1), fx = fk - k0;
+    for (let j = 0; j < NB; j++) colS[j] = Sm[k0][j] * (1 - fx) + Sm[k1][j] * fx;
+    for (let y = 0; y < H; y++) {
+      const fj = clampN((y + 0.5) / H * NB - 0.5, 0, NB - 1), j0 = Math.floor(fj), j1 = Math.min(NB - 1, j0 + 1), fy = fj - j0;
+      const ys = y + (colS[j0] * (1 - fy) + colS[j1] * fy) * k, y0 = Math.floor(ys), f = ys - y0, oi = (y * W + x) * 4;
+      if (y0 < 0 || y0 + 1 >= H) { od[oi] = od[oi + 1] = od[oi + 2] = pv; od[oi + 3] = 255; continue; }
+      const i0 = (y0 * W + x) * 4, i1 = i0 + W * 4;
+      od[oi] = sd[i0] + (sd[i1] - sd[i0]) * f; od[oi + 1] = sd[i0 + 1] + (sd[i1 + 1] - sd[i0 + 1]) * f; od[oi + 2] = sd[i0 + 2] + (sd[i1 + 2] - sd[i0 + 2]) * f; od[oi + 3] = 255;
+    }
+  }
+  og.putImageData(img, 0, 0);
+  return o;
+}
+const clampN = (v, a, b) => (v < a ? a : v > b ? b : v);
