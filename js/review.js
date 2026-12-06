@@ -3,7 +3,7 @@
 // shadows are taken out and the ink made black on white. Pages can be added, reordered, turned
 // and trimmed. Used for the page scanner, the camera, and photos or images from Files.
 import { ask } from './dialog.js';
-import { detectPage, warpPage, estimateSkew, rotateSmall, bendFor, unbend, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage } from './scan.js';
+import { detectPage, warpPage, estimateSkew, rotateSmall, bendFor, unbend, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage, cutAtSpine, unbendStaves } from './scan.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -100,6 +100,8 @@ async function renderPage(p, maxSide, kept = true) {
   const { t, b, l, r } = p.crop;
   const cropped = !!(t || b || l || r);
   if (!cropped) c = giveShape(c, p, maxSide);
+  // (one page of an open book: the edge of the other page, over the spine, cut away)
+  if (p.quad && !cropped && (globalThis.__spineCut ?? 1)) { try { c = cutAtSpine(c); } catch {} }
   if (t || b || l || r) {
     const sx = Math.round(l * c.width), sy = Math.round(t * c.height), sw = Math.max(1, Math.round(c.width * (1 - l - r))), sh = Math.max(1, Math.round(c.height * (1 - t - b)));
     const c1 = document.createElement('canvas'); c1.width = sw; c1.height = sh; c1.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh); c = c1;
@@ -112,6 +114,8 @@ async function renderPage(p, maxSide, kept = true) {
     const bk = JSON.stringify([p.skew, p.crop, p.quad]);
     if (p.bendKey !== bk) { try { p.bend = bendFor(c); } catch { p.bend = null; } p.bendKey = bk; }
     if (p.bend) c = unbend(c, p.bend);
+    // (and the staff lines curling into the spine of a book laid level again)
+    if (p.quad && (globalThis.__curl ?? 1)) { try { c = unbendStaves(c); } catch {} }
   }
   if (p.look === 'none') return c;
   // (cleaned as a good scanner does: shadows and the paper's tint gone, white paper, crisp dark ink)
