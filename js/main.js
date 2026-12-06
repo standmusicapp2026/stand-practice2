@@ -3199,6 +3199,9 @@ function runSegs() {
   let at = 0;
   return RUN.items.map((it, idx) => { const n = it.orig !== undefined ? 1 : Math.max(1, (it.b ?? it.a) - it.a + 1); const sg = { idx, sid: it.sid, n, start: at }; at += n; return sg; });
 }
+// where a dot goes: each new piece in a set; in a practice session each passage (they are often from
+// one score, and each is its own thing to play)
+function runStarts(segs) { return segs.filter((sg, i) => i === 0 || RUN.kind === 'study' || sg.sid !== segs[i - 1].sid); }
 function runBar(dots) {
   const segs = runSegs(); if (!segs) return false;
   const T = segs[segs.length - 1].start + segs[segs.length - 1].n, cur = segs[RUN.idx], r = runRange();
@@ -3207,7 +3210,9 @@ function runBar(dots) {
   $('#pageScrub').hidden = T < 2;
   // (on a narrow screen the bar keeps clear of the set's pill: shorter, from the left)
   requestAnimationFrame(runScrubFit);
-  const starts = segs.filter((sg, i) => i === 0 || sg.sid !== segs[i - 1].sid).map((sg) => sg.start);
+  // (the page number counts the set too, as the bar does: one book, the pieces one after another)
+  if (cur) { const at = cur.start + 1 + (r ? clamp(V.page - r[0], 0, cur.n - 1) : 0), two = V.spread === 2 && r && V.page + 1 <= r[1]; $('#pageLabel').textContent = (two ? at + '–' + (at + 1) : String(at)) + ' / ' + T; }
+  const starts = runStarts(segs).map((sg) => sg.start);
   const key = 'run:' + T + ':' + starts.join(',');
   if (dots.dataset.k === key) return true;
   dots.dataset.k = key; dots.textContent = '';
@@ -3230,7 +3235,7 @@ function runScrub(input, done) {
   const T = segs[segs.length - 1].start + segs[segs.length - 1].n;
   let v = +input.value;
   // (held a little on the start of a piece, with a click felt in the hand, like a bookmark)
-  const starts = segs.filter((sg, i) => i === 0 || sg.sid !== segs[i - 1].sid).map((sg) => sg.start + 1);
+  const starts = runStarts(segs).map((sg) => sg.start + 1);
   const per = (input.getBoundingClientRect().width - 26) / Math.max(1, T - 1);
   let best = null; for (const st of starts) { const d = Math.abs(st - v) * per; if (d <= 9 && (!best || d < best.d)) best = { d, v: st }; }
   if (best && best.v !== v) { v = best.v; input.value = v; }
