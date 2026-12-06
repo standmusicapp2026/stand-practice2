@@ -114,8 +114,9 @@ async function renderPage(p, maxSide, kept = true) {
     const bk = JSON.stringify([p.skew, p.crop, p.quad]);
     if (p.bendKey !== bk) { try { p.bend = bendFor(c); } catch { p.bend = null; } p.bendKey = bk; }
     if (p.bend) c = unbend(c, p.bend);
-    // (and the staff lines curling into the spine of a book laid level again)
-    if (p.quad && (globalThis.__curl ?? 1)) { try { c = unbendStaves(c); } catch {} }
+    // (and the staff lines curling into the spine of a book laid level again: off until it is right on
+    // real photos — on one it made the lines wavy)
+    if (p.quad && (globalThis.__curl ?? 0)) { try { c = unbendStaves(c); } catch {} }
   }
   if (p.look === 'none') return c;
   // (cleaned as a good scanner does: shadows and the paper's tint gone, white paper, crisp dark ink)

@@ -3199,9 +3199,9 @@ function runSegs() {
   let at = 0;
   return RUN.items.map((it, idx) => { const n = it.orig !== undefined ? 1 : Math.max(1, (it.b ?? it.a) - it.a + 1); const sg = { idx, sid: it.sid, n, start: at }; at += n; return sg; });
 }
-// where a dot goes: each new piece in a set; in a practice session each passage (they are often from
-// one score, and each is its own thing to play)
-function runStarts(segs) { return segs.filter((sg, i) => i === 0 || RUN.kind === 'study' || sg.sid !== segs[i - 1].sid); }
+// where a dot goes: at each part chosen for the set or the session (a piece, the pages chosen from
+// it, a passage), even when the next part is from the same score
+function runStarts(segs) { return segs; }
 function runBar(dots) {
   const segs = runSegs(); if (!segs) return false;
   const T = segs[segs.length - 1].start + segs[segs.length - 1].n, cur = segs[RUN.idx], r = runRange();
