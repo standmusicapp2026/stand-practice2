@@ -17880,3 +17880,21 @@ document.addEventListener('scroll', (e) => {
   if (!t || t === document || !t.matches || !t.matches('#library, .panel-body, .welcome, .phs, .lg-main')) return;
   if (t.scrollLeft !== 0) t.scrollLeft = 0;
 }, { capture: true, passive: true });
+// The home screen's tool names fitted to their tiles: a long word in another language is made a
+// little smaller (down to 8.5 points) instead of being cut off at the tile's edge.
+function fitTileLabels() {
+  for (const sp of document.querySelectorAll('.tile > span')) {
+    sp.style.fontSize = '';
+    const tile = sp.parentElement; if (!tile.clientWidth) continue;
+    // (the room: the tile's width less a little each side, and never past the edge of its group)
+    const box = tile.parentElement, tr = tile.getBoundingClientRect(), br = box ? box.getBoundingClientRect() : tr;
+    const room = Math.min(tr.right, br.right - 6) - Math.max(tr.left, br.left + 6) - 4;
+    sp.style.maxWidth = 'none';
+    let fs = parseFloat(getComputedStyle(sp).fontSize) || 12;
+    while (sp.getBoundingClientRect().width > room && fs > 8.5) { fs -= 0.5; sp.style.fontSize = fs + 'px'; }
+    sp.style.maxWidth = '';
+  }
+}
+window.addEventListener('resize', () => requestAnimationFrame(fitTileLabels));
+new MutationObserver(() => requestAnimationFrame(fitTileLabels)).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+setTimeout(fitTileLabels, 600); setTimeout(fitTileLabels, 2500);

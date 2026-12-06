@@ -3419,3 +3419,5 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
   .ia-cv { font-size: 10.5px; } .ia-oct { font-size: 12px; } .ia-ax.b { font-size: 10px; }
 }
 .ia-sheet svg.ia-svg { width: 100%; height: auto; stroke: none; overflow: visible; }
+/* (a long word in another language — Temporizador — made a little smaller to fit its tile, never cut) */
+.tile > span { white-space: nowrap; overflow: hidden; }
