@@ -705,7 +705,7 @@ export function cutAtSpine(src) {
     const depth = Math.min(L, R) - v;
     if (!best || depth > best.depth) best = { x, depth };
   }
-  if (!best) return src;
+  if (!best) return spineLine(src, c, d, w, h);
   // (a valley, not a dark band: it comes back to paper within a short way on each side)
   const back = (dir) => { for (let k = 1; k < w * 0.12; k++) { const x = best.x + dir * k; if (x < 0 || x >= w) return false; if (Ps[x] > Ps[best.x] + best.depth * 0.7) return true; } return false; };
   if (!back(-1) || !back(1)) return src;
@@ -714,6 +714,58 @@ export function cutAtSpine(src) {
   const o = document.createElement('canvas');
   o.width = keepLeft ? cutX : src.width - cutX; o.height = src.height;
   o.getContext('2d').drawImage(src, keepLeft ? 0 : cutX, 0, o.width, o.height, 0, 0, o.width, o.height);
+  return o;
+}
+// A copied or flattened book shows its spine as a thin dark line from top to bottom (often a little
+// slanted), not a shadow: looked for as a straight line dark along nearly all its length, with paper on
+// both sides; the page cut along its far edge, keeping the bigger side.
+function spineLine(src, c, d, w, h) {
+  const L = new Float32Array(w * h); for (let i = 0, j = 0; j < w * h; i += 4, j++) L[j] = lumOf(d, i);
+  const y0 = Math.round(h * 0.04), y1 = Math.round(h * 0.96), rows = 120, maxS = Math.round(w * 0.16);
+  const paper = (() => { const v = Array.from(L).filter((_, j) => j % 7 === 0).sort((a, b) => a - b); return v[Math.floor(v.length * 0.8)]; })();
+  const dark = paper * 0.62;
+  let best = null;
+  for (let x0 = 2; x0 < w - 2; x0++) {
+    for (let sh = -maxS; sh <= maxS; sh += 2) {
+      const xe = x0 + sh; if (xe < 2 || xe > w - 3) continue;
+      // (well inside the picture at one end at least: not the page's own edge along the border)
+      if (Math.max(x0, xe) < w * 0.03 || Math.min(x0, xe) > w * 0.97) continue;
+      let hit = 0, top = 0, bot = 0; const band = Math.round(rows * 0.15);
+      for (let r = 0; r < rows; r++) {
+        const y = Math.round(y0 + (r / (rows - 1)) * (y1 - y0)), x = Math.round(x0 + sh * (y - y0) / (y1 - y0));
+        let m = 255; for (let k = -1; k <= 1; k++) { const xx = x + k; if (xx >= 0 && xx < w) m = Math.min(m, L[y * w + xx]); }
+        if (m < dark) { hit++; if (r < band) top++; if (r >= rows - band) bot++; }
+      }
+      // (through the margins too, above the first line of music and below the last: the line joining
+      // a system's staves, or a barline through a full score, stops with the music)
+      if (hit / rows >= 0.62 && top >= band * 0.6 && bot >= band * 0.6 && (!best || hit > best.hit)) best = { x0, sh, hit };
+    }
+  }
+  if (globalThis.__spineDbg) globalThis.__spineDbg.best = best;
+  if (!best) return src;
+  const xa = best.x0, xb = best.x0 + best.sh, lo = Math.min(xa, xb), hi = Math.max(xa, xb);
+  // (paper on both sides of it, and not the page's own edge)
+  const colPaper = (x) => { let s = 0, n = 0; for (let y = y0; y < y1; y += 4) { s += L[y * w + x]; n++; } return s / n; };
+  const side = (a2, b2) => { let s = 0, n = 0; for (let x = Math.max(0, Math.round(a2)); x < Math.min(w, Math.round(b2)); x++) { s += colPaper(x); n++; } return n ? s / n : 0; };
+  if (globalThis.__spineDbg) Object.assign(globalThis.__spineDbg, { L: side(lo - w * 0.08, lo - 3), R: side(hi + 3, hi + w * 0.08), paper });
+  if (side(lo - w * 0.08, lo - 3) < paper * 0.6 || side(hi + 3, hi + w * 0.08) < paper * 0.6) return src;
+  const keepLeft = (lo + hi) / 2 > w / 2, k = src.width / w;
+  if ((keepLeft ? w - lo : hi) > w * 0.35) return src;   // (only a strip of the other page is ever cut away)
+  // (the other side of the line made paper, along the slant, then the page cut where the line is
+  // furthest out, so nothing of the kept page is lost)
+  const o0 = document.createElement('canvas'); o0.width = src.width; o0.height = src.height;
+  const g0 = o0.getContext('2d'); g0.drawImage(src, 0, 0);
+  const pv = Math.round(paper), Y0 = y0 * k, Y1 = y1 * k, X = (y) => (xa + (xb - xa) * (y / k - y0) / (y1 - y0)) * k;
+  const m = 3 * k;
+  g0.fillStyle = `rgb(${pv},${pv},${pv})`; g0.beginPath();
+  if (keepLeft) { g0.moveTo(X(0) - m, 0); g0.lineTo(src.width, 0); g0.lineTo(src.width, src.height); g0.lineTo(X(src.height) - m, src.height); }
+  else { g0.moveTo(0, 0); g0.lineTo(X(0) + m, 0); g0.lineTo(X(src.height) + m, src.height); g0.lineTo(0, src.height); }
+  g0.closePath(); g0.fill(); void Y0; void Y1;
+  const cutX = Math.round(keepLeft ? Math.max(X(0), X(src.height)) : Math.min(X(0), X(src.height)));
+  if (cutX <= 0 || cutX >= src.width) return o0;
+  const o = document.createElement('canvas');
+  o.width = keepLeft ? cutX : src.width - cutX; o.height = src.height;
+  o.getContext('2d').drawImage(o0, keepLeft ? 0 : cutX, 0, o.width, o.height, 0, 0, o.width, o.height);
   return o;
 }
 // The paper curling down into the spine bends the staff lines near it. Their bend is followed across
