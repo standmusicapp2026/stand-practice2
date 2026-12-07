@@ -2922,7 +2922,8 @@ body.phone .rec-pill > :not(canvas) { flex-shrink: 0; }
 
 /* ---- the practice session: a slim pill in the corner, out of the music's way (the page keeps a strip
    for it), opening into a card with the tempo and a post-it note ---- */
-.run-pill { position: fixed; right: calc(env(safe-area-inset-right, 0px) + 12px); bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); z-index: 40; display: block; }
+/* (over the bottom corner of the music, above the page bar, which keeps its own size and place) */
+.run-pill { position: fixed; right: calc(env(safe-area-inset-right, 0px) + 12px); bottom: calc(env(safe-area-inset-bottom, 0px) + 52px); z-index: 40; display: block; }
 body.performing .run-pill, body.at-home .run-pill { display: none !important; }
 .rp-bar { display: flex; align-items: center; height: 34px; padding: 0 3px; border-radius: 17px; background: var(--surface-solid); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(14,20,45,.12); transform-origin: right bottom; transition: opacity .2s ease, transform .3s cubic-bezier(.2,1.2,.35,1); }
 .rp-arrow { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--text); background: none; }
@@ -3419,5 +3420,3 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
   .ia-cv { font-size: 10.5px; } .ia-oct { font-size: 12px; } .ia-ax.b { font-size: 10px; }
 }
 .ia-sheet svg.ia-svg { width: 100%; height: auto; stroke: none; overflow: visible; }
-/* (a long word in another language — Temporizador — made a little smaller to fit its tile, never cut) */
-.tile > span { white-space: nowrap; overflow: hidden; }
