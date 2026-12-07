@@ -462,7 +462,7 @@ export function cleanPage(c, { contrast = 55, grey = true } = {}) {
   const n2 = gaussOf(n, w, h, 2), hp = new Float32Array(N); for (let j = 0; j < N; j++) hp[j] = n[j] - n2[j];
   const paperAt = (j) => n[j] > 0.85;
   const noise = (median(hp, paperAt) ?? 0.0135) * 1.48;
-  const sg = Math.min(2.2, Math.max(0.7, 0.7 + noise * 25)) * Math.max(1, w / 1240);
+  const sg = Math.min(2.2, Math.max(0.7, 0.7 + noise * 25)) * 0.7 * Math.max(1, w / 1240);
   const nb = gaussOf(n, w, h, sg);
   // (the grain left after that blur, on the small copy: the slow ripples a screen leaves)
   const ns = new Float32Array(sw * sh); for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) ns[y * sw + x] = nb[Math.min(h - 1, y * f) * w + Math.min(w - 1, x * f)];
@@ -473,13 +473,13 @@ export function cleanPage(c, { contrast = 55, grey = true } = {}) {
   const hist = new Uint32Array(1301); for (let j = 0; j < N; j += 2) hist[Math.min(1300, Math.max(0, Math.round(nb[j] * 1000)))]++;
   let b = 0; { let s = 0; const want = (N / 2) * 0.015; for (let v = 0; v <= 1300; v++) { s += hist[v]; if (s >= want) { b = v / 1000; break; } } }
   b = Math.min(0.55, Math.max(0, b));
-  const white = 0.86, gamma = 1.8 * (1 + (contrast - 55) / 60);
+  const white = 0.86, gamma = 1.2 * (1 + (contrast - 55) / 60);
   const out = new Float32Array(N);
   const lut = new Float32Array(1025); for (let k = 0; k <= 1024; k++) lut[k] = Math.pow(k / 1024, gamma);
   for (let j = 0; j < N; j++) { let t = (nb[j] - b) / Math.max(0.05, white - b); t = t < 0 ? 0 : t > 1 ? 1 : t; out[j] = lut[(t * 1024) | 0]; }
   // ink, and lone specks (too small to be any sign, far from other ink) made paper
   const ink = new Uint8Array(N); for (let j = 0; j < N; j++) ink[j] = nb[j] < inkT ? 1 : 0;
-  const sp = Math.max(5, Math.round((w / 1240) ** 2 * 12 * (sg / Math.max(1, w / 1240) / 0.7) ** 2));
+  const sp = Math.max(5, Math.round((w / 1240) ** 2 * 12 * (sg / Math.max(1, w / 1240) / 0.49) ** 2));
   const { lab, size } = components(ink, w, h);
   const big = new Uint8Array(N); for (let j = 0; j < N; j++) big[j] = ink[j] && size[lab[j]] >= sp ? 1 : 0;
   const near = dilate(big, w, h, 3);
@@ -497,7 +497,7 @@ export function cleanPage(c, { contrast = 55, grey = true } = {}) {
   const span = Math.max(0.15, 1 - inkT);
   for (let j = 0; j < N; j++) {
     const ln = hl[j] > vl[j] ? hl[j] : vl[j];
-    if (ln > 0.07) { const t = Math.min(1, ln / span), want = 1 - Math.pow(t, 0.8); if (want < out[j]) out[j] = want; ink[j] = 1; }
+    if (ln > 0.07) { const t = Math.min(1, ln / span), want = 1 - Math.pow(t, 1.5); if (want < out[j]) out[j] = want; ink[j] = 1; }
   }
   // what is neither ink nor next to it: pure white paper
   const halo = dilate(ink, w, h, 2);
