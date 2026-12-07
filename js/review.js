@@ -3,7 +3,7 @@
 // shadows are taken out and the ink made black on white. Pages can be added, reordered, turned
 // and trimmed. Used for the page scanner, the camera, and photos or images from Files.
 import { ask } from './dialog.js';
-import { detectPage, warpPage, estimateSkew, rotateSmall, bendFor, unbend, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage, cutAtSpine, unbendStaves } from './scan.js';
+import { detectPage, warpPage, estimateSkew, rotateSmall, bendFor, unbend, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage, cutAtSpine, unbendStaves, findGutter } from './scan.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -23,6 +23,7 @@ export function openReview(blobs, name, { paths = [], onDone = null } = {}) {
   $('#review').hidden = false;
   document.body.classList.add('reviewing');
   syncTools(); draw(); strip();
+  if (globalThis.__splitSpreads ?? 1) splitSpreads();
 }
 // more pages for the score being reviewed (from the page scanner, or photos), after the others
 export function addReviewPages(blobs) {
@@ -30,6 +31,7 @@ export function addReviewPages(blobs) {
   const p0 = R.pages[R.cur] || DEFAULTS();
   for (const b of blobs) R.pages.push({ src: b, bmp: null, ...DEFAULTS(), look: p0.look, contrast: p0.contrast, clean: p0.clean, straight: p0.straight, ...(b && b.__flat ? { quad: null, flat: true } : {}) });
   R.cur = R.pages.length - 1; syncTools(); draw(); strip();
+  if (globalThis.__splitSpreads ?? 1) splitSpreads();
   return true;
 }
 function closeReview() {
@@ -99,9 +101,11 @@ async function renderPage(p, maxSide, kept = true) {
   }
   const { t, b, l, r } = p.crop;
   const cropped = !!(t || b || l || r);
-  if (!cropped) c = giveShape(c, p, maxSide);
+  // (one of two pages taken in one photo: its half, up to where the other page begins)
+  if (p.half) c = halfOf(c, p);
+  else if (!cropped) c = giveShape(c, p, maxSide);
   // (one page of an open book: the edge of the other page, over the spine, cut away)
-  if (!cropped && (globalThis.__spineCut ?? 1)) { try { c = cutAtSpine(c); } catch {} }
+  if (!cropped && !p.half && (globalThis.__spineCut ?? 1)) { try { c = cutAtSpine(c); } catch {} }
   if (t || b || l || r) {
     const sx = Math.round(l * c.width), sy = Math.round(t * c.height), sw = Math.max(1, Math.round(c.width * (1 - l - r))), sh = Math.max(1, Math.round(c.height * (1 - t - b)));
     const c1 = document.createElement('canvas'); c1.width = sw; c1.height = sh; c1.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh); c = c1;
@@ -125,9 +129,38 @@ async function renderPage(p, maxSide, kept = true) {
   if ((p.quad || p.flat) && (p.clean || p.look === 'bw')) { try { trimEdges(c); } catch {} }
   if (p.look === 'bw') crispInk(c, p.contrast);
   else if (!p.clean) tone(c, p);
-  // (the page as kept: its ink crisp and dark, as from a good scanner)
-  else if (kept) finishPage(c);
+  // (the page as kept: its ink crisp and dark, as from a good scanner — the cleaning of 1080 already
+  // leaves it so: the old cleaning's last touch would only make the ink heavier)
+  else if (kept && globalThis.__oldClean) finishPage(c);
   return c;
+}
+// the left or right page of two taken together, cut at the gutter (a hair of it left to the paper)
+function halfOf(c, p) {
+  const x = Math.round(p.gutter * c.width), pad = Math.round(c.width * 0.004);
+  const a = p.half === 'L' ? 0 : Math.min(c.width - 1, x + pad), b = p.half === 'L' ? Math.max(1, x - pad) : c.width;
+  const o = document.createElement('canvas'); o.width = b - a; o.height = c.height;
+  o.getContext('2d').drawImage(c, a, 0, b - a, c.height, 0, 0, b - a, c.height);
+  return o;
+}
+// Two pages taken in one photo (an open book, two pages on a screen) become two pages, in order:
+// looked at once for every new page.
+async function splitSpreads() {
+  let changed = false;
+  for (let i = 0; i < R.pages.length; i++) {
+    const p = R.pages[i];
+    if (p.spread !== undefined || p.half) continue;
+    p.spread = false;
+    try {
+      await ensureFound(p);
+      const c = p.quad ? warpPage(await turned(p, 1300), p.quad, 900) : await turned(p, 900);
+      const gx = findGutter(c);
+      if (gx === null) continue;
+      p.spread = true; p.half = 'L'; p.gutter = gx;
+      const q = { ...p, crop: { ...p.crop }, quad: p.quad && p.quad.map((v) => v.slice()), half: 'R', skew: undefined, bend: undefined, bendKey: undefined };
+      R.pages.splice(i + 1, 0, q); i++; changed = true;
+    } catch {}
+  }
+  if (changed && !$('#review').hidden) { syncTools(); draw(); strip(); }
 }
 // contrast (and grey) for the colour and grey looks
 function tone(c, p) {
@@ -262,6 +295,7 @@ function wire() {
     const p0 = R.pages[R.cur] || DEFAULTS();
     for (const f of files) R.pages.push({ src: f, bmp: null, ...DEFAULTS(), look: p0.look, contrast: p0.contrast, clean: p0.clean, straight: p0.straight });
     R.cur = R.pages.length - 1; syncTools(); draw(); strip();
+    if (globalThis.__splitSpreads ?? 1) splitSpreads();
   });
   // page edges: drag the corners
   $('#revEdges').addEventListener('click', () => editEdges(true));

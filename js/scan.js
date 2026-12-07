@@ -434,7 +434,130 @@ export function whitenPaper(c) {
 // that paper — shadows, uneven light and the paper's tint go, the paper is white — and the ink then
 // made dark and crisp again without losing its fine lines. grey: black and white ink (no colour).
 import { paperOf, runMin, gaussOf } from './scan-find.js';
-export function cleanPage(c, { contrast = 55, grey = true, sharpen = 1.4, white = 0.86, black = 0.06, gk = 1.6 } = {}) {
+// A page made as clean as a good scanner makes it (the way of 1080): the paper measured by taking the
+// ink away and the photo divided by it (shadows, uneven light, the paper's tint go: the paper is white);
+// a light blur against grain and a screen's stripes, set by how grainy this photo is; the ink stretched
+// to black with its soft edge kept, so thin lines stay whole; lines that run on (staff lines, stems,
+// barlines) kept even when faint; lone specks and everything that is neither ink nor next to it made
+// pure white. contrast 0..100: the darkness of the ink. grey: black and white ink (no colour).
+export function cleanPage(c, { contrast = 55, grey = true } = {}) {
+  if (globalThis.__oldClean) return cleanPageOld(c, { contrast, grey });
+  const w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true });
+  const img = g.getImageData(0, 0, w, h), d = img.data, N = w * h;
+  const L = new Float32Array(N); for (let j = 0, i = 0; j < N; j++, i += 4) L[j] = lumOf(d, i);
+  // the paper: a closing a little wider than a notehead (ink taken away), then smoothed — it changes
+  // slowly, so it is measured on a copy a few times smaller and spread back out
+  const f = Math.max(1, Math.round(Math.max(w, h) / 900)), sw = Math.ceil(w / f), sh = Math.ceil(h / f);
+  const Ls = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+    let m = 0, k = 0; for (let dy = 0; dy < f; dy++) { const yy = Math.min(h - 1, y * f + dy); for (let dx = 0; dx < f; dx++) { m += L[yy * w + Math.min(w - 1, x * f + dx)]; k++; } }
+    Ls[y * sw + x] = m / k;
+  }
+  const r = Math.max(3, Math.round(sw / 120));
+  const Ps = gaussOf(runExt1(runExt1(runExt1(runExt1(Ls, sw, sh, r, true, true), sw, sh, r, true, false), sw, sh, r, false, true), sw, sh, r, false, false), sw, sh, r);
+  const P = f === 1 ? Ps : upscale(Ps, sw, sh, w, h, f);
+  const n = new Float32Array(N); for (let j = 0; j < N; j++) { const v = L[j] / Math.max(12, P[j]); n[j] = v > 1.3 ? 1.3 : v; }
+  // how grainy the photo is, on the paper: sets the blur and where ink ends
+  const median = (a, keep) => { const hist = new Uint32Array(2001); let m = 0; for (let j = 0; j < N; j += 3) { if (!keep(j)) continue; let v = Math.round(Math.abs(a[j]) * 4000); if (v > 2000) v = 2000; hist[v]++; m++; } if (m < 300) return null; let s = 0; for (let v = 0; v <= 2000; v++) { s += hist[v]; if (s >= m / 2) return v / 4000; } return 0.5; };
+  const n2 = gaussOf(n, w, h, 2), hp = new Float32Array(N); for (let j = 0; j < N; j++) hp[j] = n[j] - n2[j];
+  const paperAt = (j) => n[j] > 0.85;
+  const noise = (median(hp, paperAt) ?? 0.0135) * 1.48;
+  const sg = Math.min(2.2, Math.max(0.7, 0.7 + noise * 25)) * 0.7 * Math.max(1, w / 1240);
+  const nb = gaussOf(n, w, h, sg);
+  // (the grain left after that blur, on the small copy: the slow ripples a screen leaves)
+  const ns = new Float32Array(sw * sh); for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) ns[y * sw + x] = nb[Math.min(h - 1, y * f) * w + Math.min(w - 1, x * f)];
+  const ns6 = gaussOf(ns, sw, sh, 6 * sw / 1240 * Math.max(1, w / 1240) / Math.max(1, sw / 1240) / f * Math.max(1, f));
+  let sdp; { const hs = new Uint32Array(2001); let m = 0; for (let j = 0; j < ns.length; j++) { if (ns[j] <= 0.85) continue; let v = Math.round(Math.abs(ns[j] - ns6[j]) * 4000); if (v > 2000) v = 2000; hs[v]++; m++; } if (m < 300) sdp = 0.0135; else { let a = 0; sdp = 0.5; for (let v = 0; v <= 2000; v++) { a += hs[v]; if (a >= m / 2) { sdp = v / 4000; break; } } } sdp *= 1.48; }
+  const inkT = Math.min(0.8, Math.max(0.7, 1 - 6 * sdp - 0.12));
+  // the darkest ink of this page (a dim photo's ink is greyer): 1.5th percentile
+  const hist = new Uint32Array(1301); for (let j = 0; j < N; j += 2) hist[Math.min(1300, Math.max(0, Math.round(nb[j] * 1000)))]++;
+  let b = 0; { let s = 0; const want = (N / 2) * 0.015; for (let v = 0; v <= 1300; v++) { s += hist[v]; if (s >= want) { b = v / 1000; break; } } }
+  b = Math.min(0.55, Math.max(0, b));
+  const white = 0.86, gamma = 1.2 * (1 + (contrast - 55) / 60);
+  const out = new Float32Array(N);
+  const lut = new Float32Array(1025); for (let k = 0; k <= 1024; k++) lut[k] = Math.pow(k / 1024, gamma);
+  for (let j = 0; j < N; j++) { let t = (nb[j] - b) / Math.max(0.05, white - b); t = t < 0 ? 0 : t > 1 ? 1 : t; out[j] = lut[(t * 1024) | 0]; }
+  // ink, and lone specks (too small to be any sign, far from other ink) made paper
+  const ink = new Uint8Array(N); for (let j = 0; j < N; j++) ink[j] = nb[j] < inkT ? 1 : 0;
+  const sp = Math.max(5, Math.round((w / 1240) ** 2 * 12 * (sg / Math.max(1, w / 1240) / 0.49) ** 2));
+  const { lab, size } = components(ink, w, h);
+  const big = new Uint8Array(N); for (let j = 0; j < N; j++) big[j] = ink[j] && size[lab[j]] >= sp ? 1 : 0;
+  const near = dilate(big, w, h, 3);
+  for (let j = 0; j < N; j++) if (ink[j] && !big[j] && !near[j]) { out[j] = 1; ink[j] = 0; }
+  // thin lines kept whole: darker than just above and below (a horizontal line) or beside (an upright
+  // one), along a long straight stretch
+  const th = Math.max(5, Math.round(w / 140)) | 1;
+  const dk = new Float32Array(N); for (let j = 0; j < N; j++) { const v = 1 - nb[j]; dk[j] = v < 0 ? 0 : v > 1 ? 1 : v; }
+  const mv = runMean(dk, w, h, (3 * th) >> 1, false), mh = runMean(dk, w, h, (3 * th) >> 1, true);
+  const rh = new Float32Array(N), rv = new Float32Array(N);
+  for (let j = 0; j < N; j++) { rh[j] = Math.max(0, dk[j] - mv[j]); rv[j] = Math.max(0, dk[j] - mh[j]); }
+  const lh = Math.max(7, Math.round(w / 50)), lv = Math.max(4, Math.round(h / 140));
+  const hl = runExt1(runExt1(rh, w, h, lh, false, true), w, h, lh, true, true);
+  const vl = runExt1(runExt1(rv, w, h, lv, false, false), w, h, lv, true, false);
+  const span = Math.max(0.15, 1 - inkT);
+  for (let j = 0; j < N; j++) {
+    const ln = hl[j] > vl[j] ? hl[j] : vl[j];
+    if (ln > 0.07) { const t = Math.min(1, ln / span), want = 1 - Math.pow(t, 1.5); if (want < out[j]) out[j] = want; ink[j] = 1; }
+  }
+  // what is neither ink nor next to it: pure white paper
+  const halo = dilate(ink, w, h, 2);
+  for (let j = 0, i = 0; j < N; j++, i += 4) {
+    const o = halo[j] ? out[j] : 1, y = Math.round(o * 255);
+    if (grey) { d[i] = d[i + 1] = d[i + 2] = y; }
+    else { const k2 = y / Math.max(1, L[j]); d[i] = Math.min(255, d[i] * k2); d[i + 1] = Math.min(255, d[i + 1] * k2); d[i + 2] = Math.min(255, d[i + 2] * k2); }
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+// a small copy spread back out to w x h (each small pixel stood for f x f)
+function upscale(a, sw, sh, w, h, f) {
+  const o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const fy = Math.min(sh - 1, Math.max(0, (y + 0.5) / f - 0.5)), y0 = Math.floor(fy), y1 = Math.min(sh - 1, y0 + 1), ty = fy - y0;
+    for (let x = 0; x < w; x++) {
+      const fx = Math.min(sw - 1, Math.max(0, (x + 0.5) / f - 0.5)), x0 = Math.floor(fx), x1 = Math.min(sw - 1, x0 + 1), tx = fx - x0;
+      o[y * w + x] = (a[y0 * sw + x0] * (1 - tx) + a[y0 * sw + x1] * tx) * (1 - ty) + (a[y1 * sw + x0] * (1 - tx) + a[y1 * sw + x1] * tx) * ty;
+    }
+  }
+  return o;
+}
+// the running max (or min) over 2r+1 pixels along rows (across) or columns only
+function runExt1(a, w, h, r, isMax, across) {
+  const o = new Float32Array(a.length), len = across ? w : h, cnt = across ? h : w, n = 2 * r + 1;
+  const Lp = len + 2 * r, pad = new Float32Array(Lp), gg = new Float32Array(Lp), hh = new Float32Array(Lp), fill = isMax ? -Infinity : Infinity;
+  for (let c2 = 0; c2 < cnt; c2++) {
+    const at = across ? (k) => c2 * w + k : (k) => k * w + c2;
+    for (let i = 0; i < Lp; i++) { const j = i - r; pad[i] = j >= 0 && j < len ? a[at(j)] : fill; }
+    for (let i = 0; i < Lp; i++) gg[i] = i % n === 0 ? pad[i] : (isMax ? Math.max(gg[i - 1], pad[i]) : Math.min(gg[i - 1], pad[i]));
+    for (let i = Lp - 1; i >= 0; i--) hh[i] = i % n === n - 1 || i === Lp - 1 ? pad[i] : (isMax ? Math.max(hh[i + 1], pad[i]) : Math.min(hh[i + 1], pad[i]));
+    for (let j = 0; j < len; j++) { const lo = j, hi = j + 2 * r; o[at(j)] = isMax ? Math.max(hh[lo], gg[hi]) : Math.min(hh[lo], gg[hi]); }
+  }
+  return o;
+}
+// a mask grown by r pixels every way (a square)
+function dilate(m, w, h, r) {
+  const t = new Uint8Array(m.length), o = new Uint8Array(m.length);
+  for (let y = 0; y < h; y++) { let last = -1e9; for (let x = 0; x < w; x++) { if (m[y * w + x]) last = x; t[y * w + x] = x - last <= r ? 1 : 0; } last = 1e9; for (let x = w - 1; x >= 0; x--) { if (m[y * w + x]) last = x; if (last - x <= r) t[y * w + x] = 1; } }
+  for (let x = 0; x < w; x++) { let last = -1e9; for (let y = 0; y < h; y++) { if (t[y * w + x]) last = y; o[y * w + x] = y - last <= r ? 1 : 0; } last = 1e9; for (let y = h - 1; y >= 0; y--) { if (t[y * w + x]) last = y; if (last - y <= r) o[y * w + x] = 1; } }
+  return o;
+}
+// the pieces of a mask (touching corners count) and the size of each
+function components(m, w, h) {
+  const lab = new Int32Array(m.length), size = [0], st = new Int32Array(m.length);
+  let next = 1;
+  for (let j0 = 0; j0 < m.length; j0++) {
+    if (!m[j0] || lab[j0]) continue;
+    let sp = 0, n = 0; st[sp++] = j0; lab[j0] = next;
+    while (sp) {
+      const j = st[--sp]; n++;
+      const y = (j / w) | 0, x = j - y * w;
+      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= w) continue; const k = yy * w + xx; if (m[k] && !lab[k]) { lab[k] = next; st[sp++] = k; } } }
+    }
+    size.push(n); next++;
+  }
+  return { lab, size };
+}
+export function cleanPageOld(c, { contrast = 55, grey = true, sharpen = 1.4, white = 0.86, black = 0.06, gk = 1.6 } = {}) {
   if (globalThis.__cp) ({ sharpen = sharpen, white = white, black = black, gk = gk } = { sharpen, white, black, gk, ...globalThis.__cp });
   const w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true });
   const img = g.getImageData(0, 0, w, h), d = img.data, N = w * h;
@@ -677,6 +800,62 @@ export function finishPage(c) {
   }
   g.putImageData(img, 0, 0);
   return c;
+}
+
+// ---- two pages in one photo ------------------------------------------------------------------------
+// An open book, or two pages side by side on a screen, taken in one photo: where the one page ends and
+// the other begins, as a share of the width (0..1), or null when this is one page. Wider than tall, and
+// near the middle either a valley of darker paper from top to bottom (the spine's shadow, the screen's
+// gap between pages) that comes back to paper on both sides, or a thin dark line through the whole
+// height, margins included (a flat book's spine, a screen's divider): never a barline, which stops
+// with the music.
+export function findGutter(src) {
+  if (src.width < src.height * 1.1) return null;
+  const c = small(src, 700), w = c.width, h = c.height;
+  if (w < 120 || h < 80) return null;
+  const d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const L = new Float32Array(w * h); for (let i = 0, j = 0; j < w * h; i += 4, j++) L[j] = lumOf(d, i);
+  const y0 = Math.round(h * 0.03), y1 = Math.round(h * 0.97);
+  // each column's paper: a high percentile of its brightness (the ink left out)
+  const P = new Float32Array(w), col = new Float32Array(y1 - y0);
+  for (let x = 0; x < w; x++) { for (let y = y0; y < y1; y++) col[y - y0] = L[y * w + x]; const s = col.slice().sort(); P[x] = s[Math.floor(s.length * 0.85)]; }
+  const paper = (() => { const v = Array.from(P).sort((a, b) => a - b); return v[Math.floor(v.length * 0.75)]; })();
+  if (paper < 90) return null;
+  const xa = Math.round(w * 0.3), xb = Math.round(w * 0.7);
+  // (a valley: darker than the paper on both sides by a clear step, back to paper within a short way)
+  let best = null;
+  for (let x = xa; x < xb; x++) {
+    const v = P[x]; if (v > paper * 0.965) continue;
+    // (a book's spine shadow can be wide: up to a quarter of the width each way)
+    let l = 0, r = 0; const reach = Math.round(w * 0.25), back = v + (paper - v) * 0.7;
+    for (let k = 1; k <= reach; k++) { if (x - k >= 0 && P[x - k] >= back) { l = k; break; } }
+    for (let k = 1; k <= reach; k++) { if (x + k < w && P[x + k] >= back) { r = k; break; } }
+    if (!l || !r) continue;
+    const depth = paper - v, score = depth - Math.abs(x - w / 2) * 0.02;
+    if (!best || score > best.score) best = { x, score, depth };
+  }
+  if (best && best.depth >= paper * 0.035) {
+    // (the deepest part of the valley, its middle)
+    let a = best.x, b = best.x; while (a > xa && P[a - 1] <= P[best.x] + best.depth * 0.25) a--; while (b < xb && P[b + 1] <= P[best.x] + best.depth * 0.25) b++;
+    return ((a + b) / 2 + 0.5) / w;
+  }
+  // (a thin line, upright or a little slanted, dark along nearly all its length, margins included)
+  const rows = 100, maxS = Math.round(w * 0.04), band = Math.round(rows * 0.08), dark = paper * 0.7;
+  let line = null;
+  for (let x0 = xa; x0 < xb; x0++) for (let sh = -maxS; sh <= maxS; sh += 2) {
+    let hit = 0, top = 0, bot = 0;
+    for (let r = 0; r < rows; r++) {
+      const y = Math.round(y0 + (r / (rows - 1)) * (y1 - y0)), x = Math.round(x0 + sh * r / (rows - 1));
+      let m = 255; for (let k = -1; k <= 1; k++) { const xx = x + k; if (xx >= 0 && xx < w) m = Math.min(m, L[y * w + xx]); }
+      if (m < dark) { hit++; if (r < band) top++; if (r >= rows - band) bot++; }
+    }
+    if (hit >= rows * 0.8 && top >= band * 0.75 && bot >= band * 0.75 && (!line || hit > line.hit)) line = { x: x0 + sh / 2, hit };
+  }
+  if (!line) return null;
+  // (paper on both sides of it: two pages, not a dark frame)
+  const side = (a2, b2) => { let s = 0, n = 0; for (let x = Math.max(0, Math.round(a2)); x < Math.min(w, Math.round(b2)); x++) { s += P[x]; n++; } return n ? s / n : 0; };
+  if (side(line.x - w * 0.1, line.x - 4) < paper * 0.8 || side(line.x + 4, line.x + w * 0.1) < paper * 0.8) return null;
+  return (line.x + 0.5) / w;
 }
 
 // ---- an open book --------------------------------------------------------------------------------

@@ -38,6 +38,10 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
     private var steadyQuads: [[CGPoint]] = []
     private var lastSeen: CFTimeInterval = 0
     private var recent: [[CGPoint]] = []
+    // (another shape seen — the whole open book instead of one page, or the other way — and for how many
+    // looks in a row: the outline only goes over to it when it lasts)
+    private var pending: [CGPoint]? = nil
+    private var pendingCount = 0
     private var noPageSince: CFTimeInterval?
     private var lastCaptured: [CGPoint]?
     private var captureCooldown: CFTimeInterval = 0
@@ -243,6 +247,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
             if quad != nil, now - lastSeen < 0.5 { return }
             quad = nil
             recent = []
+            pending = nil; pendingCount = 0
             stableSince = nil
             anchor = nil
             steadyQuads = []
@@ -256,6 +261,16 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         }
         noPageSince = nil
         lastSeen = now
+
+        // (the same page, or another shape? The camera's finding flickers between the whole open book and
+        // one of its pages, or the page and the screen around it: the outline stays with what it shows
+        // and goes over to another shape only when that is seen three looks in a row — 0.3 s)
+        if let q = quad, !samePage(q, raw) {
+            if let p = pending, samePage(p, raw) { pendingCount += 1 } else { pending = raw; pendingCount = 1 }
+            if pendingCount < 3 { return }
+            recent = []; quad = nil; anchor = nil; stableSince = nil; steadyQuads = []
+        }
+        pending = nil; pendingCount = 0
 
         // (each corner the middle one of the last five looks: a look that jumps — the page taken for a
         // moment as a part of it, or with the table — is never followed)
@@ -582,6 +597,13 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         // picture, so the outline never goes off the screen)
         let x = min(1, max(0, n.x)), y = min(1, max(0, n.y))
         return CGPoint(x: (b.width - dw) / 2 + x * dw, y: (b.height - dh) / 2 + (1 - y) * dh)
+    }
+
+    /// the same page seen again (it may have moved a little): every corner near where it was, for the
+    /// page's size
+    private func samePage(_ a: [CGPoint], _ b: [CGPoint]) -> Bool {
+        let size = max(hypot(a[0].x - a[2].x, a[0].y - a[2].y), 0.05)
+        return zip(a, b).allSatisfy { hypot($0.x - $1.x, $0.y - $1.y) < size * 0.12 }
     }
 
     private func distance(_ a: [CGPoint], _ b: [CGPoint]) -> CGFloat {
