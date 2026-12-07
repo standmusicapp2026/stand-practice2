@@ -101,7 +101,7 @@ async function renderPage(p, maxSide, kept = true) {
   const cropped = !!(t || b || l || r);
   if (!cropped) c = giveShape(c, p, maxSide);
   // (one page of an open book: the edge of the other page, over the spine, cut away)
-  if (p.quad && !cropped && (globalThis.__spineCut ?? 1)) { try { c = cutAtSpine(c); } catch {} }
+  if (!cropped && (globalThis.__spineCut ?? 1)) { try { c = cutAtSpine(c); } catch {} }
   if (t || b || l || r) {
     const sx = Math.round(l * c.width), sy = Math.round(t * c.height), sw = Math.max(1, Math.round(c.width * (1 - l - r))), sh = Math.max(1, Math.round(c.height * (1 - t - b)));
     const c1 = document.createElement('canvas'); c1.width = sw; c1.height = sh; c1.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh); c = c1;

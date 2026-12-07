@@ -418,11 +418,16 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         rect.minimumAspectRatio = 0.3; rect.maximumAspectRatio = 1; rect.minimumSize = 0.25
         rect.minimumConfidence = 0.5; rect.quadratureTolerance = 30; rect.maximumObservations = 8
         try? handler.perform([rect])
-        var best: [CGPoint]? = nil, bestD: CGFloat = 0.03
+        // (only a rectangle hugging these closely and of the same size: a looser one was often another
+        // edge near the page — the screen or the table, or the page beside it in an open book — and the
+        // page came out leaning, with a strip of something else)
+        func area(_ c: [CGPoint]) -> CGFloat { var a: CGFloat = 0; for i in 0..<4 { let p = c[i], n = c[(i + 1) % 4]; a += p.x * n.y - n.x * p.y }; return abs(a) / 2 }
+        var best: [CGPoint]? = nil, bestD: CGFloat = 0.015
         for r in rect.results ?? [] {
             let c = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft]
             let d = zip(q, c).map { hypot($0.x - $1.x, $0.y - $1.y) }.max() ?? 1
-            if d < bestD { bestD = d; best = c }
+            let ratio = area(c) / max(area(q), 0.0001)
+            if d < bestD, ratio > 0.94, ratio < 1.06 { bestD = d; best = c }
         }
         return best ?? q
     }
@@ -444,8 +449,9 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
                 return abs(a) / 2
             }
             if let c = corners, area(c) >= area(h) * 0.8 {
-                // (the outline on the screen was one sheet and the photo found several together: the sheet)
-                if area(c) > area(h) * 1.6, area(h) > 0.12 { corners = h; found = nil }
+                // (the outline on the screen was one sheet and the photo found more — two pages of an open
+                // book, or the page with the screen or the table around it: the sheet that was shown)
+                if area(c) > area(h) * 1.25, area(h) > 0.12 { corners = h; found = nil }
             } else if area(h) > 0.12 { corners = h; found = nil }
         }
         if corners == nil {

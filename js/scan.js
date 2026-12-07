@@ -730,7 +730,7 @@ function spineLine(src, c, d, w, h) {
       const xe = x0 + sh; if (xe < 2 || xe > w - 3) continue;
       // (well inside the picture at one end at least: not the page's own edge along the border)
       if (Math.max(x0, xe) < w * 0.03 || Math.min(x0, xe) > w * 0.97) continue;
-      let hit = 0, top = 0, bot = 0; const band = Math.round(rows * 0.15);
+      let hit = 0, top = 0, bot = 0; const band = Math.round(rows * 0.07);
       for (let r = 0; r < rows; r++) {
         const y = Math.round(y0 + (r / (rows - 1)) * (y1 - y0)), x = Math.round(x0 + sh * (y - y0) / (y1 - y0));
         let m = 255; for (let k = -1; k <= 1; k++) { const xx = x + k; if (xx >= 0 && xx < w) m = Math.min(m, L[y * w + xx]); }
@@ -738,7 +738,7 @@ function spineLine(src, c, d, w, h) {
       }
       // (through the margins too, above the first line of music and below the last: the line joining
       // a system's staves, or a barline through a full score, stops with the music)
-      if (hit / rows >= 0.62 && top >= band * 0.6 && bot >= band * 0.6 && (!best || hit > best.hit)) best = { x0, sh, hit };
+      if (hit / rows >= 0.7 && top >= band * 0.75 && bot >= band * 0.75 && (!best || hit > best.hit)) best = { x0, sh, hit };
     }
   }
   if (globalThis.__spineDbg) globalThis.__spineDbg.best = best;
