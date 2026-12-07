@@ -129,9 +129,9 @@ async function renderPage(p, maxSide, kept = true) {
   if ((p.quad || p.flat) && (p.clean || p.look === 'bw')) { try { trimEdges(c); } catch {} }
   if (p.look === 'bw') crispInk(c, p.contrast);
   else if (!p.clean) tone(c, p);
-  // (the page as kept: its ink crisp and dark, as from a good scanner — the cleaning of 1080 already
-  // leaves it so: the old cleaning's last touch would only make the ink heavier)
-  else if (kept && globalThis.__oldClean) finishPage(c);
+  // (the page as kept: its ink crisp and dark, as from a good scanner — a page cleaned the new way, a
+  // dim photo's, is already so: the last touch would only make its ink heavier)
+  else if (kept && !c.__cleanedNew) finishPage(c);
   return c;
 }
 // the left or right page of two taken together, cut at the gutter (a hair of it left to the paper)
