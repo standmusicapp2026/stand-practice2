@@ -441,7 +441,12 @@ import { paperOf, runMin, gaussOf } from './scan-find.js';
 // barlines) kept even when faint; lone specks and everything that is neither ink nor next to it made
 // pure white. contrast 0..100: the darkness of the ink. grey: black and white ink (no colour).
 export function cleanPage(c, { contrast = 55, grey = true } = {}) {
-  if (globalThis.__oldClean) return cleanPageOld(c, { contrast, grey });
+  // (1081: the reading of the music — Capture — leans on the cleaning it was made with; the new way below
+  // looks cleaner but, measured, reads worse on photos of a screen or of a lit page: there the old way stays)
+  // A photo taken in a dim room (its paper darker than 125 of 255 — no photo of a lit page or a screen
+  // is) is cleaned the new way: there it reads better too, and the old way covered it in specks.
+  if (!globalThis.__newClean && (globalThis.__oldClean || paperLight(c) >= 125)) return cleanPageOld(c, { contrast, grey });
+  c.__cleanedNew = true;
   const w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true });
   const img = g.getImageData(0, 0, w, h), d = img.data, N = w * h;
   const L = new Float32Array(N); for (let j = 0, i = 0; j < N; j++, i += 4) L[j] = lumOf(d, i);
@@ -491,13 +496,21 @@ export function cleanPage(c, { contrast = 55, grey = true } = {}) {
   const mv = runMean(dk, w, h, (3 * th) >> 1, false), mh = runMean(dk, w, h, (3 * th) >> 1, true);
   const rh = new Float32Array(N), rv = new Float32Array(N);
   for (let j = 0; j < N; j++) { rh[j] = Math.max(0, dk[j] - mv[j]); rv[j] = Math.max(0, dk[j] - mh[j]); }
-  const lh = Math.max(7, Math.round(w / 50)), lv = Math.max(4, Math.round(h / 140));
-  const hl = runExt1(runExt1(rh, w, h, lh, false, true), w, h, lh, true, true);
-  const vl = runExt1(runExt1(rv, w, h, lv, false, false), w, h, lv, true, false);
+  // (a line that runs on, even broken into dashes by a screen's stripes or the grain: thin across, and
+  // darker than around it on average along a long stretch — a mean, not every point, so a dash's gap
+  // does not break it; the line drawn as dark as it is, stretched like the ink)
+  const mhl = runMean(rh, w, h, Math.max(8, Math.round(w / 40)), true), mvl = runMean(rv, w, h, Math.max(5, Math.round(h / 90)), false);
   const span = Math.max(0.15, 1 - inkT);
   for (let j = 0; j < N; j++) {
-    const ln = hl[j] > vl[j] ? hl[j] : vl[j];
-    if (ln > 0.07) { const t = Math.min(1, ln / span), want = 1 - Math.pow(t, 1.5); if (want < out[j]) out[j] = want; ink[j] = 1; }
+    // (only the line's own middle: the darkest across it, so nothing next to it grows bolder)
+    const y = (j / w) | 0, x = j - y * w;
+    const onH = mhl[j] > 0.03 && rh[j] > 0.025 && y > 0 && y < h - 1 && dk[j] >= dk[j - w] && dk[j] >= dk[j + w];
+    const onV = mvl[j] > 0.04 && rv[j] > 0.03 && x > 0 && x < w - 1 && dk[j] >= dk[j - 1] && dk[j] >= dk[j + 1];
+    if (!onH && !onV) continue;
+    // (the line's middle solid black: barlines, stems and staff lines are what reading the music leans on)
+    const t = Math.min(1, dk[j] / span), want = t > 0.35 ? 0 : 1 - Math.pow(t / 0.35, 1.2);
+    if (want < out[j]) out[j] = want;
+    ink[j] = 1;
   }
   // what is neither ink nor next to it: pure white paper
   const halo = dilate(ink, w, h, 2);
@@ -508,6 +521,16 @@ export function cleanPage(c, { contrast = 55, grey = true } = {}) {
   }
   g.putImageData(img, 0, 0);
   return c;
+}
+// how light the paper is (0..255): the 85th percentile of the page's brightness, ink left out
+function paperLight(c) {
+  const k = Math.min(1, 400 / Math.max(c.width, c.height)), sm = document.createElement('canvas');
+  sm.width = Math.max(1, Math.round(c.width * k)); sm.height = Math.max(1, Math.round(c.height * k));
+  sm.getContext('2d').drawImage(c, 0, 0, sm.width, sm.height);
+  const d = sm.getContext('2d').getImageData(0, 0, sm.width, sm.height).data, hist = new Uint32Array(256); let n = 0;
+  for (let i = 0; i < d.length; i += 4) { hist[Math.round(lumOf(d, i))]++; n++; }
+  let a = 0; for (let v = 0; v < 256; v++) { a += hist[v]; if (a >= n * 0.85) return v; }
+  return 255;
 }
 // a small copy spread back out to w x h (each small pixel stood for f x f)
 function upscale(a, sw, sh, w, h, f) {
