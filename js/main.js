@@ -13520,8 +13520,14 @@ $$('#vidShape button').forEach((b) => b.addEventListener('click', () => {
     document.body.classList.toggle('dock-on', !!dock && [...dock.children].some((e) => !e.hidden && e.classList.contains('pill') && getComputedStyle(e).display !== 'none'));
     const on = !!run && !run.hidden && getComputedStyle(run).display !== 'none';
     document.body.classList.toggle('run-on', on);
-    if (on) document.body.style.setProperty('--run-h', run.getBoundingClientRect().height + 'px');
+    if (on) {
+      document.body.style.setProperty('--run-h', run.getBoundingClientRect().height + 'px');
+      // (its width without the open card's shrink: the bars at the bottom keep to the room left of it)
+      document.body.style.setProperty('--run-w', (document.getElementById('runBar') || run).offsetWidth + 'px');
+    }
   };
+  // (a longer or shorter piece name changes its width)
+  if (run && window.ResizeObserver) new ResizeObserver(sync).observe(document.getElementById('runBar') || run);
   const mo = new MutationObserver(sync);
   if (dock) mo.observe(dock, { subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
   if (run) mo.observe(run, { attributes: true, attributeFilter: ['hidden', 'data-kind', 'class'] });

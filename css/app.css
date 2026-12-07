@@ -2616,7 +2616,7 @@ body.media-on #pageScrub { display: none; }
    row, in the page's bottom margin where there are no notes; the score itself never moves. The page
    slider steps aside while a bar is there (it comes back with the bars gone). With a study session's
    bar at the bottom, they sit just above it. */
-body:not(.phone) .dock { bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 12px); flex-wrap: nowrap; align-items: flex-end; justify-content: center; }
+body:not(.phone) .dock { bottom: 16px; /* (≈ 3 mm above the screen's edge, on every iPad) */ flex-wrap: nowrap; align-items: flex-end; justify-content: center; }
 /* (metronome, drone, tuner tone, Listen… side by side on one line, always in the middle: they share the width) */
 body:not(.phone) .dock > * { flex: 0 1 auto; min-width: 0; }
 body:not(.phone) .dock .media-pill { flex: 0 1 auto; min-width: 400px; }
@@ -2926,8 +2926,16 @@ body.phone .rec-pill > :not(canvas) { flex-shrink: 0; }
 /* (on the iPad: on the line of the bars at the bottom — metronome, drone, video — centred with them, at
    the right; on the iPhone just above the page bar) */
 .run-pill { position: fixed; right: calc(env(safe-area-inset-right, 0px) + 12px); bottom: calc(env(safe-area-inset-bottom, 0px) + 52px); z-index: 40; display: block; }
-body:not(.phone) .run-pill { bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 12px + (50px - var(--run-h, 34px)) / 2); }
-@media (orientation: landscape) { body:not(.phone) .run-pill { bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 12px + (42px - var(--run-h, 34px)) / 2); } }
+body:not(.phone) .run-pill { bottom: calc(16px + (50px - var(--run-h, 34px)) / 2); }
+@media (orientation: landscape) { body:not(.phone) .run-pill { bottom: calc(16px + (42px - var(--run-h, 34px)) / 2); } }
+/* (on the iPad it never reaches the page bar, which keeps its size: a long name is shortened instead) */
+body:not(.phone) .rp-bar { max-width: calc(50vw - min(210px, 35vw) - 20px - env(safe-area-inset-right, 0px)); }
+/* (on the iPad the bars at the bottom keep to the room left of it, centred there, so it never covers a bar) */
+body:not(.phone).run-on .dock { right: calc(env(safe-area-inset-right, 0px) + 12px + var(--run-w, 0px) + 16px); max-width: calc(100vw - var(--run-w, 0px) - 56px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); }
+body:not(.phone).run-on .dock .media-pill { max-width: 520px; min-width: 450px; }
+/* (no room for the video bar whole beside the others: it goes on the line just above them, never cut) */
+/* (on the iPad held upright the video bar needs the whole line: while it shows, the set's pill steps away) */
+@media (orientation: portrait) { body:not(.phone):has(#mediaPill:not([hidden])) .run-pill { display: none; } }
 /* (on the iPhone, too narrow for both on one line: just above a bar that is showing) */
 body.phone.dock-on .run-pill { bottom: calc(env(safe-area-inset-bottom, 0px) + 110px); }
 body.performing .run-pill, body.at-home .run-pill { display: none !important; }
