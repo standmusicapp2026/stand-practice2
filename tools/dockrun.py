@@ -10,8 +10,13 @@ async def main():
         await pg.set_input_files('#importInput', ['/home/claude/fixtures/vector8.pdf']); await pg.wait_for_timeout(4000)
         r = await J("""document.querySelector('#grid .card:not(.folder)').click(); await sleep(2000);
           const run = document.querySelector('#runPill'); run.hidden = false; run.dataset.kind = 'study'; document.querySelector('#metroPill').hidden = false; await sleep(300);
-          const a = run.getBoundingClientRect(), d = document.querySelector('#metroPill').getBoundingClientRect();
-          return { run: [a.top, a.bottom], metro: [d.top, d.bottom], scrub: getComputedStyle(document.querySelector('#pageScrub')).opacity };""")
-        print(r, 'PASS' if r['metro'][1] <= r['run'][0] and r['scrub'] == '0' else 'FAIL')
-        await pg.screenshot(path='/home/claude/shots/dockrun.png'); await b.close()
+          const a = (document.querySelector('#runBar') || run).getBoundingClientRect(), d = document.querySelector('#metroPill').getBoundingClientRect();
+          return { run: [a.left, a.top, a.right, a.bottom], metro: [d.left, d.top, d.right, d.bottom], H: innerHeight, scrub: getComputedStyle(document.querySelector('#pageScrub')).opacity };""")
+        # (since 1080, on the iPad: the set's pill on the same line as the bubbles, centred with them, beside
+        # them and not over them; the bubbles 16 points (about 3 mm) above the screen's edge)
+        same = abs((r['run'][1] + r['run'][3]) / 2 - (r['metro'][1] + r['metro'][3]) / 2) <= 2
+        apart = r['metro'][2] + 8 <= r['run'][0]
+        low = abs(r['H'] - r['metro'][3] - 16) <= 1
+        print(r, 'PASS' if same and apart and low and r['scrub'] == '0' else 'FAIL')
+        os.makedirs('/home/claude/shots', exist_ok=True); await pg.screenshot(path='/home/claude/shots/dockrun.png'); await b.close()
 asyncio.run(main())
