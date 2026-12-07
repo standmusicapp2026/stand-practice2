@@ -572,7 +572,10 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         let b = view.bounds.size
         let s = min(b.width / imageSize.width, b.height / imageSize.height)
         let dw = imageSize.width * s, dh = imageSize.height * s
-        return CGPoint(x: (b.width - dw) / 2 + n.x * dw, y: (b.height - dh) / 2 + (1 - n.y) * dh)
+        // (a page running out of the picture has corners guessed past its edge: drawn on the edge of the
+        // picture, so the outline never goes off the screen)
+        let x = min(1, max(0, n.x)), y = min(1, max(0, n.y))
+        return CGPoint(x: (b.width - dw) / 2 + x * dw, y: (b.height - dh) / 2 + (1 - y) * dh)
     }
 
     private func distance(_ a: [CGPoint], _ b: [CGPoint]) -> CGFloat {

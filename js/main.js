@@ -3199,9 +3199,9 @@ function runSegs() {
   let at = 0;
   return RUN.items.map((it, idx) => { const n = it.orig !== undefined ? 1 : Math.max(1, (it.b ?? it.a) - it.a + 1); const sg = { idx, sid: it.sid, n, start: at }; at += n; return sg; });
 }
-// where a dot goes: each new piece in a set; in a practice session each passage (they are often from
-// one score, and each is its own thing to play)
-function runStarts(segs) { return segs.filter((sg, i) => i === 0 || RUN.kind === 'study' || sg.sid !== segs[i - 1].sid); }
+// where a dot goes: at each part chosen for the set or the session (a piece, the pages chosen from
+// it, a passage), even when the next part is from the same score
+function runStarts(segs) { return segs; }
 function runBar(dots) {
   const segs = runSegs(); if (!segs) return false;
   const T = segs[segs.length - 1].start + segs[segs.length - 1].n, cur = segs[RUN.idx], r = runRange();
@@ -15860,8 +15860,7 @@ function winkLookOk(evLook) {
   // page turned while you were looking elsewhere. And back on the music for a moment first: a wink
   // as the eyes come back is a blink more often than a wink)
   if (wink.look === false && !(globalThis.__winkLookOld ?? false)) return false;
-  // (the iPad already waits a moment after the eyes come back: no second wait here, which lost winks)
-  return !(wink.lookBackAt && performance.now() - wink.lookBackAt < (globalThis.__winkBack ?? 0));
+  return !(wink.lookBackAt && performance.now() - wink.lookBackAt < 350);
 }
 // a wink as the iPad saw it, checked against the levels of both eyes just before it: the winking eye
 // clearly shut, the other clearly open all along (with no levels to go by, it stands)
@@ -17881,3 +17880,21 @@ document.addEventListener('scroll', (e) => {
   if (!t || t === document || !t.matches || !t.matches('#library, .panel-body, .welcome, .phs, .lg-main')) return;
   if (t.scrollLeft !== 0) t.scrollLeft = 0;
 }, { capture: true, passive: true });
+// The home screen's tool names fitted to their tiles: a long word in another language is made a
+// little smaller (down to 8.5 points) instead of being cut off at the tile's edge.
+function fitTileLabels() {
+  for (const sp of document.querySelectorAll('.tile > span')) {
+    sp.style.fontSize = '';
+    const tile = sp.parentElement; if (!tile.clientWidth) continue;
+    // (the room: the tile's width less a little each side, and never past the edge of its group)
+    const box = tile.parentElement, tr = tile.getBoundingClientRect(), br = box ? box.getBoundingClientRect() : tr;
+    const room = Math.min(tr.right, br.right - 6) - Math.max(tr.left, br.left + 6) - 4;
+    sp.style.maxWidth = 'none';
+    let fs = parseFloat(getComputedStyle(sp).fontSize) || 12;
+    while (sp.getBoundingClientRect().width > room && fs > 8.5) { fs -= 0.5; sp.style.fontSize = fs + 'px'; }
+    sp.style.maxWidth = '';
+  }
+}
+window.addEventListener('resize', () => requestAnimationFrame(fitTileLabels));
+new MutationObserver(() => requestAnimationFrame(fitTileLabels)).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+setTimeout(fitTileLabels, 600); setTimeout(fitTileLabels, 2500);
