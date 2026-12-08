@@ -16,6 +16,7 @@ import { sampler, SOUND_LABELS, ROOM_LABELS, DEFAULT_MIX } from '../sampler.js';
 import { db, uid, getSetting, setSetting } from '../db.js';
 import { loadMusicFont } from '../ink.js';
 import { unlock } from '../audio.js';
+import { ask } from '../dialog.js';
 import { noteNames, LANG } from '../i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -3386,6 +3387,21 @@ function placeCaptureTexts(res, answers) {
 }
 // (reading takes a while: the line being read is shown)
 function capProgress(i, n) { const e = $('#capInfo'); if (e && n > 1 && i < n) e.textContent = `Reading… line ${i + 1} of ${n}`; }
+// How well a picture could be read: the staff lines too close together (a picture too small: under
+// 4.5 pixels between two lines) or under half of the bars adding up to the same length. Measured on
+// real old scans and on the same scans made smaller and blurred (tools: realscores/realbench.py).
+function captureLooksPoor(res) {
+  const st = (res.analysis && res.analysis.staves) || [];
+  const sp = st.map((q) => q.sp).filter((v) => v > 0).sort((a, b) => a - b);
+  if (sp.length && sp[sp.length >> 1] < 4.5) return true;
+  const len = (bar) => { let n = 0; for (const e of bar) { if (e.grace) continue; if (e.full) return null; const q = 4 / (e.t || 4) * (e.dots === 1 ? 1.5 : e.dots === 2 ? 1.75 : 1); n += e.tup ? q * 2 / 3 : q; } return Math.round(n * 100) / 100; };
+  const bars = (res.bars || []).filter((b) => b && b.length);
+  const L = (bars.length > 2 ? bars.slice(1, -1) : bars).map(len).filter((v) => v !== null);
+  if (L.length < 4) return false;
+  const count = new Map(); for (const v of L) count.set(v, (count.get(v) || 0) + 1);
+  const mode = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  return L.filter((v) => Math.abs(v - mode) < 0.05).length / L.length < 0.45;
+}
 async function startCapture(src, file) {
   D.hidePanel();
   const region = await D.pickRegion(src, file, { title: 'Choose the lines to write out' });
@@ -3397,6 +3413,10 @@ async function startCapture(src, file) {
     const res = await D.recognise(region.canvas, { lines: 'all', onProgress: capProgress });
     C.captureCanvas = null;
     if (!res || !res.notes.length) { $('#capInfo').textContent = 'No notes found. Try a cleaner part of the page, drawn a little wider than the staff.'; C.capture = null; drawCapture(); return; }
+    // a picture too small or too blurred to read well: said plainly, and asked before going on
+    if (captureLooksPoor(res) && !(await ask('The picture is of poor quality', { sub: 'Some notes may come out wrong. Continue anyway?', ok: 'Continue', cancel: 'Cancel' }))) {
+      $('#capInfo').textContent = 'Try a PDF, or a photo taken closer and in good light.'; C.capture = null; drawCapture(); return;
+    }
     C.capture = { ...res, clef: res.clef || 'treble', clef0: res.clef || 'treble', key: res.key || 0 };
     C.captureCanvas = region.canvas;
     // the words (tempo, expressions), when the device can read text
