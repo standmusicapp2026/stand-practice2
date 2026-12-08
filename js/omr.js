@@ -3658,7 +3658,9 @@ function joinAlike(systems, staves, B, w) {
   // (only when it gives the page one shape: every system the same staves, the last may be short)
   const n0 = out[0].length;
   if (globalThis.__joinDbg) globalThis.__joinDbg.push({ out: out.map((q) => q.join(',')).join(' | '), was: systems.length });
-  if (out.length < systems.length && !out.slice(0, -1).every((sy) => sy.length === n0)) {
+  // (the last system may be shorter than the others — fewer instruments left playing — never longer:
+  // two lines of a solo part whose bars happen to line up are not a piano)
+  if (out.length < systems.length && !out.every((sy, i) => sy.length === n0 || (i === out.length - 1 && sy.length < n0))) {
     // (not one shape: the joined systems of the page's usual size kept, any other joined one undone)
     const sizes = new Map(); for (const sy of out) sizes.set(sy.length, (sizes.get(sy.length) || 0) + 1);
     const usual = [...sizes.entries()].sort((a, b2) => b2[1] - a[1])[0][0];
