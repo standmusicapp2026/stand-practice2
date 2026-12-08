@@ -48,7 +48,7 @@ export const composeState = C;
 // =====================================================================
 export function initCompose(deps) {
   D = deps;
-  window.__compose = C; window.__composeRelayout = () => relayout(); window.__composeTest = { targetAt: (x, y) => targetAt(x, y), applySig: (k, v, st, m, to) => applySig(k, v, st, m, to), readTextBoxes: (r, c) => readTextBoxes(r, c), placeCaptureTexts: (r, a) => placeCaptureTexts(r, a), commitWrite, midiStep, pasteCapture: (st, m) => pasteCapture(st, m), moveSemis, moveNotes, selectBars: (a, b, m0, m1) => selectBars(a, b, m0, m1), transpose, transposeToKey, setDuration, renderTab: () => renderTab(), makePdf: (w) => makePdf(w), tapSelect: (x, y, a) => tapSelect(x, y, a), syncSelBar: () => syncSelBar(), copySel: () => copySel(), cutSel: () => cutSel(), pasteClip: (c, a) => pasteClip(c, a), respell: () => respell(), toggleCautionary: () => toggleCautionary() };
+  window.__compose = C; window.__composeRelayout = () => relayout(); window.__composeTest = { deps: () => D, startCapture: (src, file) => startCapture(src, file), targetAt: (x, y) => targetAt(x, y), applySig: (k, v, st, m, to) => applySig(k, v, st, m, to), readTextBoxes: (r, c) => readTextBoxes(r, c), placeCaptureTexts: (r, a) => placeCaptureTexts(r, a), commitWrite, midiStep, pasteCapture: (st, m) => pasteCapture(st, m), moveSemis, moveNotes, selectBars: (a, b, m0, m1) => selectBars(a, b, m0, m1), transpose, transposeToKey, setDuration, renderTab: () => renderTab(), makePdf: (w) => makePdf(w), tapSelect: (x, y, a) => tapSelect(x, y, a), syncSelBar: () => syncSelBar(), copySel: () => copySel(), cutSel: () => cutSel(), pasteClip: (c, a) => pasteClip(c, a), respell: () => respell(), toggleCautionary: () => toggleCautionary() };
   // the compose tour starts with the first touch on the editor, not when the panel opens
   const composeEl = document.getElementById('compose');
   // The compose tour starts on the first real tap or stroke. It listens for the click (in the capture
@@ -3390,17 +3390,23 @@ function capProgress(i, n) { const e = $('#capInfo'); if (e && n > 1 && i < n) e
 // How well a picture could be read: the staff lines too close together (a picture too small: under
 // 4.5 pixels between two lines) or under half of the bars adding up to the same length. Measured on
 // real old scans and on the same scans made smaller and blurred (tools: realscores/realbench.py).
-function captureLooksPoor(res) {
-  const st = (res.analysis && res.analysis.staves) || [];
-  const sp = st.map((q) => q.sp).filter((v) => v > 0).sort((a, b) => a - b);
-  if (sp.length && sp[sp.length >> 1] < 4.5) return true;
+function staffSpace(res) {
+  const sp = ((res && res.analysis && res.analysis.staves) || []).map((q) => q.sp).filter((v) => v > 0).sort((a, b) => a - b);
+  return sp.length ? sp[sp.length >> 1] : 0;
+}
+function captureLooksPoor(res, sp0 = staffSpace(res)) {
+  if (sp0 && sp0 < 4.5 && barsFit(res) < 0.8) return true;
+  return barsFit(res) < 0.45;
+}
+// the share of bars (not the first or last) adding up to the page's most common bar length
+function barsFit(res) {
   const len = (bar) => { let n = 0; for (const e of bar) { if (e.grace) continue; if (e.full) return null; const q = 4 / (e.t || 4) * (e.dots === 1 ? 1.5 : e.dots === 2 ? 1.75 : 1); n += e.tup ? q * 2 / 3 : q; } return Math.round(n * 100) / 100; };
   const bars = (res.bars || []).filter((b) => b && b.length);
   const L = (bars.length > 2 ? bars.slice(1, -1) : bars).map(len).filter((v) => v !== null);
-  if (L.length < 4) return false;
+  if (L.length < 4) return 1;
   const count = new Map(); for (const v of L) count.set(v, (count.get(v) || 0) + 1);
   const mode = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
-  return L.filter((v) => Math.abs(v - mode) < 0.05).length / L.length < 0.45;
+  return L.filter((v) => Math.abs(v - mode) < 0.05).length / L.length;
 }
 async function startCapture(src, file) {
   D.hidePanel();
@@ -3410,11 +3416,23 @@ async function startCapture(src, file) {
   D.showPanel('cpcapture');
   $('#capResult').hidden = false; $('#capInfo').textContent = 'Reading…';
   try {
-    const res = await D.recognise(region.canvas, { lines: 'all', onProgress: capProgress });
+    let res = await D.recognise(region.canvas, { lines: 'all', onProgress: capProgress });
+    // a page with small print (staff lines under 7 pixels apart: a small scan, a photo from afar) is
+    // read again at twice the size, and the better reading kept. Measured on real old scans made half
+    // their size: the share of bars that add up went from 45% to 64% on average.
+    const sp0 = staffSpace(res);
+    if (sp0 && sp0 < 7 && region.canvas.width * region.canvas.height < 9e6 && (globalThis.__capUp ?? 1)) {
+      const big = document.createElement('canvas'); big.width = region.canvas.width * 2; big.height = region.canvas.height * 2;
+      const g = big.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(region.canvas, 0, 0, big.width, big.height);
+      try {
+        const r2 = await D.recognise(big, { lines: 'all', onProgress: capProgress });
+        if (r2 && r2.notes.length && barsFit(r2) >= barsFit(res) - 0.02) { res = r2; region.canvas = big; }
+      } catch (err) { console.warn(err); }
+    }
     C.captureCanvas = null;
     if (!res || !res.notes.length) { $('#capInfo').textContent = 'No notes found. Try a cleaner part of the page, drawn a little wider than the staff.'; C.capture = null; drawCapture(); return; }
     // a picture too small or too blurred to read well: said plainly, and asked before going on
-    if (captureLooksPoor(res) && !(await ask('The picture is of poor quality', { sub: 'Some notes may come out wrong. Continue anyway?', ok: 'Continue', cancel: 'Cancel' }))) {
+    if (captureLooksPoor(res, sp0) && !(await ask('The picture is of poor quality', { sub: 'Some notes may come out wrong. Continue anyway?', ok: 'Continue', cancel: 'Cancel' }))) {
       $('#capInfo').textContent = 'Try a PDF, or a photo taken closer and in good light.'; C.capture = null; drawCapture(); return;
     }
     C.capture = { ...res, clef: res.clef || 'treble', clef0: res.clef || 'treble', key: res.key || 0 };
