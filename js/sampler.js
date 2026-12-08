@@ -234,7 +234,9 @@ export class Sampler {
     }
     // the solo strings of a quartet or a sonata: every note recorded at three strengths and without
     // vibrato (University of Iowa), the player's vibrato added, continuous from note to note
-    const IOWA = { violin: 'iv_sus', viola: 'ia_sus', cello: 'ic_sus' };
+    // (or, to try: Ircam's recordings at the same three strengths, played with the player's own
+    // vibrato — TinySOL, CC BY 4.0)
+    const IOWA = (globalThis.__ircamS ?? 0) && I.n.vc_solo3 ? { violin: 'vl_solo3', viola: 'va_solo3', cello: 'vc_solo3' } : { violin: 'iv_sus', viola: 'ia_sus', cello: 'ic_sus' };
     if (kind === 'sus' && IOWA[sid] && I.n[IOWA[sid]] && !this.plain && (globalThis.__iowaS ?? 1)) {
       const set = IOWA[sid], list = I.n[set]; let best = list[0];
       for (const m of list) if (Math.abs(m - midi) < Math.abs(best - midi) || (Math.abs(m - midi) === Math.abs(best - midi) && m > best)) best = m;
@@ -583,7 +585,7 @@ export class Sampler {
     // softer than its softest recording, it is turned down)
     const natural = sample.set === 'grand2';
     // (recordings at several strengths keep their own loudness: the dynamic adds less on top)
-    const layered3 = sample.set === 'vc_solo3' || /^p_/.test(sample.set || '');
+    const layered3 = (sample.set === 'vc_solo3' && !(globalThis.__ircamS ?? 0)) || /^p_/.test(sample.set || '');
     // (the orchestra's range from pp to ff, as wide as a real one's; the solo instruments keep theirs,
     // set against the piano)
     // (about mf every instrument is as loud as before; from there to pp and ff the range is a real
@@ -599,7 +601,7 @@ export class Sampler {
     const accented = opts.art === 'acc' || opts.art === 'marc' || opts.art === 'sfz' || opts.art === 'stacc' || opts.art === 'stacciss';
     const shape = !decaying && !accented && !connect;
     const lenAtk = shape ? (dur > 1.2 ? 0.075 : dur > 0.6 ? 0.045 : dur > 0.25 ? 0.02 : 0.006) * (1.15 - vel * 0.5) * (real ? (globalThis.__lenAtkF ?? 0.4) : 1) : 0;
-    const iowaS = /^i[vac]_sus$/.test(sample.set || '');
+    const iowaS = /^i[vac]_sus$|^v[lac]_solo3$/.test(sample.set || ''), ownVibS = /_solo3$/.test(sample.set || '');
     let atk = pure ? 0.0015 : Math.max(bowed && !connect ? 0.018 : 0.004, mix.attack * 0.25 + (opts.art === 'legato' ? 0.03 : 0) + (connect ? 0.045 : 0) + lenAtk);
     // (a string player's start: the bow takes the string, never a scrape louder than the note; slurred,
     // the new note grows out of the old one)
@@ -648,7 +650,7 @@ export class Sampler {
     // its speed and width wander a little all the time; it opens as the note settles and narrows a
     // touch, unevenly, as the next one comes
     let vibG = null;
-    if (iowaS && (globalThis.__cvib ?? 1) && !decaying) {
+    if (iowaS && !ownVibS && (globalThis.__cvib ?? 1) && !decaying) {
       // A player's vibrato is part of the phrasing, never the same twice (measured on string players:
       // 5-7 a second, about a quarter of a semitone wide; wider on louder, higher, longer and more
       // expressive notes, narrower at the end of a phrase; it comes in after the bow has taken the
