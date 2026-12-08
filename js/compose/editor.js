@@ -3421,7 +3421,8 @@ async function startCapture(src, file) {
     // read again at twice the size, and the better reading kept. Measured on real old scans made half
     // their size: the share of bars that add up went from 45% to 64% on average.
     const sp0 = staffSpace(res);
-    if (sp0 && sp0 < 7 && region.canvas.width * region.canvas.height < 9e6 && (globalThis.__capUp ?? 1)) {
+    if (sp0 && sp0 < 7 && region.canvas.width * region.canvas.height <= 4e6 &&   // (twice the size stays under iOS's 16-megapixel canvas limit)
+       (globalThis.__capUp ?? 1)) {
       const big = document.createElement('canvas'); big.width = region.canvas.width * 2; big.height = region.canvas.height * 2;
       const g = big.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(region.canvas, 0, 0, big.width, big.height);
       try {
