@@ -3434,3 +3434,61 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
   .ia-cv { font-size: 10.5px; } .ia-oct { font-size: 12px; } .ia-ax.b { font-size: 10px; }
 }
 .ia-sheet svg.ia-svg { width: 100%; height: auto; stroke: none; overflow: visible; }
+
+/* ---- Review (Scan): bigger pages to hold and drag, one row of tools with words, the look below; on an
+   iPhone upright the tools in a bar at the bottom and the look in a sheet that slides up ---- */
+.rev-strip { gap: 12px; padding: 12px 16px 6px; touch-action: pan-x; }
+.rev-thumb { width: 78px; height: 104px; border-radius: 8px; border-width: 3px; transition: transform .15s, box-shadow .15s; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.rev-thumb span { left: 5px; bottom: 5px; font-size: 12px; padding: 2px 7px; border-radius: 10px; }
+.rev-thumb.lift { transform: translateY(-10px) rotate(-3deg) scale(1.06); box-shadow: 0 12px 24px rgba(0,0,0,.28); z-index: 2; }
+.rev-thumb.ghost { opacity: .25; }
+.rev-gap { flex: none; width: 6px; align-self: stretch; margin: 0 -3px; border-radius: 3px; background: var(--accent-text); }
+.rev-add { width: 78px; height: 104px; border-radius: 8px; }
+.rev-drag { position: fixed; z-index: 90; pointer-events: none; width: 78px; height: 104px; border-radius: 8px; background: #fff; overflow: hidden; transform: rotate(-3deg) scale(1.08); box-shadow: 0 14px 28px rgba(0,0,0,.3); }
+.rev-drag canvas { width: 100%; height: 100%; display: block; }
+.rev-tip { margin: 0; padding: 0 16px 8px; font-size: 13px; color: var(--muted); }
+.rev-tip:empty { display: none; }
+.rev-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 8px 16px 4px; border-top: 1px solid var(--line); }
+.rev-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 64px; padding: 8px 4px; border-radius: 14px; background: var(--sunk); color: var(--ink); font-size: 14px; font-weight: 600; }
+.rev-act svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rev-act.danger { color: var(--rec); }
+#revLookBtn { display: none; }
+.rev-tools { border-top: 0; max-height: none; flex: 1 1 auto; min-height: 0; }
+.rev-grab { display: none; }
+.rev-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 2px; }
+#revColour .short { display: none; }
+.rev-more { border-top: 1px solid var(--line); }
+.rev-more > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; padding: 12px 0 4px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.rev-more > summary::-webkit-details-marker { display: none; }
+.rev-more > summary::after { content: '›'; font-size: 22px; line-height: 1; color: var(--muted); transition: transform .15s; }
+.rev-more[open] > summary::after { transform: rotate(90deg); }
+.rev-more-body { display: flex; flex-direction: column; gap: 12px; padding: 10px 0 4px; }
+.rev-crop-h { font-size: 14px; color: var(--muted); }
+.rev-shade { display: none; }
+/* (the side column, on an iPad held sideways or an iPhone held sideways: pages, then tools, scrolling) */
+@media (min-aspect-ratio: 1/1) and (min-width: 900px), (min-aspect-ratio: 3/2) and (max-height: 520px) {
+  .rev-side { overflow-y: auto; flex: none; }
+  #revColour .long { display: none; } #revColour .short { display: inline; }
+  .rev-side .rev-strip { max-height: none; flex-wrap: wrap; }
+  .rev-side .rev-tools { flex: none; }
+}
+@media (min-aspect-ratio: 3/2) and (max-height: 520px) {
+  .rev-thumb, .rev-add, .rev-drag { width: 52px; height: 70px; }
+  .rev-act { min-height: 50px; font-size: 12px; gap: 3px; }
+  .rev-act svg { width: 18px; height: 18px; }
+}
+/* an iPhone upright: four tools along the bottom; the look in a sheet */
+@media (max-width: 600px) and (max-aspect-ratio: 1/1) {
+  .rev-strip { padding: 10px 14px 4px; }
+  .rev-tip { padding: 0 14px 6px; }
+  .rev-acts { grid-template-columns: repeat(4, 1fr); gap: 0; padding: 6px 4px 4px; background: var(--surface-solid); }
+  .rev-act { background: none; min-height: 58px; font-size: 13px; font-weight: 500; }
+  #revLookBtn { display: flex; }
+  #revColour .long { display: none; } #revColour .short { display: inline; }
+  .rev-tools { position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; background: var(--surface-solid); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.18); padding: 8px 16px calc(18px + env(safe-area-inset-bottom, 0px)); max-height: 78vh; overflow-y: auto; transform: translateY(105%); transition: transform .25s ease; }
+  .review.sheet .rev-tools { transform: none; }
+  .rev-grab { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 6px; }
+  .rev-shade { display: block; position: fixed; inset: 0; z-index: 64; background: rgba(8,12,24,.18); }
+  .rev-shade[hidden] { display: none; }
+}
+/* page edges: the round corners and the bars on the sides are drawn on the photo */

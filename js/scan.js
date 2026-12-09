@@ -1082,6 +1082,28 @@ export function despeckle(c) {
   return n;
 }
 
+// Along each side of a page (a strip of 5 %), each column or row whose middle value is darker than the
+// paper is lifted by that much: a shadow falling in from the edge goes, the ink in it stays.
+function edgeShade(m, w, h) {
+  const ref = (() => { const a = []; for (let y = Math.floor(h * 0.2); y < h * 0.8; y += 17) for (let x = Math.floor(w * 0.2); x < w * 0.8; x += 17) a.push(m[y * w + x]); a.sort((p, q) => p - q); return a[a.length >> 1] || 1; })();
+  const med = (a) => { const b = Array.from(a).sort((p, q) => p - q); return b[b.length >> 1]; };
+  // the middle value of each line across the strip, then the middle of those over about 1 % of the page
+  // (a shadow is broad and smooth; a brace, a thick bar line or a note is narrow and is left alone)
+  const side = (n, len, at) => {
+    const band = Math.max(4, Math.round(n * 0.05)), prof = new Float32Array(band * 2);
+    const idx = (k) => (k < band ? k : n - 2 * band + k);
+    for (let k = 0; k < band * 2; k++) { const a = []; for (let t = 0; t < len; t += 3) a.push(m[at(idx(k), t)]); prof[k] = med(a); }
+    const r = Math.max(4, Math.round(Math.max(w, h) * 0.006));
+    for (let k = 0; k < band * 2; k++) {
+      const lo = k < band ? 0 : band, hi = k < band ? band : band * 2;
+      const v = med(prof.subarray(Math.max(lo, k - r), Math.min(hi, k + r + 1)));
+      if (v < ref * 0.97 && v > 0.15) { const f = Math.min(3, ref / v), x = idx(k); for (let t = 0; t < len; t++) m[at(x, t)] *= f; }
+    }
+  };
+  side(w, h, (x, y) => y * w + x);
+  side(h, w, (y, x) => y * w + x);
+}
+
 // A page as a good document scanner gives it (Genius Scan, the phones' own): the paper made evenly
 // white by dividing by its own light (measured on a smaller copy, closed over the ink), the grain of
 // the photo or the screen calmed, then one soft curve — white above a point near the paper, the ink
@@ -1113,11 +1135,41 @@ export function cleanSoft(c, { contrast = 55 } = {}) {
     let k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) q[k++] = n[(y + dy) * w + x + dx];
     q.sort(); m[y * w + x] = q[4];
   }
+  // the edges' shadows (the fold of a book, a hand, the rim of a stand): within a strip along each side,
+  // every column (or row) brought to the paper's own white by its own middle value — the middle of a
+  // line across the page is paper, the ink being far less than half of it
+  if (globalThis.__edgeShade !== 0) edgeShade(m, w, h);
+  // how grainy the paper is (a dark room, a screen): the paper's own spread, measured on the lighter
+  // half, and the white point set below the grain so the paper comes out clean white
+  let wNoise = 1;
+  if (globalThis.__grainWhite !== 0) {
+    // how grainy: the paper's light is measured by its brightest points, so on a grainy page (a dark
+    // room) the paper's own middle comes out well below that light — about 0.97 on a clean photo,
+    // 0.85 on a dark, grainy one
+    const pv = []; const st = Math.max(1, Math.floor(N / 80000));
+    for (let j = 0; j < N; j += st) if (m[j] > 0.6) pv.push(m[j]);
+    if (pv.length > 500) {
+      pv.sort((a, b) => a - b); const med = pv[pv.length >> 1];
+      c.__grain = 1 - med;
+      // a grainy page: averaged along the lines and along the stems (the grain melts; the darker of the
+      // two is kept, so staff lines, stems and beams stay whole), and the white set at the paper's own
+      // middle, so what grain is left goes white
+      if (med < (globalThis.__grainAt ?? 0.93)) {
+        const k = Math.max(2, Math.round(Math.max(w, h) / 700));
+        const H = new Float32Array(N);
+        for (let y = 0; y < h; y++) { const o = y * w; for (let x = 0; x < w; x++) { let s = 0; for (let t = -k; t <= k; t++) s += m[o + Math.min(w - 1, Math.max(0, x + t))]; H[o + x] = s / (2 * k + 1); } }
+        for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) { let s = 0; for (let t = -k; t <= k; t++) s += m[Math.min(h - 1, Math.max(0, y + t)) * w + x]; const j = y * w + x; H[j] = Math.min(H[j], s / (2 * k + 1)); }
+        m.set(H);
+        wNoise = Math.max(0.7, (med - 0.03) / 0.97);
+      }
+      if (globalThis.__grainLog) console.log('GRAIN', w, h, med.toFixed(3), wNoise.toFixed(3));
+    }
+  }
   // the ink's own black (the darkest hundredth or so), the paper's white a little below the paper, a
   // soft curve between (darker with the "darkness of the ink" slider)
   const hist = new Uint32Array(256); for (let j = 0; j < N; j++) hist[Math.max(0, Math.min(255, Math.round(m[j] * 212)))]++;
   let acc = 0, bp = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > N * 0.008) { bp = v / 212; break; } }
-  const white = globalThis.__softWhite ?? 0.85, gam = (globalThis.__softGamma ?? 2.0) * (1 + (contrast - 55) / 90);
+  const white = (globalThis.__softWhite ?? 0.85) * Math.min(1, wNoise), gam = (globalThis.__softGamma ?? 2.0) * (1 + (contrast - 55) / 90);
   const T = new Uint8ClampedArray(256);
   for (let v = 0; v < 256; v++) { const t = Math.max(0, Math.min(1, (v / 212 - bp) / Math.max(0.05, white - bp))); T[v] = Math.round(255 * Math.pow(t, gam)); }
   for (let j = 0, i = 0; j < N; j++, i += 4) { const v = T[Math.max(0, Math.min(255, Math.round(m[j] * 212)))]; d[i] = d[i + 1] = d[i + 2] = v; }
