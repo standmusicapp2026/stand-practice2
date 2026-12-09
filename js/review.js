@@ -3,7 +3,7 @@
 // shadows are taken out and the ink made black on white. Pages can be added, reordered, turned
 // and trimmed. Used for the page scanner, the camera, and photos or images from Files.
 import { ask } from './dialog.js';
-import { detectPage, warpPage, estimateSkew, rotateSmall, bendFor, unbend, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage, cutAtSpine, unbendStaves, findGutter } from './scan.js';
+import { detectPage, warpPage, estimateSkew, rotateSmall, bendFor, unbend, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage, cutAtSpine, unbendStaves, findGutter, despeckle } from './scan.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -87,6 +87,8 @@ function giveShape(c, p, maxSide) {
   const g = o.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, W, H);
   return o;
 }
+// (for the tests: a page rendered as kept)
+globalThis.__reviewTest = { renderPage: (...a) => renderPage(...a), pages: () => R.pages };
 async function renderPage(p, maxSide, kept = true) {
   await ensureFound(p);
   let c;
@@ -132,7 +134,28 @@ async function renderPage(p, maxSide, kept = true) {
   // (the page as kept: its ink crisp and dark, as from a good scanner — a page cleaned the new way, a
   // dim photo's, is already so: the last touch would only make its ink heavier)
   else if (kept && !c.__cleanedNew) finishPage(c);
+  // (specks of dust and grain on the paper away: dots far smaller than any sign, with no ink near)
+  if (p.clean && p.look !== 'colour' && (globalThis.__despeckle ?? 1)) { try { despeckle(c); } catch {} }
+  // a page taken small (two pages on a screen, a page from far away): enlarged once cleaned, smoothly,
+  // and its ink's edges drawn firm again — notes round and lines even at the size they are seen, not
+  // blown up from coarse pixels into blotches
+  if ((globalThis.__upClean ?? 1) && kept && p.clean && p.look !== 'colour' && maxSide >= 2000) {
+    const side = Math.max(c.width, c.height), want = Math.min(maxSide, 2800);
+    if (side < want * 0.8) c = smoothUp(c, want / side);
+  }
   return c;
+}
+// Enlarged smoothly, then the edges of the ink made firm: each pixel pushed toward paper or ink
+// along a soft curve (grey only in a thin rim, as on a printed page).
+function smoothUp(c, k) {
+  const u = document.createElement('canvas'); u.width = Math.round(c.width * k); u.height = Math.round(c.height * k);
+  const g = u.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, u.width, u.height);
+  const im = g.getImageData(0, 0, u.width, u.height), d = im.data;
+  const T = new Uint8ClampedArray(256); const s = globalThis.__upSoft ?? 16;
+  for (let v = 0; v < 256; v++) T[v] = 255 / (1 + Math.exp(-(v - (globalThis.__upMid ?? 125)) / s));
+  for (let i = 0; i < d.length; i += 4) { d[i] = T[d[i]]; d[i + 1] = T[d[i + 1]]; d[i + 2] = T[d[i + 2]]; }
+  g.putImageData(im, 0, 0);
+  return u;
 }
 // the left or right page of two taken together, cut at the gutter (a hair of it left to the paper)
 function halfOf(c, p) {
@@ -216,7 +239,13 @@ async function strip() {
     const cv = el('canvas'); b.append(cv, el('span', 'num', String(i + 1)));
     b.addEventListener('click', () => { if (R.editing) return; R.cur = i; syncTools(); draw(); strip(); });
     box.append(b);
-    renderPage(p, 200).then((c) => { cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); }).catch(() => {});
+    // (made at a size where the cleaning sees the notes, then shrunk smoothly: cleaned at its own tiny
+    // size, every staff ran into a black bar)
+    renderPage(p, 700, false).then((c) => {
+      const k = Math.min(1, 200 / Math.max(c.width, c.height));
+      cv.width = Math.max(1, Math.round(c.width * k)); cv.height = Math.max(1, Math.round(c.height * k));
+      const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, cv.width, cv.height);
+    }).catch(() => {});
   });
   const add = el('button', 'rev-add'); add.append(el('b', '', '+'), document.createTextNode(deps.scanMore && deps.canScan && deps.canScan() ? 'Scan' : 'Page'));
   add.setAttribute('aria-label', 'Add a page');
