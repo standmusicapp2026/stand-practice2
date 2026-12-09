@@ -3,7 +3,7 @@
 // shadows are taken out and the ink made black on white. Pages can be added, reordered, turned
 // and trimmed. Used for the page scanner, the camera, and photos or images from Files.
 import { ask } from './dialog.js';
-import { detectPage, warpPage, estimateSkew, rotateSmall, bendFor, unbend, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage, cutAtSpine, unbendStaves, findGutter, despeckle } from './scan.js';
+import { detectPage, warpPage, estimateSkew, rotateSmall, bendFor, unbend, whitenPaper, crispInk, levels, trueAspect, cleanPage, trimEdges, finishPage, cutAtSpine, unbendStaves, findGutter, despeckle, cleanSoft } from './scan.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -126,7 +126,9 @@ async function renderPage(p, maxSide, kept = true) {
   }
   if (p.look === 'none') return c;
   // (cleaned as a good scanner does: shadows and the paper's tint gone, white paper, crisp dark ink)
-  if (p.clean || p.look === 'bw') cleanPage(c, { contrast: p.contrast, grey: p.look !== 'colour' });
+  // (Scan: soft, as a good document scanner; Black and white: cut to ink and paper)
+  if (p.clean && p.look !== 'bw' && p.look !== 'colour' && (globalThis.__softScan ?? 1)) cleanSoft(c, { contrast: p.contrast });
+  else if (p.clean || p.look === 'bw') cleanPage(c, { contrast: p.contrast, grey: p.look !== 'colour' });
   // (what is left of the table along a found page's edges made paper)
   if ((p.quad || p.flat) && (p.clean || p.look === 'bw')) { try { trimEdges(c); } catch {} }
   if (p.look === 'bw') crispInk(c, p.contrast);
@@ -141,15 +143,16 @@ async function renderPage(p, maxSide, kept = true) {
   // blown up from coarse pixels into blotches
   if ((globalThis.__upClean ?? 1) && kept && p.clean && p.look !== 'colour' && maxSide >= 2000) {
     const side = Math.max(c.width, c.height), want = Math.min(maxSide, 2800);
-    if (side < want * 0.8) c = smoothUp(c, want / side);
+    if (side < want * 0.8) c = smoothUp(c, want / side, !c.__softDone);
   }
   return c;
 }
 // Enlarged smoothly, then the edges of the ink made firm: each pixel pushed toward paper or ink
 // along a soft curve (grey only in a thin rim, as on a printed page).
-function smoothUp(c, k) {
+function smoothUp(c, k, firm = true) {
   const u = document.createElement('canvas'); u.width = Math.round(c.width * k); u.height = Math.round(c.height * k);
   const g = u.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, u.width, u.height);
+  if (!firm) return u;
   const im = g.getImageData(0, 0, u.width, u.height), d = im.data;
   const T = new Uint8ClampedArray(256); const s = globalThis.__upSoft ?? 16;
   for (let v = 0; v < 256; v++) T[v] = 255 / (1 + Math.exp(-(v - (globalThis.__upMid ?? 125)) / s));

@@ -114,6 +114,18 @@ jobs:
               time.sleep(30)
           else:
               print(f'Build {build} not seen yet: its email could not be turned off.')
+          # how the last builds are being tried: installs, sessions, crashes and feedback, counted by
+          # Apple for each build (numbers only, no one named)
+          try:
+              d = call('GET', '/v1/builds?sort=-uploadedDate&limit=4&fields[builds]=version')
+              for b in d.get('data', []):
+                  try:
+                      u = call('GET', f"/v1/builds/{b['id']}/metrics/betaBuildUsages")
+                      pts = [p for g in u.get('data', []) for p in g.get('dataPoints', [])]
+                      v = pts[-1]['values'] if pts else {}
+                      print(f"Build {b['attributes']['version']}: installs {v.get('installCount', 0)}, sessions {v.get('sessionCount', 0)}, crashes {v.get('crashCount', 0)}, feedback {v.get('feedbackCount', 0)}")
+                  except Exception as e: print(f"Build {b['attributes']['version']}: no usage yet ({str(e)[:60]})")
+          except Exception as e: print('usage not read:', str(e)[:80])
           PY
 
       - name: Clean up the key

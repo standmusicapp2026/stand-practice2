@@ -3704,6 +3704,16 @@ function renderCapParts() {
   if (!groups) return;
   const intoNew = $('#capInto').value === NEW_SCORE;
   const used = new Set();
+  // the lines as buttons: on (blue, ticked) is pasted, off is left out — one tap for just the cello
+  const chips = el('div', 'cap-chips');
+  groups.forEach((g, gi) => {
+    if (g.on === undefined) g.on = true;
+    const name = (g.staves.length > 1 ? tr('Lines') + ` ${g.staves[0] + 1}–${g.staves[1] + 1}` : tr('Line') + ` ${g.staves[0] + 1}`) + ' · ' + tr(INST[g.inst].name);
+    const b = el('button', 'cap-chip' + (g.on ? ' on' : ''), (g.on ? '✓ ' : '') + name); b.type = 'button';
+    b.addEventListener('click', () => { g.on = !g.on; renderCapParts(); });
+    chips.append(b);
+  });
+  box.append(chips, el('p', 'hint cap-chip-hint', tr('Tap a line to paste it or leave it out.')));
   groups.forEach((g, gi) => {
     const row = el('label', 'field cap-part');
     const name = g.staves.length > 1 ? tr('Lines') + ` ${g.staves[0] + 1}–${g.staves[1] + 1}` : tr('Line') + ` ${g.staves[0] + 1}`;
@@ -3727,14 +3737,17 @@ function renderCapParts() {
       if (has) { used.add(has.id); sel.value = g.staves.length > 1 ? 'part:' + has.id : 'st:' + has.staves[0].id; } else sel.value = 'add:' + g.inst;
     }
     sel.addEventListener('change', () => { g.to = sel.value; });
+    if (g.toChosen) sel.value = g.toChosen;
+    sel.addEventListener('change', () => { g.toChosen = sel.value; });
     g.to = sel.value;
+    if (!g.on) { row.classList.add('off'); sel.disabled = true; }
     row.append(sel); box.append(row);
   });
 }
 // Every line read and pasted into its instrument, from the same bar.
 async function pasteCaptureParts() {
   const groups = C.capParts, canvas = C.captureCanvas, base = C.capture, src = C.captureSource || {};
-  const todo = groups.filter((g) => g.to);
+  const todo = groups.filter((g) => g.to && g.on !== false);
   if (!todo.length) { D.toast(tr('Choose where at least one line goes.'), 2500); return; }
   const btn = $('#capPaste'); btn.disabled = true;
   try {

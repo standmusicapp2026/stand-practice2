@@ -1081,3 +1081,47 @@ export function despeckle(c) {
   if (n) g.putImageData(im, 0, 0);
   return n;
 }
+
+// A page as a good document scanner gives it (Genius Scan, the phones' own): the paper made evenly
+// white by dividing by its own light (measured on a smaller copy, closed over the ink), the grain of
+// the photo or the screen calmed, then one soft curve — white above a point near the paper, the ink
+// darkened — keeping every grey of the ink's edges. Nothing is cut to black and white, so thin staff
+// lines stay whole and notes stay round. (Measured beside Genius Scan on the user's own photos.)
+export function cleanSoft(c, { contrast = 55 } = {}) {
+  const w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true });
+  const im = g.getImageData(0, 0, w, h), d = im.data, N = w * h;
+  const L = new Float32Array(N); for (let j = 0, i = 0; j < N; j++, i += 4) L[j] = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10;
+  // the paper's light: a copy about 400 px across, the ink closed over (largest of the neighbours, then
+  // smallest), blurred, read back at full size
+  const f = Math.max(1, Math.round(Math.max(w, h) / 400)), sw = Math.ceil(w / f), sh = Math.ceil(h / f);
+  let S = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+    let m = 0; for (let dy = 0; dy < f; dy++) { const yy = Math.min(h - 1, y * f + dy); for (let dx = 0; dx < f; dx++) { const v = L[yy * w + Math.min(w - 1, x * f + dx)]; if (v > m) m = v; } }
+    S[y * sw + x] = m;
+  }
+  const r = Math.max(2, Math.round(Math.max(sw, sh) / 45));
+  const pass = (A, fn, horiz) => { const B = new Float32Array(A.length); for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { let m = A[y * sw + x]; for (let k = -r; k <= r; k++) { const xx = horiz ? x + k : x, yy = horiz ? y : y + k; if (xx < 0 || yy < 0 || xx >= sw || yy >= sh) continue; m = fn(m, A[yy * sw + xx]); } B[y * sw + x] = m; } return B; };
+  S = pass(pass(S, Math.max, true), Math.max, false); S = pass(pass(S, Math.min, true), Math.min, false);
+  for (let it = 0; it < 3; it++) { const B = new Float32Array(S.length); for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { let s = 0, n = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const yy = y + dy, xx = x + dx; if (yy < 0 || xx < 0 || yy >= sh || xx >= sw) continue; s += S[yy * sw + xx]; n++; } B[y * sw + x] = s / n; } S = B; }
+  const paperAt = (x, y) => { const fx = Math.min(sw - 1.001, Math.max(0, x / f - 0.5)), fy = Math.min(sh - 1.001, Math.max(0, y / f - 0.5)); const x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0; const i = y0 * sw + x0; return (S[i] * (1 - ax) + S[i + 1] * ax) * (1 - ay) + (S[i + sw] * (1 - ax) + S[i + sw + 1] * ax) * ay; };
+  const n = new Float32Array(N);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const j = y * w + x; n[j] = Math.min(1.2, L[j] / Math.max(8, paperAt(x, y))); }
+  // the grain calmed: each pixel the middle of its 3×3 neighbours
+  const m = new Float32Array(N); const q = new Float32Array(9);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { m[y * w + x] = n[y * w + x]; continue; }
+    let k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) q[k++] = n[(y + dy) * w + x + dx];
+    q.sort(); m[y * w + x] = q[4];
+  }
+  // the ink's own black (the darkest hundredth or so), the paper's white a little below the paper, a
+  // soft curve between (darker with the "darkness of the ink" slider)
+  const hist = new Uint32Array(256); for (let j = 0; j < N; j++) hist[Math.max(0, Math.min(255, Math.round(m[j] * 212)))]++;
+  let acc = 0, bp = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > N * 0.008) { bp = v / 212; break; } }
+  const white = globalThis.__softWhite ?? 0.85, gam = (globalThis.__softGamma ?? 2.0) * (1 + (contrast - 55) / 90);
+  const T = new Uint8ClampedArray(256);
+  for (let v = 0; v < 256; v++) { const t = Math.max(0, Math.min(1, (v / 212 - bp) / Math.max(0.05, white - bp))); T[v] = Math.round(255 * Math.pow(t, gam)); }
+  for (let j = 0, i = 0; j < N; j++, i += 4) { const v = T[Math.max(0, Math.min(255, Math.round(m[j] * 212)))]; d[i] = d[i + 1] = d[i + 2] = v; }
+  g.putImageData(im, 0, 0);
+  c.__cleanedNew = true; c.__softDone = true;   // (already as kept: no last crisping)
+  return c;
+}
