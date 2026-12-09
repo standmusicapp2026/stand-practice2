@@ -108,7 +108,12 @@ jobs:
           for i in range(60):
               d = call('GET', f'/v1/builds?filter[version]={build}&include=buildBetaDetail&limit=5')
               if d.get('data'):
-                  bid = d['data'][0]['relationships']['buildBetaDetail']['data']['id']
+                  # (the build's beta details: from the build's own link when Apple leaves it out here)
+                  rel = (d['data'][0].get('relationships') or {}).get('buildBetaDetail') or {}
+                  bid = (rel.get('data') or {}).get('id')
+                  if not bid:
+                      bid = (call('GET', f"/v1/builds/{d['data'][0]['id']}/buildBetaDetail").get('data') or {}).get('id')
+                  if not bid: time.sleep(30); continue
                   call('PATCH', f'/v1/buildBetaDetails/{bid}', {'data': {'type': 'buildBetaDetails', 'id': bid, 'attributes': {'autoNotifyEnabled': False}}})
                   print(f'Build {build}: testers will not get an email for it.'); break
               time.sleep(30)
