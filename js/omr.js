@@ -3672,7 +3672,22 @@ function joinAlike(systems, staves, B, w) {
   return out;
 }
 
+// The same picture looked at again the same way (Compose reading each staff of a system in turn:
+// the solo's, the piano's two hands) is found again, not worked out again. Kept a minute.
+const aCache = new WeakMap();
 export async function analyse(canvas, dbg, sub = false, opts = {}) {
+  if (dbg || !(globalThis.__aCache ?? 1)) return analyse0(canvas, dbg, sub, opts);
+  const key = `${sub ? 1 : 0}|${sharpNext}|${globalThis.__sharpK ?? ''}|${JSON.stringify(opts)}`;
+  let m = aCache.get(canvas); if (!m) { m = new Map(); aCache.set(canvas, m); }
+  const hit = m.get(key);
+  if (hit) { if (softNext === null && hit.soft !== null) softNext = hit.soft; return hit.A; }
+  const wasNull = softNext === null;
+  const A = await analyse0(canvas, dbg, sub, opts);
+  m.set(key, { A, soft: wasNull ? softNext : null });
+  setTimeout(() => m.delete(key), 60000);
+  return A;
+}
+async function analyse0(canvas, dbg, sub = false, opts = {}) {
   const A = await analyseOnce(canvas, dbg, sub, opts);
   // staff lines printed in grey (some editions and notation programs): with the usual threshold
   // they fall away with the paper and no staff is found; looked at again with a lighter one
@@ -4259,6 +4274,23 @@ async function analyseOnce(canvas, dbg, sub = false, opts = {}) {
         const sys2 = systems.map((sy) => sy.map((i) => remap.get(i)));
         out.forEach((o, i) => { if (o.cue) sys2.push([remap.get(i)]); });
         sys2.sort((a, b2) => sorted[a[0]].top - sorted[b2[0]].top);
+        // a small staff the width of the system under it, on a page where each system has one (the
+        // solo part printed small above its piano part): one system with it, the solo on top — so
+        // reading one staff of every system follows the solo, or one hand of the piano, page long
+        if (globalThis.__cueJoin ?? 1) {
+          const isCue = (sy) => sy.length === 1 && sorted[sy[0]].cue;
+          const pairs = [];
+          for (let k = 0; k + 1 < sys2.length; k++) {
+            const a = sys2[k], b2 = sys2[k + 1];
+            if (!isCue(a) || isCue(b2)) continue;
+            const q = sorted[a[0]], r = sorted[b2[0]], spr = r.sp || sp0;
+            const wide = (q.x1 - q.x0) >= (r.x1 - r.x0) * 0.8 && Math.abs(q.x1 - r.x1) < spr * 3;
+            if (wide && r.top - q.bottom > 0 && r.top - q.bottom < spr * 10) pairs.push(k);
+          }
+          if (pairs.length >= 2 && pairs.length >= sys2.filter(isCue).length * 0.75) {
+            for (let j = pairs.length - 1; j >= 0; j--) { const k = pairs[j]; sys2.splice(k, 2, [...sys2[k], ...sys2[k + 1]]); }
+          }
+        }
         out.length = 0; out.push(...sorted); systems.length = 0; systems.push(...sys2);
       }
     } catch (err) { console.warn('small staves', err); }
@@ -4763,8 +4795,13 @@ async function recogniseBest0(canvas, opts = {}) {
   let b = null;
   try {
     const { whitenPaper, levels } = await import('./scan.js');
-    const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height;
-    c.getContext('2d').drawImage(canvas, 0, 0); whitenPaper(c); levels(c, 62, true);
+    // (the cleaned copy kept with the picture a minute: another staff of it read next finds it)
+    let c = canvas.__cleanCopy;
+    if (!c) {
+      c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height;
+      c.getContext('2d').drawImage(canvas, 0, 0); whitenPaper(c); levels(c, 62, true);
+      if (globalThis.__aCache ?? 1) { canvas.__cleanCopy = c; setTimeout(() => { if (canvas.__cleanCopy === c) delete canvas.__cleanCopy; }, 60000); }
+    }
     b = await recognise(c, opts);
   } catch (err) { console.warn(err); }
   // and once more with the edges made crisper (a photo a little out of focus)

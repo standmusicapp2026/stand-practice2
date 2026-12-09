@@ -346,3 +346,7 @@
 .nb-design-pick[hidden] { display: none; }
 .nb-design-pick p { margin: 0; max-width: 460px; font-size: 17px; line-height: 1.5; color: var(--muted); }
 #nbCreate[hidden] { visibility: hidden; display: inline-flex; }
+/* Capture: what was read, in one line, changed only when misread; each line of a system to its instrument */
+.cap-read { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 4px; font-size: 14px; color: var(--muted, #666); }
+.cap-read span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cap-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }

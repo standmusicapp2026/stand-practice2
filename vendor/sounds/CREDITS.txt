@@ -1,2 +1,7 @@
 Sounds: MusyngKite (FluidR3-based) and, for violin, viola, cello and double bass, VSCO 2 Community Edition by Versilian Studios (CC0, https://github.com/sgossner/VSCO-2-CE).
 Grand piano: Salamander Grand Piano V3 by Alexander Holm (Yamaha C5), CC-BY 3.0, https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+
+TinySOL (Ircam Studio On Line) — Carmine Emanuele Cella, Daniele Ghisi, Vincent Lostanlen,
+Fabien Lévy, Joshua Fineberg, Yan Maresz. CC BY 4.0. https://zenodo.org/records/3685367
+Sets vl_solo3, va_solo3, vc_solo3, cb_solo3, fl_irc, ob_irc, cl_irc, bn_irc, as_irc, hn_irc,
+tp_irc, tb_irc, tu_irc: ordinario notes at pp, mf, ff; trimmed to 3.6 s, mono, 96 kbps (tools/mkircam.py).

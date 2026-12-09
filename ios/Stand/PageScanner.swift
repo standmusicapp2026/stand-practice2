@@ -98,7 +98,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         doneButton.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
         view.addSubview(doneButton)
 
-        hint.text = "Show a page to scan"
+        hint.text = PageScanner.say("Show a page to scan")
         hint.textColor = .white
         hint.font = .systemFont(ofSize: 15, weight: .semibold)
         hint.textAlignment = .center
@@ -137,7 +137,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         closeButton.frame = CGRect(x: 16, y: top, width: 40, height: 40)
         let dw = doneButton.sizeThatFits(.zero).width + 8
         doneButton.frame = CGRect(x: view.bounds.width - dw - 16, y: top, width: dw, height: 40)
-        let hw = min(view.bounds.width - 140, 340)
+        let hw = min(view.bounds.width - 32, 400)
         hint.frame = CGRect(x: (view.bounds.width - hw) / 2, y: top + 52, width: hw, height: 30)
         shutter.frame = CGRect(x: (view.bounds.width - 76) / 2, y: view.bounds.height - bottom - 40 - 76, width: 76, height: 76)
         shutter.layer.cornerRadius = 38
@@ -256,7 +256,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
             ring.strokeEnd = 0
             if noPageSince == nil { noPageSince = now }
             if let gone = noPageSince, now - gone > 1 { lastCaptured = nil }
-            setHint(inFlight ? nil : "Show a page to scan")
+            setHint(inFlight ? nil : PageScanner.say("Show a page to scan"))
             return
         }
         noPageSince = nil
@@ -327,10 +327,35 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
             return
         }
         if !isNewPage && !inFlight {
-            setHint("Got it. Turn the page for the next one")
+            setHint(PageScanner.say("Got it. Turn the page for the next one"))
+        } else if isSpread(c) {
+            // (two pages side by side, an open book or a screen: both taken, made two pages after)
+            setHint(PageScanner.say("Two pages: Stand separates them after"))
         } else {
-            setHint(steady > 0.25 ? "Hold still…" : "Page found")
+            setHint(PageScanner.say(steady > 0.25 ? "Hold still…" : "Page found"))
         }
+    }
+
+    /// wider than tall, as two pages side by side are (one page is taller than wide)
+    private func isSpread(_ q: [CGPoint]) -> Bool {
+        let W = imageSize.width, H = imageSize.height
+        func len(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot((a.x - b.x) * W, (a.y - b.y) * H) }
+        let w = (len(q[0], q[1]) + len(q[3], q[2])) / 2, h = (len(q[0], q[3]) + len(q[1], q[2])) / 2
+        return h > 0 && w / h > 1.15
+    }
+
+    /// The scanner's few words in the language of the device (the app's own words live in its web part).
+    static func say(_ en: String) -> String {
+        let code = (Locale.preferredLanguages.first ?? "en").lowercased()
+        let lang = code.hasPrefix("pt-br") ? "pt-BR" : code.hasPrefix("pt") ? "pt-PT" : code.hasPrefix("zh") ? "zh" : String(code.prefix(2))
+        let T: [String: [String: String]] = [
+            "Show a page to scan": ["pt-PT": "Mostre uma página", "pt-BR": "Mostre uma página", "es": "Muestre una página", "fr": "Montrez une page", "de": "Zeigen Sie eine Seite", "it": "Inquadri una pagina", "nl": "Toon een pagina", "pl": "Pokaż stronę", "ru": "Покажите страницу", "ja": "ページを映してください", "zh": "请对准一页", "ko": "페이지를 비춰 주세요"],
+            "Page found": ["pt-PT": "Página encontrada", "pt-BR": "Página encontrada", "es": "Página encontrada", "fr": "Page trouvée", "de": "Seite gefunden", "it": "Pagina trovata", "nl": "Pagina gevonden", "pl": "Znaleziono stronę", "ru": "Страница найдена", "ja": "ページを検出", "zh": "已找到页面", "ko": "페이지 찾음"],
+            "Hold still…": ["pt-PT": "Não mexa…", "pt-BR": "Não mexa…", "es": "No se mueva…", "fr": "Ne bougez pas…", "de": "Ruhig halten…", "it": "Stia fermo…", "nl": "Stil houden…", "pl": "Nie ruszaj…", "ru": "Не двигайтесь…", "ja": "そのまま…", "zh": "保持不动…", "ko": "움직이지 마세요…"],
+            "Got it. Turn the page for the next one": ["pt-PT": "Feito. Vire a página", "pt-BR": "Feito. Vire a página", "es": "Hecho. Pase la página", "fr": "C’est fait. Tournez la page", "de": "Fertig. Umblättern", "it": "Fatto. Volti pagina", "nl": "Klaar. Sla de pagina om", "pl": "Gotowe. Przewróć stronę", "ru": "Готово. Переверните страницу", "ja": "完了。ページをめくってください", "zh": "完成。请翻页", "ko": "완료. 페이지를 넘기세요"],
+            "Two pages: Stand separates them after": ["pt-PT": "Duas páginas: o Stand separa-as depois", "pt-BR": "Duas páginas: o Stand separa depois", "es": "Dos páginas: Stand las separa después", "fr": "Deux pages : Stand les sépare ensuite", "de": "Zwei Seiten: Stand trennt sie danach", "it": "Due pagine: Stand le separa dopo", "nl": "Twee pagina’s: Stand splitst ze daarna", "pl": "Dwie strony: Stand rozdzieli je potem", "ru": "Две страницы: Stand разделит их потом", "ja": "2ページ:あとで分けます", "zh": "两页:稍后自动分开", "ko": "두 페이지: 나중에 나눕니다"],
+        ]
+        return T[en]?[lang] ?? en
     }
 
     /// the page's corners as the mean of the looks while it stood still (each look trembles a little)

@@ -2754,11 +2754,9 @@ const TIMES = [['4/4', [4, 4]], ['3/4', [3, 4]], ['2/4', [2, 4]], ['2/2', [2, 2]
 function wirePanels() {
   // ---- new score
   const keySel = $('#cnKey'); KEY_NAMES.forEach((n, i) => { const o = el('option', '', n); o.value = i - 7; keySel.append(o); }); keySel.value = 0;
-  // the key of the music read, and the key to put it in: always the major and its relative minor
+  // the key of the music read: always the major and its relative minor
   const keyLabel = (i) => KEY_NAMES[i].replace(' / ', ' · ');
   const capKey = $('#capKey'); KEY_NAMES.forEach((n, i) => { const o = el('option', '', keyLabel(i)); o.value = i - 7; capKey.append(o); }); capKey.value = 0;
-  const capTo = $('#capTo'); KEY_NAMES.forEach((n, i) => { const o = el('option', '', keyLabel(i)); o.value = i - 7; capTo.append(o); }); capTo.value = '';
-  syncCapTo();
   const timeSel = $('#cnTime'); TIMES.forEach(([n]) => { const o = el('option', '', n); o.value = n; timeSel.append(o); });
   fillPickup(); timeSel.addEventListener('change', fillPickup);
   const staffSel = $('#cnStaff'); staffSel.append(Object.assign(el('option', '', 'Automatic'), { value: '' }));
@@ -2873,6 +2871,7 @@ function wirePanels() {
   $('#capFile').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) startCapture('file', f); });
   $('#capPaste').addEventListener('click', async () => {
     if (!C.capture) return;
+    if (C.capParts) { await pasteCaptureParts(); return; }
     if ($('#capInto').value === NEW_SCORE) {
       // a score of its own: the instrument the music is for, its time, its key, named after the piece
       // it was read from; the music pasted from bar 1 with its own clef, key and time
@@ -2900,18 +2899,11 @@ function wirePanels() {
     C.sel.clear(); C.selBars = { st, stId: st.id, from: m, to: Math.min(C.score.measures.length - 1, m + Math.max(0, captureBars() - 1)), staffK: 0 };
     relayout(); syncSelBar();
   });
-  $('#capInto').addEventListener('change', () => syncCapBar());
-  $('#capStaff').addEventListener('change', async () => {
-    if (!C.captureCanvas) return;
-    $('#capInfo').textContent = 'Reading…';
-    const res = await D.recognise(C.captureCanvas, { staff: +$('#capStaff').value, onProgress: capProgress });
-    if (res && res.notes.length) { C.capture = { ...res, clef: res.clef || 'treble', clef0: res.clef || 'treble', key: res.key || 0 }; showCaptureSig(); readTextBoxes(res, C.captureCanvas).then((answers) => { if (C.capture && C.capture.bars === res.bars) { placeCaptureTexts(C.capture, answers); drawCapture(); } }); }
-    drawCapture();
-  });
+  $('#capInto').addEventListener('change', () => { syncCapBar(); if (C.capParts) renderCapParts(); });
   $('#capCopy').addEventListener('click', () => { if (!C.capture) return; C.clip = captureClip(); setSetting('composeClip', C.clip); D.toast('Copied. Select a bar and tap Paste.', 2500); });
   $('#capClef').addEventListener('change', () => { if (C.capture) { C.capture.clef = $('#capClef').value; drawCapture(); } });
-  $('#capKey').addEventListener('change', () => { syncCapTo(); if (C.capture) { C.capture.key = +$('#capKey').value; drawCapture(); } });
-  $('#capTo').addEventListener('change', () => { if (C.capture) drawCapture(); });
+  $('#capKey').addEventListener('change', () => { if (C.capture) { C.capture.key = +$('#capKey').value; drawCapture(); } });
+  $('#capReadEdit').addEventListener('click', () => { const g = $('#capReadGrid'); g.hidden = !g.hidden; });
   $('#capTime').addEventListener('change', () => { if (C.capture) { C.capture.time = $('#capTime').value.split('/').map(Number); drawCapture(); } });
 }
 function renderNew() {
@@ -3441,33 +3433,30 @@ async function startCapture(src, file) {
     // the words (tempo, expressions), when the device can read text
     readTextBoxes(res, region.canvas).then((answers) => { if (C.capture && C.capture.bars === res.bars) { placeCaptureTexts(C.capture, answers); drawCapture(); } });
     showCaptureSig();
-    const per = res.analysis && res.analysis.systems.length ? Math.max(...res.analysis.systems.map((q) => q.length)) : 1;
-    $('#capStaffRow').hidden = per < 2;
-    const cs = $('#capStaff'); cs.textContent = '';
-    for (let i = 0; i < per; i++) { const o = el('option', '', i === 0 ? 'Top staff' : i === per - 1 ? 'Bottom staff' : `Staff ${i + 1}`); o.value = i; cs.append(o); }
+    // several staves in each system (a solo with its piano, a quartet): each goes to its instrument
+    C.capParts = captureGroups(res);
+    $('#capReadGrid').hidden = true;
     fillCaptureTargets();
+    renderCapParts();
     drawCapture();
   } catch (err) { console.error(err); $('#capInfo').textContent = 'That could not be read.'; }
-}
-// "Transpose to": first "keep it" (in the key the music is in), then every other key
-function syncCapTo() {
-  const k = +$('#capKey').value, to = $('#capTo');
-  const keep = to.querySelector('option[value=""]'); if (keep) keep.textContent = 'Keep it in ' + KEY_NAMES[k + 7].replace(' / ', ' · ');
-  for (const o of to.options) if (o.value !== '') o.hidden = o.disabled = +o.value === k;   // (the iPad's list ignores hidden: disabled too)
-  if (to.value !== '' && +to.value === k) to.value = '';
 }
 function showCaptureSig() {
   const cap = C.capture;
   if (!cap.time) cap.time = [4, 4];
-  $('#capClef').value = cap.clef; $('#capKey').value = cap.key; $('#capTo').value = ''; syncCapTo();
+  $('#capClef').value = cap.clef; $('#capKey').value = cap.key;
   const tv = cap.time.join('/'), sel = $('#capTime');
   if (![...sel.options].some((o) => o.value === tv)) { const o = el('option', '', tv); o.value = tv; sel.append(o); }
   sel.value = tv;
+  // what was read, in one line ("Treble clef · G major · 3/4"): changed only when it was misread
+  const clefN = { treble: 'Treble clef', bass: 'Bass clef', alto: 'Alto clef', tenor: 'Tenor clef' }[cap.clef] || 'Treble clef';
+  const parts = [...(captureGroups(cap) ? [] : [tr(clefN)]), tr(KEY_NAMES[cap.key + 7].split(' / ')[0]), tv];
+  $('#capReadTxt').textContent = tr('Read as') + ': ' + parts.join(' · ');
+  $('#capClefRow').hidden = !!captureGroups(cap);
 }
-// The captured bars as events, bar by bar, in the clef and key that were read (or chosen).
-// The key the captured music is written in: the one in the picture, or the one chosen in
-// "Transpose to". With another key, every note moves with it (C major → D major: a C becomes a D).
-function capOutKey() { const v = $('#capTo') ? $('#capTo').value : ''; return v === '' || isNaN(+v) ? C.capture.key : +v; }
+// The captured bars as events, bar by bar, in the clef and key that were read (or chosen). (To
+// another key: Transpose, once pasted — as in any score.)
+function capOutKey() { return C.capture.key; }
 function capInterval() {
   const from = C.capture.key, to = capOutKey();
   if (from === to) return null;
@@ -3685,16 +3674,127 @@ function nextFreeBar(stId) {
 }
 function captureBars() { let n = C.capture.bars.length; while (n > 1 && C.capture.bars[n - 1].every((x) => x.rest)) n--; return n; }
 // The instrument the captured music is most likely for, by the clef it begins in
+// The staves of each system, as the instruments they are for: a piano's two hands (treble over bass,
+// at the bottom of a system of two or three) together, every other staff its own instrument by its
+// clef. Null for one staff per system. (Measured on real scores: a solo printed small above its piano
+// is one system with it, the solo on top.)
+function captureGroups(res) {
+  const A = res && res.analysis;
+  if (!A || !A.systems || !A.systems.length) return null;
+  const per = Math.max(...A.systems.map((q) => q.length));
+  if (per < 2 || per > 6) return null;
+  const sys = A.systems.find((q) => q.length === per);
+  const cl = sys.map((i) => (A.staves[i] && A.staves[i].clef) || 'treble');
+  const forClef = (c) => (c === 'bass' || c === 'tenor' ? 'cello' : c === 'alto' ? 'viola' : c === 'treble8' ? 'guitar' : 'violin');
+  const pianoAt = per <= 3 && cl[per - 2] === 'treble' && cl[per - 1] === 'bass' ? per - 2 : -1;
+  const out = [];
+  for (let k = 0; k < per; k++) {
+    if (k === pianoAt) { out.push({ staves: [k, k + 1], inst: 'piano', clef: 'treble' }); k++; continue; }
+    out.push({ staves: [k], inst: forClef(cl[k]), clef: cl[k] });
+  }
+  // (one staff over a piano: the solo's instrument by its clef; two of the same clef in a quartet:
+  // first and second)
+  return out;
+}
+// Each line's row: what it was read as, and where it goes (an instrument of this score, one added
+// for it, or nowhere). A new score is made with every line's instrument.
+function renderCapParts() {
+  const box = $('#capParts'), groups = C.capParts;
+  box.hidden = !groups; box.textContent = '';
+  if (!groups) return;
+  const intoNew = $('#capInto').value === NEW_SCORE;
+  const used = new Set();
+  groups.forEach((g, gi) => {
+    const row = el('label', 'field cap-part');
+    const name = g.staves.length > 1 ? tr('Lines') + ` ${g.staves[0] + 1}–${g.staves[1] + 1}` : tr('Line') + ` ${g.staves[0] + 1}`;
+    row.append(el('span', '', name));
+    const sel = el('select'); sel.dataset.g = gi;
+    if (intoNew) {
+      // (the instrument the new score gets for this line)
+      const pick = g.staves.length > 1 ? INSTRUMENTS.filter((i) => (INST[i.id].clefs || []).length > 1) : INSTRUMENTS.filter((i) => (INST[i.id].clefs || ['treble']).length === 1);
+      for (const i of pick) { const o = el('option', '', i.name); o.value = 'add:' + i.id; sel.append(o); }
+      sel.value = 'add:' + g.inst;
+    } else {
+      const none = el('option', '', tr("Don't paste")); none.value = ''; sel.append(none);
+      // the score's own instruments: a two-staff line pair into a part with two staves, a line into a staff
+      for (const pt of C.score.parts) {
+        if (g.staves.length > 1) { if (pt.staves.length < 2) continue; const o = el('option', '', pt.name); o.value = 'part:' + pt.id; sel.append(o); }
+        else pt.staves.forEach((st, i) => { const o = el('option', '', pt.staves.length > 1 ? `${pt.name} (${i === 0 ? tr('upper') : tr('lower')})` : pt.name); o.value = 'st:' + st.id; sel.append(o); });
+      }
+      const add = el('option', '', tr('Add') + ' ' + INST[g.inst].name); add.value = 'add:' + g.inst; sel.append(add);
+      // (this line's instrument when the score has it, not yet given to another line; else added)
+      const has = C.score.parts.find((pt) => pt.inst === g.inst && !used.has(pt.id) && (g.staves.length > 1 ? pt.staves.length > 1 : true));
+      if (has) { used.add(has.id); sel.value = g.staves.length > 1 ? 'part:' + has.id : 'st:' + has.staves[0].id; } else sel.value = 'add:' + g.inst;
+    }
+    sel.addEventListener('change', () => { g.to = sel.value; });
+    g.to = sel.value;
+    row.append(sel); box.append(row);
+  });
+}
+// Every line read and pasted into its instrument, from the same bar.
+async function pasteCaptureParts() {
+  const groups = C.capParts, canvas = C.captureCanvas, base = C.capture, src = C.captureSource || {};
+  const todo = groups.filter((g) => g.to);
+  if (!todo.length) { D.toast(tr('Choose where at least one line goes.'), 2500); return; }
+  const btn = $('#capPaste'); btn.disabled = true;
+  try {
+    // each staff read (the first was read already; the others find the picture's analysis kept)
+    const reads = new Map(); reads.set(0, base);
+    const need = [...new Set(todo.flatMap((g) => g.staves))].filter((k) => !reads.has(k));
+    let n = 0;
+    for (const k of need) {
+      n++; $('#capInfo').textContent = tr('Reading line') + ` ${n + 1} / ${need.length + 1}…`;
+      const r = await D.recognise(canvas, { lines: 'all', staff: k, onProgress: capProgress });
+      if (r && r.notes.length) reads.set(k, { ...r, clef: r.clef || 'treble', clef0: r.clef || 'treble', key: base.key, time: base.time });
+    }
+    let m;
+    if ($('#capInto').value === NEW_SCORE) {
+      const insts = todo.map((g) => g.to.slice(4));
+      const nb = Math.max(4, ...[...reads.values()].map((r) => r.bars.length));
+      D.hidePanel();
+      await createComposition({ insts, time: base.time || [4, 4], bars: nb, key: base.key, title: src.title || (src.file ? String(src.file).replace(/\.[a-z0-9]+$/i, '') : 'Untitled') });
+      todo.forEach((g, i) => { g.part = C.score.parts[i]; });
+      m = 0;
+    } else {
+      m = clamp((+$('#capBar').value || 1) - 1, 0, C.score.measures.length);
+      D.hidePanel();
+      edit(() => { for (const g of todo) if (g.to.startsWith('add:')) g.part = M.addPart(C.score, g.to.slice(4)); });
+      for (const g of todo) {
+        if (g.to.startsWith('part:')) g.part = C.score.parts.find((pt) => pt.id === g.to.slice(5));
+        if (g.to.startsWith('st:')) { const st = M.allStaves(C.score).find((x) => x.id === g.to.slice(3)); g.st = st; }
+      }
+    }
+    for (const g of todo) {
+      const staves = g.st ? [g.st] : g.part ? g.part.staves : [];
+      g.staves.forEach((k, j) => {
+        const r = reads.get(k), st = staves[j];
+        if (!r || !st) return;
+        C.capture = r; pasteCapture(st, m);
+      });
+    }
+    C.capture = base;
+    relayout(); syncSelBar();
+    D.toast(tr('Pasted, each line into its instrument.'), 2500);
+  } catch (err) { console.error(err); D.toast(tr('That could not be pasted.'), 2500); }
+  finally { btn.disabled = false; C.capture = base; }
+}
 function captureInst(cap) {
   const c = (cap && (cap.clef0 || cap.clef)) || 'treble';
   return c === 'bass' || c === 'tenor' ? 'cello' : c === 'alto' ? 'viola' : c === 'treble8' ? 'guitar' : 'violin';
 }
 function fillCaptureTargets() {
   const sel = $('#capInto'); sel.textContent = '';
+  $('#capIntoLab').textContent = tr(C.capParts ? 'Where' : 'Instrument');
   // (a new score of its own, first: the music captured from another piece goes into the score open in
   // Compose only when asked — a cello part read from a sonata went into the flute of the score that
   // happened to be open, after its own bars, in its key and time)
   const nw = el('option', '', tr('New score')); nw.value = NEW_SCORE; sel.append(nw);
+  if (C.capParts) {
+    // (several lines: a new score of them, or this score — each line's row says where in it)
+    const th = el('option', '', tr('This score')); th.value = THIS_SCORE; sel.append(th);
+    const hasMusic = M.allStaves(C.score).some((x) => x.bars.some((b) => b.some((e) => !e.rest)));
+    sel.value = hasMusic ? NEW_SCORE : THIS_SCORE; syncCapBar(); return;
+  }
   for (const p of C.score.parts) p.staves.forEach((st, i) => { const o = el('option', '', p.staves.length > 1 ? `${p.name} (${i === 0 ? 'upper' : 'lower'})` : p.name); o.value = st.id; sel.append(o); });
   const f = selEvents()[0];
   const hasMusic = M.allStaves(C.score).some((x) => x.bars.some((b) => b.some((e) => !e.rest)));
@@ -3704,12 +3804,16 @@ function fillCaptureTargets() {
   sel.value = st ? st.id : NEW_SCORE;
   syncCapBar();
 }
-const NEW_SCORE = '__new';
+const NEW_SCORE = '__new', THIS_SCORE = '__this';
 function syncCapBar() {
   const v = $('#capInto').value, f = selEvents()[0];
   $('#capBar').disabled = v === NEW_SCORE;
   $('#capBar').max = C.score.measures.length + 1;
   if (v === NEW_SCORE) { $('#capBar').value = 1; return; }
+  if (v === THIS_SCORE) {
+    const hasMusic = M.allStaves(C.score).some((x) => x.bars.some((b) => b.some((e) => !e.rest)));
+    $('#capBar').value = C.selBars ? C.selBars.from + 1 : f ? f.m + 1 : hasMusic ? C.score.measures.length + 1 : 1; return;
+  }
   const st = M.allStaves(C.score).find((x) => x.id === v);
   $('#capBar').value = (C.selBars && C.selBars.st === st ? C.selBars.from : f && f.st === st ? f.m : nextFreeBar(v)) + 1;
 }

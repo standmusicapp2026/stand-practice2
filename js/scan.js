@@ -1059,3 +1059,25 @@ function remapRows(src, Sm, NS, NB, k) {
   return o;
 }
 const clampN = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+
+// Specks of dust and grain on the paper (a screen's pattern, an old print's noise) taken away: a dot
+// of ink far smaller than any sign of the music, with no other ink near it. (A staccato dot or a
+// dotted note's dot stands close to its note: kept.)
+export function despeckle(c) {
+  const w = c.width, h = c.height; if (w * h > 16e6) return 0;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const im = g.getImageData(0, 0, w, h), d = im.data, N = w * h;
+  const ink = new Uint8Array(N); for (let j = 0, i = 0; j < N; j++, i += 4) ink[j] = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10 < 160 ? 1 : 0;
+  const side = Math.max(w, h);
+  const r = Math.max(2, Math.round(side * 0.0045));            // how near other ink counts as near
+  const amax = Math.max(4, Math.round((side * 0.0016) ** 2));   // the largest a speck may be
+  const near = dilate(ink, w, h, r);
+  const { lab } = components(near, w, h);
+  const area = new Int32Array(lab.reduce((a, b) => Math.max(a, b), 0) + 1);
+  for (let j = 0; j < N; j++) if (ink[j]) area[lab[j]]++;
+  let n = 0;
+  for (let j = 0; j < N; j++) if (ink[j] && area[lab[j]] <= amax) { const i = j * 4; d[i] = d[i + 1] = d[i + 2] = 255; n++; }
+  if (n) g.putImageData(im, 0, 0);
+  return n;
+}
