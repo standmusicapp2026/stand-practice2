@@ -234,9 +234,11 @@ export class Sampler {
     }
     // the solo strings of a quartet or a sonata: every note recorded at three strengths and without
     // vibrato (University of Iowa), the player's vibrato added, continuous from note to note
-    // (or, to try: Ircam's recordings at the same three strengths, played with the player's own
-    // vibrato — TinySOL, CC BY 4.0)
-    const IOWA = (globalThis.__ircamS ?? 0) && I.n.vc_solo3 ? { violin: 'vl_solo3', viola: 'va_solo3', cello: 'vc_solo3' } : { violin: 'iv_sus', viola: 'ia_sus', cello: 'ic_sus' };
+    // Ircam's recordings (TinySOL, CC BY 4.0): every held note of the strings, the woodwinds and the
+    // brass, at three strengths (pp, mf, ff), played with the player's own vibrato; the strings of
+    // Iowa where Ircam has none (switch __ircamS)
+    const IRC = { violin: 'vl_solo3', viola: 'va_solo3', cello: 'vc_solo3', bass: 'cb_solo3', flute: 'fl_irc', oboe: 'ob_irc', clarinet: 'cl_irc', bassoon: 'bn_irc', altosax: 'as_irc', horn: 'hn_irc', trumpet: 'tp_irc', trombone: 'tb_irc', tuba: 'tu_irc' };
+    const IOWA = (globalThis.__ircamS ?? 1) && I.n.vc_solo3 ? IRC : { violin: 'iv_sus', viola: 'ia_sus', cello: 'ic_sus' };
     if (kind === 'sus' && IOWA[sid] && I.n[IOWA[sid]] && !this.plain && (globalThis.__iowaS ?? 1)) {
       const set = IOWA[sid], list = I.n[set]; let best = list[0];
       for (const m of list) if (Math.abs(m - midi) < Math.abs(best - midi) || (Math.abs(m - midi) === Math.abs(best - midi) && m > best)) best = m;
@@ -246,7 +248,7 @@ export class Sampler {
         const v0 = span ? (Math.min(...span) + Math.max(...span)) / 2 : vel;
         const [lo, hi, la, lb] = v0 < 0.52 ? B[0] : B[1];
         const [a, b] = await Promise.all([this.load(set, best, la, 'sus'), this.load(set, best, lb, 'sus')]);
-        return Object.assign(Object.create(b), { pair: a, w: Math.max(0, Math.min(1, (vel - lo) / (hi - lo))), xf: !!span, xfr: [lo, hi], iowa: true });
+        return Object.assign(Object.create(b), { pair: a, w: Math.max(0, Math.min(1, (vel - lo) / (hi - lo))), xf: !!span, xfr: [lo, hi], iowa: true, ...(/_irc$|_solo3$/.test(set) ? { ownVib: true } : {}) });
       }
     }
     const SOLO = { cello: (globalThis.__vc3 ?? 0) && I.n.vc_solo3 ? 'vc_solo3' : 'vc_solo', viola: 'va_solo', ...((globalThis.__vlSolo ?? 1) ? { violin: 'vl_solo' } : {}) };
@@ -538,7 +540,7 @@ export class Sampler {
     // (the grand piano's three recordings already have the colour of each strength)
     const ownColour = sample.set === 'grand' || sample.set === 'grand2';
     // (one loud recording only: softer is also darker, as with the general sounds, a little less so)
-    tone.frequency.value = ownColour ? 20000 : sample.oneLayer ? 1400 + Math.pow(vel, 1.6) * 16000 : real ? (globalThis.__toneLo ?? ((globalThis.__hiFix ?? 1) && (/^(violins|violas|cellos|basses)$/.test(sid) || REAL_W[sid] || /^i[vac]_sus$/.test(sample.set || '')) ? 6000 : 3000)) + Math.pow(vel, 1.4) * 17000 : (globalThis.__toneSyn ? globalThis.__toneSyn[0] + Math.pow(vel, globalThis.__toneSyn[2]) * globalThis.__toneSyn[1] : 900 + Math.pow(vel, 1.7) * 17000);
+    tone.frequency.value = ownColour ? 20000 : sample.oneLayer ? 1400 + Math.pow(vel, 1.6) * 16000 : real ? (globalThis.__toneLo ?? ((globalThis.__hiFix ?? 1) && (/^(violins|violas|cellos|basses)$/.test(sid) || REAL_W[sid] || /^i[vac]_sus$|_irc$|_solo3$/.test(sample.set || '')) ? 6000 : 3000)) + Math.pow(vel, 1.4) * 17000 : (globalThis.__toneSyn ? globalThis.__toneSyn[0] + Math.pow(vel, globalThis.__toneSyn[2]) * globalThis.__toneSyn[1] : 900 + Math.pow(vel, 1.7) * 17000);
     // bowed strings: no hard, bright edge at the start. The tone opens as the bow settles (a
     // quick sweep up from a warm sound), and the top is kept smooth.
     const bowed = BOWED.has(sid) && !real;
@@ -601,7 +603,7 @@ export class Sampler {
     const accented = opts.art === 'acc' || opts.art === 'marc' || opts.art === 'sfz' || opts.art === 'stacc' || opts.art === 'stacciss';
     const shape = !decaying && !accented && !connect;
     const lenAtk = shape ? (dur > 1.2 ? 0.075 : dur > 0.6 ? 0.045 : dur > 0.25 ? 0.02 : 0.006) * (1.15 - vel * 0.5) * (real ? (globalThis.__lenAtkF ?? 0.4) : 1) : 0;
-    const iowaS = /^i[vac]_sus$|^v[lac]_solo3$/.test(sample.set || ''), ownVibS = /_solo3$/.test(sample.set || '');
+    const iowaS = /^i[vac]_sus$|^v[lac]_solo3$|^cb_solo3$/.test(sample.set || ''), ownVibS = /_solo3$/.test(sample.set || '');
     let atk = pure ? 0.0015 : Math.max(bowed && !connect ? 0.018 : 0.004, mix.attack * 0.25 + (opts.art === 'legato' ? 0.03 : 0) + (connect ? 0.045 : 0) + lenAtk);
     // (a string player's start: the bow takes the string, never a scrape louder than the note; slurred,
     // the new note grows out of the old one)
