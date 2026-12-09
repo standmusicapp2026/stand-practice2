@@ -235,7 +235,61 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         }
         // upright image: the buffer is turned a quarter turn
         let upright = CGSize(width: h, height: w)
+        // two pages side by side (an open book, a screen) and the camera brought close to one of them —
+        // the frame's middle on it, the pages running off the frame: that page alone, cut at the fold
+        // between them. (Far away, with both pages whole in the frame, both stay: they are separated after.)
+        if let c = corners, let one = PageScanner.pageNearMiddle(of: c, pixels: pixels, upright: upright) { corners = one }
         DispatchQueue.main.async { self.track(corners, upright: upright, now: now) }
+    }
+
+    /// The page under the frame's middle when the camera is close to one page of two: the outline wider
+    /// than tall or near it, reaching the frame's edge, and a fold found between the pages (a narrow
+    /// darker band down the outline, as the gutter of a book or the line between two pages on a screen).
+    static func pageNearMiddle(of q: [CGPoint], pixels: CVPixelBuffer, upright: CGSize) -> [CGPoint]? {
+        let W = upright.width, H = upright.height
+        func len(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot((a.x - b.x) * W, (a.y - b.y) * H) }
+        let wide = (len(q[0], q[1]) + len(q[3], q[2])) / 2, tall = (len(q[0], q[3]) + len(q[1], q[2])) / 2
+        guard tall > 0, wide / tall > 0.95 else { return nil }
+        let atEdge = q.contains { $0.x < 0.025 || $0.x > 0.975 || $0.y < 0.025 || $0.y > 0.975 }
+        guard atEdge else { return nil }
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixels) else { return nil }
+        let bw = CVPixelBufferGetWidth(pixels), bh = CVPixelBufferGetHeight(pixels), bpr = CVPixelBufferGetBytesPerRow(pixels)
+        let px = base.assumingMemoryBound(to: UInt8.self)
+        // (a point of the upright picture, Vision's way — 0…1, from the bottom left — read in the buffer,
+        // which lies a quarter turn to the right: its rows run across the upright picture)
+        func light(_ p: CGPoint) -> Float {
+            let bx = min(bw - 1, max(0, Int((1 - p.y) * CGFloat(bw)))), by = min(bh - 1, max(0, bh - 1 - Int(p.x * CGFloat(bh))))
+            let o = by * bpr + bx * 4
+            return Float(px[o]) * 0.11 + Float(px[o + 1]) * 0.59 + Float(px[o + 2]) * 0.30
+        }
+        func lerp(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint { CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t) }
+        // the light down the outline, column by column across it (top edge q0→q1, bottom q3→q2)
+        let n = 120
+        var col = [Float](repeating: 0, count: n + 1)
+        for i in 0...n {
+            let s = CGFloat(i) / CGFloat(n), top = lerp(q[0], q[1], s), bot = lerp(q[3], q[2], s)
+            var sum: Float = 0
+            for k in 0..<40 { sum += light(lerp(top, bot, 0.08 + 0.84 * CGFloat(k) / 39)) }
+            col[i] = sum / 40
+        }
+        let paper = col.sorted()[col.count * 3 / 4]
+        guard paper > 60 else { return nil }
+        var best = -1, bestDepth: Float = paper * 0.035
+        for i in 18...(n - 18) {
+            let left = (i - 8...i - 3).map { col[$0] }.reduce(0, +) / 6, right = (i + 3...i + 8).map { col[$0] }.reduce(0, +) / 6
+            let here = (i - 1...i + 1).map { col[$0] }.min() ?? col[i]
+            let depth = min(left, right) - here
+            if depth > bestDepth { bestDepth = depth; best = i }
+        }
+        guard best > 0 else { return nil }
+        let g = CGFloat(best) / CGFloat(n)
+        let mt = lerp(q[0], q[1], g), mb = lerp(q[3], q[2], g)
+        let leftPage = [q[0], mt, mb, q[3]], rightPage = [mt, q[1], q[2], mb]
+        // (the page the frame's middle is on)
+        let midX = (mt.x + mb.x) / 2
+        return midX > 0.5 ? leftPage : rightPage
     }
 
     // MARK: steady-page logic (main queue)

@@ -1117,7 +1117,7 @@ export function cleanSoft(c, { contrast = 55 } = {}) {
   // soft curve between (darker with the "darkness of the ink" slider)
   const hist = new Uint32Array(256); for (let j = 0; j < N; j++) hist[Math.max(0, Math.min(255, Math.round(m[j] * 212)))]++;
   let acc = 0, bp = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > N * 0.008) { bp = v / 212; break; } }
-  const white = globalThis.__softWhite ?? 0.86, gam = (globalThis.__softGamma ?? 1.9) * (1 + (contrast - 55) / 90);
+  const white = globalThis.__softWhite ?? 0.85, gam = (globalThis.__softGamma ?? 2.0) * (1 + (contrast - 55) / 90);
   const T = new Uint8ClampedArray(256);
   for (let v = 0; v < 256; v++) { const t = Math.max(0, Math.min(1, (v / 212 - bp) / Math.max(0.05, white - bp))); T[v] = Math.round(255 * Math.pow(t, gam)); }
   for (let j = 0, i = 0; j < N; j++, i += 4) { const v = T[Math.max(0, Math.min(255, Math.round(m[j] * 212)))]; d[i] = d[i + 1] = d[i + 2] = v; }
