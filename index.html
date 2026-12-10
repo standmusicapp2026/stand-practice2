@@ -1250,6 +1250,10 @@
       <div class="sub-head"><div><h3>Writing</h3><p class="hint">With the Apple Pencil, the first touch on a score opens the markings tools (it writes nothing); then write. Finger gestures still turn pages.</p></div></div>
       <label class="check"><input type="checkbox" id="penOpens"> Apple Pencil opens markings</label>
     </section>
+    <section class="sub-card" id="scanCard" hidden>
+      <div class="sub-head"><div><h3>Camera for scanning</h3><p class="hint">Apple's scanner (as in Notes and Files) finds the page, straightens it and gives it with its own look. Stand then keeps it as it is; you can still choose a look in the review.</p></div></div>
+      <label class="check"><input type="checkbox" id="scanApple"> Scan with Apple's scanner</label>
+    </section>
     <section class="sub-card" id="winkCard">
       <div class="sub-head">
         <div><h3>Turn pages by winking</h3><p class="hint">Wink your right eye for the next page, your left eye to go back. Normal blinks are ignored.</p></div>
@@ -2050,7 +2054,7 @@
       <div class="rev-shade" id="revShade" hidden></div>
       <div class="rev-tools" id="revTools">
         <div class="rev-grab" aria-hidden="true"></div>
-        <div class="seg full" id="revColour"><button data-look="grey" class="on">Scan</button><button data-look="bw"><span class="long">Black and white</span><span class="short">B&amp;W</span></button><button data-look="colour">Colour</button></div>
+        <div class="seg full" id="revColour"><button data-look="grey" class="on">Scan</button><button data-look="bw"><span class="long">Black and white</span><span class="short">B&amp;W</span></button><button data-look="colour">Colour</button><button data-look="none">Original</button></div>
         <p class="hint" id="revLookHint">White paper and dark ink, like a good scanner.</p>
         <div class="ctl"><div class="ctl-head"><span id="revContrastLabel">Ink</span></div><input type="range" id="revContrast" min="0" max="100" value="55"><div class="rev-ends"><span>Lighter</span><span>Darker</span></div></div>
         <details class="rev-more"><summary>More options</summary>

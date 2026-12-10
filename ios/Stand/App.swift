@@ -235,7 +235,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         for name in ["standShare", "standOpen", "standDone", "standFace", "standTap", "standScan", "standVideo", "standAudio", "standRecognize", "standOrientation", "standSave", "standBusy", "standDiag", "standAwake", "standPickFolder", "standMotion", "standVideoIn", "standVideoOut", "standMedia", "standCutout", "standTick"] {
             config.userContentController.add(self, name: name)
         }
-        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, pickAny: 1, pickStart: 1, recMedia: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', build: '\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
+        let caps = "window.standCaps = { native: true, face: \(FaceTurner.supported), tap: \(StandTapper.supported), scan: \(PageScanner.available), appleScan: \(StandAppleScan.supported), video: true, pencil: true, audio: true, files: 4, folders: 1, busy: 1, recover: 1, memory: 1, videoIn: 1, videoOut: 1, videoOver: 1, media: 1, ytFind: 1, amFind: 1, openApp: 1, music: 1, pickFiles: 1, pickAny: 1, pickStart: 1, recMedia: 1, cutout: \(SubjectCutter.available), version: '\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")', build: '\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")', selfTest: \(ProcessInfo.processInfo.arguments.contains("-standSelfTest")) };"
         config.userContentController.addUserScript(WKUserScript(source: caps, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.websiteDataStore = .default()
 
@@ -591,6 +591,16 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             // (battery: the page says when nothing is going on, and the screen may then lock as iOS is set)
             UIApplication.shared.isIdleTimerDisabled = (body["on"] as? Bool) ?? true
         case "standScan":
+            // (Apple's own document camera, when chosen in Settings › Scan: StandAppleScan.swift)
+            if body["apple"] as? Bool == true, StandAppleScan.supported {
+                face.stop()
+                StandAppleScan().start(on: self) { [weak self] urls in
+                    guard let self = self else { return }
+                    let f = DateFormatter(); f.dateFormat = "d MMM yyyy HH.mm"
+                    self.deliver(["paths": urls.map { "/__incoming/" + $0.lastPathComponent }, "name": "Scan " + f.string(from: Date()) + ".jpg"])
+                }
+                return
+            }
             guard PageScanner.available else { return }
             face.stop()   // the scanner needs the camera
             let scanner = PageScanner()

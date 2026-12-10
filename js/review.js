@@ -22,7 +22,7 @@ export function initReview(d) { deps = { ...deps, ...d }; wire(); }
 export function openReview(blobs, name, { paths = [], onDone = null } = {}) {
   if (!blobs.length) return;
   // (a page the scanner has already flattened is not looked for again: it would be cut a second time)
-  R.pages = blobs.map((b) => ({ src: b, bmp: null, ...DEFAULTS(), ...(b && b.__flat ? { quad: null, flat: true } : {}) }));
+  R.pages = blobs.map((b) => ({ src: b, bmp: null, ...DEFAULTS(), ...(b && b.__flat ? { quad: null, flat: true } : {}), ...(b && b.__apple ? { look: 'none', clean: false, straight: false } : {}) }));
   R.cur = 0; R.name = name; R.paths = paths; R.onDone = onDone; R.editing = false;
   $('#review').hidden = false;
   document.body.classList.add('reviewing');
@@ -33,7 +33,7 @@ export function openReview(blobs, name, { paths = [], onDone = null } = {}) {
 export function addReviewPages(blobs) {
   if ($('#review').hidden || !blobs.length) return false;
   const p0 = R.pages[R.cur] || DEFAULTS();
-  for (const b of blobs) R.pages.push({ src: b, bmp: null, ...DEFAULTS(), look: p0.look, contrast: p0.contrast, clean: p0.clean, straight: p0.straight, ...(b && b.__flat ? { quad: null, flat: true } : {}) });
+  for (const b of blobs) R.pages.push({ src: b, bmp: null, ...DEFAULTS(), look: p0.look, contrast: p0.contrast, clean: p0.clean, straight: p0.straight, ...(b && b.__flat ? { quad: null, flat: true } : {}), ...(b && b.__apple ? { look: 'none', clean: false, straight: false } : {}) });
   R.cur = R.pages.length - 1; syncTools(); draw(); strip();
   if (globalThis.__splitSpreads ?? 1) splitSpreads();
   return true;
