@@ -16135,7 +16135,7 @@ async function renderBackup() {
     $('#bkAutoHint').textContent = 'On: Stand keeps the backup up to date by itself, a little after you change something and as you leave the app. Only what changed is written; there is always one backup, the latest.';
     $$('#bkAuto button').forEach((x) => { if (x.dataset.auto === 'day') x.textContent = 'On'; if (x.dataset.auto === 'week') x.hidden = true; });
     if (auto === 'week') $$('#bkAuto button').forEach((x) => x.classList.toggle('on', x.dataset.auto === 'day'));
-    $('#bkHow').innerHTML = 'Your backup is in <b>Files › On My iPad › Stand</b>: <b>Backup</b> (everything, to bring it all back) and <b>Scores</b> (your scores as PDFs, in your folders). It stays on this iPad, so if Stand is deleted it goes with it: from time to time copy the Stand folder to <b>iCloud Drive</b>.';
+    $('#bkWhere').innerHTML = 'Your backup is in <b>Files › On My iPad › Stand</b>: <b>Backup</b> (everything, to bring it all back) and <b>Scores</b> (your scores as PDFs, in your folders). It stays on this iPad, so if Stand is deleted it goes with it: from time to time copy the Stand folder to <b>iCloud Drive</b>.';
     $('#bkFiles').hidden = false; $('#bkList').textContent = ''; $('#bkSaveAll').hidden = true;
   }
   const fresh = (await newTakeIds(false)).length; const nb = $('#bkTakesWhich button[data-which="new"]'); if (nb) nb.textContent = fresh ? `Only new ones (${fresh})` : 'Only new ones (none)';

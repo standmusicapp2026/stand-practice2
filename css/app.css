@@ -3502,3 +3502,17 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .lib-actions { max-width: calc(100vw - 24px); box-sizing: border-box; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .lib-actions::-webkit-scrollbar { display: none; }
 .lib-actions > * { flex: none; }
+
+/* the backup, simpler: the state, one big button, bringing scores from another app, then the choices */
+#panel-backup .panel-body { display: flex; flex-direction: column; gap: 12px; }
+#panel-backup .bk-state { padding: 16px; }
+#panel-backup .bk-state.ok { background: color-mix(in srgb, var(--good) 14%, transparent); }
+#panel-backup .bk-state.ok > svg { color: var(--good); }
+#panel-backup .bk-state strong { font-size: 17px; }
+#panel-backup #bkMake { width: 100%; }
+#panel-backup .bk-what { display: flex; flex-direction: column; }
+#panel-backup .bk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+#panel-backup .bk-row > div { display: flex; flex-direction: column; gap: 2px; }
+#panel-backup .bk-always { font-size: 13px; color: var(--muted); white-space: nowrap; }
+#panel-backup #bkHow:empty { display: none; }
+#panel-backup .bk-how > summary { font-weight: 600; }

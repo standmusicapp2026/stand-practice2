@@ -1414,37 +1414,42 @@
   <div class="panel-head"><h2>Backup</h2><button class="icon-btn small" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
   <div class="panel-body">
     <div class="bk-state" id="bkState"><svg><use href="#i-cloud"/></svg><div><strong id="bkStateTitle">No backup yet</strong><span class="hint" id="bkStateText"></span></div></div>
-    <button class="rec-choice wide-choice ipad-only" id="bkBring"><svg><use href="#i-folder"/></svg><b>Bring your scores from another app</b><span>forScore, MobileSheets, a folder of PDFs… choose the whole folder at once</span></button>
-    <p class="hint">Deleting Stand deletes everything inside it. A backup keeps it as files in iCloud Drive, so you can bring it back on this or any iPad.</p>
-    <div class="bk-here folder-only">
-      <p class="hint">Everything goes in the <b>Stand</b> folder of this iPad (<b>Files › On My iPad › Stand</b>, with Stand’s picture), already in order. Nothing to choose:</p>
-      <ul class="bk-tree">
-        <li><b>Scores</b><small class="hint">Every score as a PDF, in the folders of your library</small></li>
-        <li><b>Recordings</b><small class="hint">Your recordings and videos (the new ones, each time)</small></li>
-        <li><b>Backups</b><small class="hint">Your whole library, to bring it all back (the three newest stay)</small></li>
-        <li><b>Diagnostics</b><small class="hint">What went wrong, if anything did (to send to help)</small></li>
-      </ul>
-    </div>
-    <div class="ctl-head share-only"><span>What goes in the backup</span></div>
-    <div class="bk-what share-only">
-      <label class="check"><input type="checkbox" checked disabled> <span><b>Library</b> <span class="num hint" id="bkLibSize"></span><br><small class="hint">Your scores (as PDFs, in your folders), markings, notebooks, compositions, practice log and settings. One file.</small></span></label>
-      <label class="check"><input type="checkbox" id="bkTakes"> <span><b>Recordings and videos</b> <span class="num hint" id="bkTakesSize"></span><br><small class="hint">In their own files, so the library file stays small.</small></span></label>
-    </div>
-    <div class="seg full" id="bkTakesWhich" hidden><button data-which="new" class="on">Only new ones</button><button data-which="all">All of them</button></div>
     <button class="btn primary big" id="bkMake"><svg><use href="#i-cloud"/></svg><span>Back up now</span></button>
     <div class="bk-files" id="bkFiles" hidden>
-      <p class="hint" id="bkHow">In the sheet that opens, choose <b>Save to Files</b>, then <b>iCloud Drive</b> (a folder called Stand is a good place).</p>
+      <p class="hint" id="bkHow"></p>
       <ul class="bk-list" id="bkList"></ul>
       <button class="btn primary full" id="bkSaveAll" hidden><svg><use href="#i-share"/></svg><span>Save all at once</span></button>
     </div>
-    <div class="ctl-head"><span>Automatic backup</span></div>
+    <button class="rec-choice wide-choice ipad-only" id="bkBring"><svg><use href="#i-folder"/></svg><b>Bring your scores from another app</b><span>forScore, MobileSheets, a folder of PDFs… choose the whole folder at once</span></button>
+    <div class="ctl-head"><span>Automatic</span></div>
     <div class="seg full" id="bkAuto"><button data-auto="off">Off</button><button data-auto="day">Every day</button><button data-auto="week" class="on">Every week</button></div>
-    <p class="hint" id="bkAutoHint">When it is time and something has changed, Stand makes the backup by itself and asks you once to save it: one tap.</p>
-    <p class="hint share-only"><b>Where it goes:</b> the first time, in the sheet choose <b>Save to Files › iCloud Drive</b>, make a folder called <b>Stand</b> and save there. After that the sheet opens in the Stand folder by itself.</p>
+    <p class="hint">Stand makes the backup by itself when something has changed.</p>
+    <div class="ctl-head share-only"><span>What is kept</span></div>
+    <div class="bk-what share-only">
+      <div class="bk-row"><div><b>Scores, markings and settings</b><small class="hint">Everything in your library <span class="num" id="bkLibSize"></span></small></div><span class="bk-always">Always</span></div>
+      <div class="bk-row"><div><b>Recordings and videos</b><small class="hint">In their own files <span class="num" id="bkTakesSize"></span></small></div><label class="switch"><input type="checkbox" id="bkTakes"><span></span></label></div>
+    </div>
+    <div class="seg full" id="bkTakesWhich" hidden><button data-which="new" class="on">Only new ones</button><button data-which="all">All of them</button></div>
     <div class="ctl-head"><span>Bring back</span></div>
-    <p class="hint">Choose the backup file in iCloud Drive. If a backup has several files, select all of them together.</p>
     <button class="btn" id="bkFromFolder" hidden><svg><use href="#i-download"/></svg><span>Bring back from the Stand folder</span></button>
     <label class="btn" for="bkInput" id="bkInputBtn"><svg><use href="#i-download"/></svg><span>Restore from a backup…</span></label>
+    <details class="set-more bk-how">
+      <summary>How it works</summary>
+      <p class="hint">Deleting Stand deletes everything inside it. A backup keeps it as files in iCloud Drive, so you can bring it back on this or any iPad.</p>
+      <p class="hint" id="bkAutoHint">When it is time and something has changed, Stand makes the backup by itself and asks you once to save it: one tap.</p>
+      <p class="hint" id="bkWhere">In the sheet that opens, choose <b>Save to Files</b>, then <b>iCloud Drive</b> (a folder called Stand is a good place).</p>
+      <div class="bk-here folder-only">
+        <p class="hint">Everything goes in the <b>Stand</b> folder of this iPad (<b>Files › On My iPad › Stand</b>, with Stand’s picture), already in order:</p>
+        <ul class="bk-tree">
+          <li><b>Scores</b><small class="hint">Every score as a PDF, in the folders of your library</small></li>
+          <li><b>Recordings</b><small class="hint">Your recordings and videos (the new ones, each time)</small></li>
+          <li><b>Backups</b><small class="hint">Your whole library, to bring it all back (the three newest stay)</small></li>
+          <li><b>Diagnostics</b><small class="hint">What went wrong, if anything did (to send to help)</small></li>
+        </ul>
+      </div>
+      <p class="hint share-only"><b>Where it goes:</b> the first time, in the sheet choose <b>Save to Files › iCloud Drive</b>, make a folder called <b>Stand</b> and save there. After that the sheet opens in the Stand folder by itself.</p>
+      <p class="hint">To bring it back, choose the backup file in iCloud Drive. If a backup has several files, select all of them together.</p>
+    </details>
     <input type="file" id="bkInput" multiple hidden>
   </div>
 </aside>
