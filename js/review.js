@@ -12,13 +12,17 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const DEFAULTS = () => ({ rot: 0, look: 'grey', clean: true, straight: true, contrast: 55, crop: { t: 0, b: 0, l: 0, r: 0 }, quad: undefined, skew: undefined });
 const R = { pages: [], cur: 0, name: '', paths: [], token: 0, busy: false, editing: false };
 let deps = { commit: null, toast: () => {} };
+// (an iPhone upright: the tools in a bar at the bottom, the look in a sheet)
+const narrow = () => matchMedia('(max-width: 600px) and (max-aspect-ratio: 1/1)').matches;
+const small = () => narrow() || matchMedia('(max-height: 520px)').matches;
+function sheet(on) { $('#review').classList.toggle('sheet', on); $('#revShade').hidden = !on; }
 
 export function initReview(d) { deps = { ...deps, ...d }; wire(); }
 
 export function openReview(blobs, name, { paths = [], onDone = null } = {}) {
   if (!blobs.length) return;
   // (a page the scanner has already flattened is not looked for again: it would be cut a second time)
-  R.pages = blobs.map((b) => ({ src: b, bmp: null, ...DEFAULTS(), ...(b && b.__flat ? { quad: null, flat: true } : {}) }));
+  R.pages = blobs.map((b) => ({ src: b, bmp: null, ...DEFAULTS(), ...(b && b.__flat ? { quad: null, flat: true } : {}), ...(b && b.__enh ? { enh: true } : {}) }));
   R.cur = 0; R.name = name; R.paths = paths; R.onDone = onDone; R.editing = false;
   $('#review').hidden = false;
   document.body.classList.add('reviewing');
@@ -29,12 +33,13 @@ export function openReview(blobs, name, { paths = [], onDone = null } = {}) {
 export function addReviewPages(blobs) {
   if ($('#review').hidden || !blobs.length) return false;
   const p0 = R.pages[R.cur] || DEFAULTS();
-  for (const b of blobs) R.pages.push({ src: b, bmp: null, ...DEFAULTS(), look: p0.look, contrast: p0.contrast, clean: p0.clean, straight: p0.straight, ...(b && b.__flat ? { quad: null, flat: true } : {}) });
+  for (const b of blobs) R.pages.push({ src: b, bmp: null, ...DEFAULTS(), look: p0.look, contrast: p0.contrast, clean: p0.clean, straight: p0.straight, ...(b && b.__flat ? { quad: null, flat: true } : {}), ...(b && b.__enh ? { enh: true } : {}) });
   R.cur = R.pages.length - 1; syncTools(); draw(); strip();
   if (globalThis.__splitSpreads ?? 1) splitSpreads();
   return true;
 }
 function closeReview() {
+  sheet(false);
   $('#review').hidden = true;
   document.body.classList.remove('reviewing');
   for (const p of R.pages) if (p.bmp && p.bmp.close) p.bmp.close();
@@ -125,6 +130,14 @@ async function renderPage(p, maxSide, kept = true) {
     if (p.quad && (globalThis.__curl ?? 0)) { try { c = unbendStaves(c); } catch {} }
   }
   if (p.look === 'none') return c;
+  // (a page cleaned already by Apple's own document filter, in the scanner: only its look chosen here —
+  // greys, black and white, or its colours — and the ink made lighter or darker; Stand's own cleaning,
+  // which made a photo's notes look drawn, is not done again)
+  if (p.enh && (globalThis.__enhLook ?? 1)) {
+    if (p.look === 'bw') { cleanPage(c, { contrast: p.contrast, grey: true }); crispInk(c, p.contrast); return c; }
+    inkLevel(c, p.contrast, p.look !== 'colour');
+    return c;
+  }
   // (cleaned as a good scanner does: shadows and the paper's tint gone, white paper, crisp dark ink)
   // (Scan: soft, as a good document scanner; Black and white: cut to ink and paper)
   if (p.clean && p.look !== 'bw' && p.look !== 'colour' && (globalThis.__softScan ?? 1)) cleanSoft(c, { contrast: p.contrast });
@@ -146,6 +159,17 @@ async function renderPage(p, maxSide, kept = true) {
     if (side < want * 0.8) c = smoothUp(c, want / side, !c.__softDone);
   }
   return c;
+}
+// The ink made darker or lighter (55 leaves it as it is), the paper left white; in greys or in colour.
+function inkLevel(c, contrast = 55, grey = true) {
+  const g = c.getContext('2d', { willReadFrequently: true }), im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+  const k = Math.max(0.55, Math.min(2.2, 1 + (contrast - 55) / 45));
+  const T = new Uint8ClampedArray(256); for (let v = 0; v < 256; v++) T[v] = Math.round(255 * Math.pow(v / 255, k));
+  for (let i = 0; i < d.length; i += 4) {
+    if (grey) { const y = T[Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])]; d[i] = d[i + 1] = d[i + 2] = y; }
+    else { d[i] = T[d[i]]; d[i + 1] = T[d[i + 1]]; d[i + 2] = T[d[i + 2]]; }
+  }
+  g.putImageData(im, 0, 0);
 }
 // Enlarged smoothly, then the edges of the ink made firm: each pixel pushed toward paper or ink
 // along a soft curve (grey only in a thin rim, as on a printed page).
@@ -217,7 +241,7 @@ function draw() {
     if (R.editing) { R.photo = c; await ensureFound(p); if (!R.q) R.q = (p.quad || [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]]).map((x) => x.slice()); paintEdges(); }
     $('#revBusy').hidden = true;
     $('#revSub').textContent = `Page ${R.cur + 1} of ${R.pages.length}`;
-    $('#revTitle').textContent = R.editing ? 'Page edges' : 'Review';
+    $('#revTitle').textContent = R.editing ? 'Crop' : 'Review';
     $('#revSave').disabled = !R.pages.length || R.editing;
   }, 40);
 }
@@ -231,7 +255,13 @@ function paintEdges() {
   g.strokeStyle = '#3d7bff'; g.lineWidth = Math.max(2, W / 400);
   g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke();
   const r = Math.max(10, W / 60);
-  for (const [x, y] of q) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = 'rgba(255,255,255,0.9)'; g.fill(); g.lineWidth = Math.max(2, W / 300); g.stroke(); }
+  for (const [x, y] of q) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = 'rgba(255,255,255,0.95)'; g.fill(); g.lineWidth = Math.max(2, W / 300); g.stroke(); }
+  // (a bar in the middle of each side: drag it to move that whole side)
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    g.save(); g.translate(mx, my); g.rotate(ang); g.beginPath(); g.roundRect ? g.roundRect(-r * 1.6, -r * 0.45, r * 3.2, r * 0.9, r * 0.45) : g.rect(-r * 1.6, -r * 0.45, r * 3.2, r * 0.9);
+    g.fillStyle = 'rgba(255,255,255,0.95)'; g.fill(); g.lineWidth = Math.max(2, W / 300); g.stroke(); g.restore();
+  }
   g.restore();
 }
 async function strip() {
@@ -240,7 +270,8 @@ async function strip() {
     const b = el('button', 'rev-thumb' + (i === R.cur ? ' on' : ''));
     b.setAttribute('aria-label', `Page ${i + 1}`);
     const cv = el('canvas'); b.append(cv, el('span', 'num', String(i + 1)));
-    b.addEventListener('click', () => { if (R.editing) return; R.cur = i; syncTools(); draw(); strip(); });
+    b.addEventListener('click', () => { if (R.editing || R.dragged) return; R.cur = i; syncTools(); draw(); strip(); });
+    holdToMove(b, i, cv);
     box.append(b);
     // (made at a size where the cleaning sees the notes, then shrunk smoothly: cleaned at its own tiny
     // size, every staff ran into a black bar)
@@ -263,7 +294,8 @@ function syncTools() {
   const p = R.pages[R.cur] || DEFAULTS();
   $$('#revColour button').forEach((b) => b.classList.toggle('on', b.dataset.look === p.look));
   $('#revLookHint').textContent = LOOK_HINT[p.look];
-  $('#revContrastLabel').textContent = p.look === 'bw' ? 'Ink (more keeps faint marks)' : 'Darkness of the ink';
+  $('#revContrastLabel').textContent = p.look === 'bw' ? 'Ink (more keeps faint marks)' : 'Ink';
+  $('#revTip').textContent = R.pages.length > 1 ? (small() ? 'Hold a page to move it.' : 'Swipe to change page. Hold a page to move it.') : '';
   $('#revClean').checked = !!p.clean; $('#revClean').disabled = p.look === 'bw';
   $('#revStraight').checked = !!p.straight;
   $('#revContrast').value = p.contrast;
@@ -294,7 +326,69 @@ function editEdges(on) {
   draw();
 }
 
+// Hold a page in the strip and drag it to another place: it lifts, a blue bar shows where it will go,
+// and it moves there when let go. (A quick touch still opens the page, a sideways slide still scrolls.)
+function holdToMove(b, i, cv) {
+  let timer = 0, sx = 0, sy = 0, live = false, float = null, to = i, pid = 0;
+  const box = $('#revStrip');
+  const cancel = () => { clearTimeout(timer); timer = 0; };
+  const slotAt = (x, y) => {
+    const th = [...box.querySelectorAll('.rev-thumb')]; let k = th.length;
+    for (let j = 0; j < th.length; j++) { const r = th[j].getBoundingClientRect(); const rowY = y >= r.top - 8 && y <= r.bottom + 8; if (rowY && x < r.left + r.width / 2) { k = j; break; } if (!rowY && y < r.top - 8) { k = j; break; } }
+    return k;
+  };
+  const showGap = (k) => {
+    box.querySelectorAll('.rev-gap').forEach((g) => g.remove());
+    const th = [...box.querySelectorAll('.rev-thumb')]; const gap = el('i', 'rev-gap');
+    if (k < th.length) box.insertBefore(gap, th[k]); else box.insertBefore(gap, box.querySelector('.rev-add'));
+  };
+  const lift = () => {
+    if (R.editing || R.pages.length < 2) return;
+    live = true; R.dragged = true; b.classList.add('lift');
+    try { navigator.vibrate && navigator.vibrate(10); } catch {}
+    float = el('div', 'rev-drag'); const c2 = el('canvas'); c2.width = cv.width || 1; c2.height = cv.height || 1; try { c2.getContext('2d').drawImage(cv, 0, 0); } catch {} float.append(c2);
+    document.body.append(float); move(sx, sy);
+    setTimeout(() => b.classList.replace('lift', 'ghost'), 120);
+    try { b.setPointerCapture(pid); } catch {}
+  };
+  const move = (x, y) => { if (!float) return; float.style.left = (x - 39) + 'px'; float.style.top = (y - 70) + 'px'; to = slotAt(x, y); showGap(to); };
+  b.addEventListener('pointerdown', (e) => { if (e.button > 0) return; sx = e.clientX; sy = e.clientY; pid = e.pointerId; R.dragged = false; cancel(); timer = setTimeout(lift, e.pointerType === 'mouse' ? 250 : 380); });
+  b.addEventListener('pointermove', (e) => {
+    if (live) { e.preventDefault(); move(e.clientX, e.clientY); return; }
+    if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) { if (e.pointerType === 'mouse') { sx = e.clientX; sy = e.clientY; clearTimeout(timer); lift(); move(e.clientX, e.clientY); } else cancel(); }
+  });
+  const end = () => {
+    cancel(); if (!live) return;
+    live = false; if (float) float.remove(); float = null;
+    box.querySelectorAll('.rev-gap').forEach((g) => g.remove()); b.classList.remove('lift', 'ghost');
+    const dest = to > i ? to - 1 : to;
+    if (dest !== i && dest >= 0 && dest < R.pages.length) { const cur = R.pages[R.cur]; const [p] = R.pages.splice(i, 1); R.pages.splice(dest, 0, p); R.cur = R.pages.indexOf(cur); }
+    syncTools(); draw(); strip();
+    setTimeout(() => { R.dragged = false; }, 50);
+  };
+  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  // (on an iPad or iPhone: once the page is lifted the strip does not scroll under the finger)
+  b.addEventListener('touchmove', (e) => { if (live) e.preventDefault(); }, { passive: false });
+}
+// Slide sideways on the big page to go to the next or the one before.
+function swipePages() {
+  const st = $('#revStage'); let x0 = null, y0 = 0, t0 = 0;
+  st.addEventListener('pointerdown', (e) => { if (R.editing) return; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); });
+  st.addEventListener('pointerup', (e) => {
+    if (x0 === null || R.editing) { x0 = null; return; }
+    const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - t0 > 800) return;
+    const j = R.cur + (dx < 0 ? 1 : -1); if (j < 0 || j >= R.pages.length) return;
+    R.cur = j; syncTools(); draw(); strip();
+  });
+  st.addEventListener('pointercancel', () => { x0 = null; });
+}
+
 function wire() {
+  swipePages();
+  $('#revLookBtn').addEventListener('click', () => sheet(!$('#review').classList.contains('sheet')));
+  $('#revShade').addEventListener('click', () => sheet(false));
   $('#revCancel').addEventListener('click', async () => {
     if (R.editing) { editEdges(false); return; }
     if (R.pages.length && !(await ask(R.pages.length === 1 ? 'Discard this page?' : `Discard these ${R.pages.length} pages?`, { ok: 'Discard', danger: true }))) return;
@@ -330,7 +424,7 @@ function wire() {
     if (globalThis.__splitSpreads ?? 1) splitSpreads();
   });
   // page edges: drag the corners
-  $('#revEdges').addEventListener('click', () => editEdges(true));
+  $('#revEdges').addEventListener('click', () => { sheet(false); editEdges(true); });
   $('#revEdgeDone').addEventListener('click', () => { const p = R.pages[R.cur]; if (p && R.q) { p.quad = R.q.map((x) => x.slice()); p.skew = undefined; } editEdges(false); strip(); });
   $('#revWhole').addEventListener('click', () => { R.q = [[0, 0], [1, 0], [1, 1], [0, 1]]; paintEdges(); });
   $('#revFind').addEventListener('click', () => { const q = detectPage(R.photo); if (q) { R.q = q; paintEdges(); } else deps.toast('No page edges found. Drag the corners by hand.'); });
@@ -342,9 +436,17 @@ function wire() {
     const [x, y, r] = at(e);
     let best = -1, bd = 1e9;
     R.q.forEach(([qx, qy], i) => { const d = Math.hypot((qx - x) * r.width, (qy - y) * r.height); if (d < bd) { bd = d; best = i; } });
-    if (bd < 70) { drag = best; try { cv.setPointerCapture(e.pointerId); } catch {} e.preventDefault(); }
+    // (or the middle of a side: the side moves, both its corners with it)
+    for (let i = 0; i < 4; i++) { const a = R.q[i], b2 = R.q[(i + 1) % 4]; const d = Math.hypot(((a[0] + b2[0]) / 2 - x) * r.width, ((a[1] + b2[1]) / 2 - y) * r.height); if (d < bd - 4) { bd = d; best = 4 + i; } }
+    if (bd < 70) { drag = best; last = [x, y]; try { cv.setPointerCapture(e.pointerId); } catch {} e.preventDefault(); }
   });
-  cv.addEventListener('pointermove', (e) => { if (drag < 0) return; const [x, y] = at(e); R.q[drag] = [x, y]; paintEdges(); });
+  let last = [0, 0];
+  cv.addEventListener('pointermove', (e) => {
+    if (drag < 0) return; const [x, y] = at(e);
+    if (drag < 4) R.q[drag] = [x, y];
+    else { const i = drag - 4, dx = x - last[0], dy = y - last[1]; for (const k of [i, (i + 1) % 4]) R.q[k] = [Math.max(0, Math.min(1, R.q[k][0] + dx)), Math.max(0, Math.min(1, R.q[k][1] + dy))]; }
+    last = [x, y]; paintEdges();
+  });
   const up = () => { drag = -1; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   $('#revSave').addEventListener('click', save);

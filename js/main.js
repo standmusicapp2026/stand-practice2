@@ -40,7 +40,7 @@ import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
 import { PracticeHost, fetchPractice, hasKnownIpad, askIpad } from './sync.js';
 import { initPhoneScores } from './phonescores.js';
 import { cloudAvailable, cloudSet, cloudGet, onCloudChange } from './cloud.js';
-import { ask, choose, askText } from './dialog.js';
+import { ask, choose, askText, steps } from './dialog.js';
 import { forScorePdfs } from './forscore.js';
 import { partMap, makeDuo, barsOf, clefEnd, lineUnits, columns } from './duo.js';
 import { DuoFollower, shiftOfName } from './duofollow.js';
@@ -772,7 +772,10 @@ $('#libDelete').addEventListener('click', async () => {
   const n = LIB.sel.size; if (!n) return;
   if (!LIB.confirm) {
     LIB.confirm = true; $('#libDelete').classList.add('confirming');
-    $('#libDelete span').textContent = n === 1 ? 'Delete it with its recordings?' : `Delete ${n} scores and their recordings?`;
+    // (short on the button — it said "Delete it with its recordings?" and ran off the screen; what goes
+    // with it said where the count was)
+    $('#libDelete span').textContent = 'Delete?';
+    $('#libCount').textContent = n === 1 ? 'Its recordings go too' : 'Their recordings go too';
     return;
   }
   const ids = [...LIB.sel];
@@ -1519,7 +1522,7 @@ window.standIncoming = async (msg) => {
   try {
     const paths = msg.paths || [msg.path];
     const blobs = [];
-    for (const p of paths) { const res = await fetch(p); if (!res.ok) throw new Error('missing file'); const bl = await res.blob(); if (/-flat\.jpe?g$/i.test(p)) bl.__flat = true; blobs.push(bl); }
+    for (const p of paths) { const res = await fetch(p); if (!res.ok) throw new Error('missing file'); const bl = await res.blob(); if (/-flat\.jpe?g$/i.test(p)) bl.__flat = true; if (/-enh-flat\.jpe?g$/i.test(p)) bl.__enh = true; blobs.push(bl); }
     // the files are in memory now, so the native copies can go
     if (NATIVE && NATIVE.standDone) for (const p of paths) NATIVE.standDone.postMessage({ path: p });
     // (pages scanned for the review that is open: they join it)
@@ -9618,12 +9621,19 @@ function endInk(cancelled) {
     const pts = g.item.p, l = pts[pts.length - 1];
     for (const t of [0.35, 0.65, 0.88, 1]) pts.push([l[0] + (g.rawLast[0] - l[0]) * t, l[1] + (g.rawLast[1] - l[1]) * t, l[2]]);
   }
-  // a quick, straight sideways sweep of a finger is a page turn, not a line
-  if (g.kind === 'ink' && g.type === 'touch' && !g.word && !g.ruler && g.item && g.item.p.length >= 2) {
-    const P = g.item.p, a = P[0], b = P[P.length - 1];
-    const dx = b[0] - a[0], dy = b[1] - a[1], dur = now() - g.t0;
-    let len = 0; for (let i = 1; i < P.length; i++) len += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
-    if (dur < 420 && Math.abs(dx) > 0.22 && Math.abs(dy) < Math.abs(dx) * 0.3 && len < Math.abs(dx) * 1.25) { turn(dx < 0 ? 1 : -1); return; }
+  // writing with a finger, the page still turns:
+  // · a quick, straight sideways flick is a page turn, not a line (a line drawn on purpose is slower)
+  // · a tap right at the left or right edge of the screen turns back or on (a dot is written anywhere
+  //   else; at the very edge, off the music, there is nothing to write)
+  if (g.kind === 'ink' && g.type === 'touch' && !g.word && !g.ruler && g.item && g.item.p.length >= 1) {
+    const P = g.item.p, a = P[0], b = P[P.length - 1], R = g.rect || { left: 0, width: innerWidth, height: innerHeight };
+    const W = R.width || innerWidth, H = R.height || innerHeight;
+    const dx = (b[0] - a[0]) * W, dy = (b[1] - a[1]) * H, dur = Math.max(1, now() - g.t0);
+    let len = 0; for (let i = 1; i < P.length; i++) len += Math.hypot((P[i][0] - P[i - 1][0]) * W, (P[i][1] - P[i - 1][1]) * H);
+    const flick = Math.abs(dx) > 60 && Math.abs(dy) < Math.abs(dx) * 0.35 && len < Math.abs(dx) * 1.3 && (dur < 380 && Math.abs(dx) / dur > 0.45 || dur < 420 && Math.abs(dx) > W * 0.22);
+    if (flick) { turn(dx < 0 ? 1 : -1); return; }
+    const x0 = R.left + a[0] * W, edge = Math.max(44, innerWidth * 0.06);
+    if (len < 10 && dur < 320 && (x0 < edge || x0 > innerWidth - edge)) { turn(x0 < edge ? -1 : 1); return; }
   }
   const L = g.entry && g.entry.layer;
   if (g.kind === 'erase') {
@@ -10316,18 +10326,24 @@ function pageThumb(o) {
   if (!t || t.stale) {
     const cv = t ? t.cv : el('canvas');
     const [pw, ph] = V.base.sizes[o];
-    cv.width = 180; cv.height = Math.round((180 * ph) / pw);
+    // sharp: as many pixels as the picture has on the screen (a 180-pixel page, shown 160 points wide
+    // on a Retina screen, was a blur of notes); a small stand-in until it is drawn
+    const W = thumbPx();
+    cv.width = 24; cv.height = Math.max(1, Math.round((24 * ph) / pw));
     t = { cv, stale: false };
     PG.thumbs.set(o, t);
     const base = V.base, sid = V.score.id;
     // drawn only when it comes into view (a long score has hundreds of pages)
     const job = async () => {
       if (base !== V.base) return;
+      const H = Math.round((W * ph) / pw);
       const tmp = document.createElement('canvas');
-      await base.render(o, tmp, 180, cv.height).catch(() => {});
+      await base.render(o, tmp, W, H).catch(() => {});
       const items = (await loadItems(sid + ':' + o).catch(() => [])).filter((s) => s.t !== 'passage');
       if (items.length) { await preloadAssets(items); await preloadMasks(items); const g = tmp.getContext('2d'); for (const s of items) drawItem(g, s, tmp.width, tmp.height, false); }
-      cv.getContext('2d').drawImage(tmp, 0, 0, cv.width, cv.height); tmp.width = tmp.height = 0;
+      cv.width = W; cv.height = H;
+      const g2 = cv.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(tmp, 0, 0, W, H); tmp.width = tmp.height = 0;
+      thumbKeep(t, job);
     };
     t.job = job;
   }
@@ -10341,10 +10357,34 @@ function pageThumb(o) {
   }
   return t.cv;
 }
+// How many pixels wide a page picture is drawn: its width on the screen times the screen's sharpness
+// (between 180 and 520)
+function thumbPx() {
+  const c = document.querySelector('#pageGrid .pcell, #pageGrid canvas');
+  const w = (c && c.getBoundingClientRect().width) || 160;
+  return Math.max(180, Math.min(520, Math.round(w * Math.min(3, window.devicePixelRatio || 1))));
+}
+// (only the last 48 pictures drawn are kept sharp: an older one goes back to its small stand-in and is
+// drawn again when it comes back into view — a long score at full sharpness would be too much memory)
+const THKEEP = [];
+function thumbKeep(t, job) {
+  const i = THKEEP.indexOf(t); if (i >= 0) THKEEP.splice(i, 1); THKEEP.push(t);
+  t.redo = job;
+  while (THKEEP.length > 48) {
+    const old = THKEEP.shift(); if (!old.cv || !old.cv.width) continue;
+    const r = old.cv.height / old.cv.width; old.cv.width = 24; old.cv.height = Math.max(1, Math.round(24 * r));
+    old.job = old.redo; old.redo = null;
+    if (window.IntersectionObserver && old.job) {
+      if (old.io) old.io.disconnect();
+      const io = old.io = new IntersectionObserver((es) => { if (old.job && es.some((x) => x.isIntersecting)) { io.disconnect(); old.io = null; const j = old.job; old.job = null; THQ.q.push(j); runThumbs(); } }, { rootMargin: '400px 0px' });
+      io.observe(old.cv);
+    }
+  }
+}
 // The Pages panel closed: its pictures go (500 of them held 90 MB of canvas memory until the score
 // was closed — more than an older iPad gives a page)
 function freePageThumbs() {
-  THQ.q = [];
+  THQ.q = []; THKEEP.length = 0;
   for (const t of PG.thumbs.values()) { if (t.io) { t.io.disconnect(); t.io = null; } t.job = null; if (t.cv) { t.cv.width = 0; t.cv.height = 0; } }
   PG.thumbs.clear(); PG.scoreId = null;
   const g = $('#pageGrid'), tg = $('#pgTrashGrid'); if (g) g.textContent = ''; if (tg) tg.textContent = '';
@@ -12932,7 +12972,9 @@ async function showMiniTuner(on) {
   const vidWas = MP.on && MP.kind === 'youtube' && MP.playing;
   if (on) { hidePanel(); if (!tuner.running) await startTuner(); miniReading(lastReading); }
   if (on && vidWas) for (const ms of [400, 1200, 2500]) setTimeout(() => { if (MP.on && MP.kind === 'youtube' && !MP.playing) mediaCmd({ cmd: 'play' }); }, ms);
-  else if (openPanel !== 'tuner' && tuner.active && !H.follow) { tuner.stop(); tuner.onReading(null); updateTunerButtons(); }
+  // (closed: the microphone off, unless the full tuner or listening still use it — it was stopped
+  // also when opened, the tuner on the screen then showing nothing)
+  if (!on && openPanel !== 'tuner' && tuner.active && !H.follow) { tuner.stop(); tuner.onReading(null); updateTunerButtons(); }
 }
 $('#tunerFloat').addEventListener('click', () => showMiniTuner(true));
 $('#mtClose').addEventListener('click', (e) => { e.stopPropagation(); showMiniTuner(false); });
@@ -15001,9 +15043,10 @@ function playMusic(it) {
 function musicFailed(m) {
   mediaPillShow(false);
   const it = MUSIC.it;
-  if (m.why === 'permission') toast('Stand may not use Apple Music. Allow it in Settings › Stand › Media & Apple Music. Opening it in the Music app.', 5000);
-  else toast('This recording plays here only with an Apple Music subscription. Opening it in the Music app.', 4500);
-  if (it && it.url) openApp([it.url]);
+  // (said, and the Music app not opened by itself: its button ↗ beside the recording opens it)
+  void it;
+  if (m.why === 'permission') toast('Stand may not use Apple Music. Allow it in Settings › Stand › Media & Apple Music.', 5000);
+  else toast('This recording plays here only with an Apple Music subscription.', 4500);
 }
 // (the app itself, at that place: Spotify, Music; the first that opens, then the web)
 function canOpenApp() { return !!(NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.openApp); }
@@ -15051,8 +15094,10 @@ const ytWords = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]
 function ytPicks(state) {
   const box = $('#lsPicks'); box.textContent = ''; box.hidden = false;
   const svc = YF.svc, V = SVC[svc], ym = svc === 'ym', yt = svc === 'yt' || ym, sp = svc === 'sp', am = svc === 'am';
-  // (videos with their picture; recordings as words only)
-  box.classList.toggle('words', !yt);
+  // (videos with their picture, and Spotify's recordings as they are, with their cover — the same list;
+  // Apple Music's recordings as words)
+  const pics = yt || sp;
+  box.classList.toggle('words', !pics);
   const who = ($('#lsCustom').value.trim() || LS.who || '').trim();
   const head = el('div', 'yp-head');
   head.append(el('h3', '', state === 'loading' ? V.looking : V.choose));
@@ -15066,7 +15111,7 @@ function ytPicks(state) {
     return a;
   };
   if (state === 'loading') {
-    const ul = el('ul', 'yp-list'); for (let i = 0; i < 3; i++) { const li = el('li', 'yp-row yp-ghost'); if (yt) li.append(el('span', 'yp-pic')); li.append(el('span', 'yp-txt')); ul.append(li); } box.append(ul);
+    const ul = el('ul', 'yp-list'); for (let i = 0; i < 3; i++) { const li = el('li', 'yp-row yp-ghost'); if (pics) li.append(el('span', 'yp-pic')); li.append(el('span', 'yp-txt')); ul.append(li); } box.append(ul);
     return;
   }
   if (state === 'failed' || !YF.items.length) {
@@ -15088,17 +15133,17 @@ function ytPicks(state) {
   for (const { it } of list) {
     const li = el('li', 'yp-li');
     const b = el('button', 'yp-row'); b.type = 'button';
-    if (yt) { const pic = el('span', 'yp-pic'); const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.onerror = () => im.remove(); if (it.pic) im.src = it.pic; pic.append(im); if (it.len) pic.append(el('span', 'yp-len num', it.len)); b.append(pic); }
+    if (pics) { const pic = el('span', 'yp-pic'); const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.onerror = () => im.remove(); if (it.pic) im.src = it.pic; pic.append(im); if (it.len) pic.append(el('span', 'yp-len num', it.len)); b.append(pic); }
     const t = el('span', 'yp-txt');
     t.append(el('span', 'yp-title', it.title), el('span', 'yp-by', (yt ? [it.by, it.views] : [it.by, it.album]).filter(Boolean).join(' · ')));
     b.append(t);
-    if (!yt && it.len) b.append(el('span', 'yp-dur num', it.len));
+    if (!pics && it.len) b.append(el('span', 'yp-dur num', it.len));
     // YouTube Music: only the sound, as Spotify — it plays in the YouTube Music app (with the person's own
     // subscription, on in the background too); YouTube's player here may never be hidden to play sound alone
     if (ym && canOpenApp()) { b.setAttribute('aria-label', it.title + ' — YouTube Music'); b.addEventListener('click', () => openApp(['youtubemusic://watch?v=' + it.id, 'https://music.youtube.com/watch?v=' + it.id])); }
     else if (yt) b.addEventListener('click', () => { hidePanel(); openMedia((ym ? 'https://music.youtube.com/watch?v=' : 'https://www.youtube.com/watch?v=') + it.id, it.title, it.by); });
     // Spotify: opens in Spotify at that recording (its title and who plays it)
-    else if (sp) { b.setAttribute('aria-label', it.title + ' — Spotify'); b.addEventListener('click', () => openApp(['spotify:search:' + encodeURIComponent(it.title + ' ' + it.by), serviceLinks(it.title + ' ' + it.by)[1][2]])); }
+    else if (sp) { b.setAttribute('aria-label', it.title + ' — Spotify'); b.addEventListener('click', () => openSpotify(it)); }
     // Apple Music: plays here (with the bar at the bottom); or, beside it, in the Music app
     else if (am) {
       b.addEventListener('click', () => { if (canPlayMusic()) { hidePanel(); playMusic(it); } else openApp([it.url]); });
@@ -15110,6 +15155,22 @@ function ytPicks(state) {
   box.append(ul);
   if (!YF.all && sorted.length > first) { const m2 = el('button', 'yp-showmore', 'Show more'); m2.type = 'button'; m2.addEventListener('click', () => { YF.all = true; ytPicks('list'); }); box.append(m2); }
   box.append(more());
+}
+// Spotify: opens at that recording. On an iPad, the first time, how to keep it floating over the score
+// (Slide Over), hidden at the side when not needed — the music going on.
+async function openSpotify(it) {
+  const go = () => openApp(['spotify:search:' + encodeURIComponent(it.title + ' ' + it.by), serviceLinks(it.title + ' ' + it.by)[1][2]]);
+  if (!PHONE && !S.spFloatSeen) {
+    const yes = await steps('Spotify over your score', [
+      'Spotify opens at this recording. Play it there.',
+      'Hold the three dots at the top of Spotify\'s window and choose Enter Slide Over (windowed apps on, iPadOS 26.1 or later).',
+      'Spotify then floats over the score. Drag it to the edge to hide it: the music goes on.',
+      'Pull it back from the edge when you need it.',
+    ], { ok: 'Open Spotify', cancel: 'Not now' });
+    S.spFloatSeen = true; saveSettings();
+    if (!yes) return;
+  }
+  go();
 }
 $$('#lsKind button').forEach((b) => b.addEventListener('click', () => { LS.mc = !!b.dataset.v; renderListen(); ytClear(); }));
 function renderListen() {
@@ -16074,7 +16135,7 @@ async function renderBackup() {
     $('#bkAutoHint').textContent = 'On: Stand keeps the backup up to date by itself, a little after you change something and as you leave the app. Only what changed is written; there is always one backup, the latest.';
     $$('#bkAuto button').forEach((x) => { if (x.dataset.auto === 'day') x.textContent = 'On'; if (x.dataset.auto === 'week') x.hidden = true; });
     if (auto === 'week') $$('#bkAuto button').forEach((x) => x.classList.toggle('on', x.dataset.auto === 'day'));
-    $('#bkHow').innerHTML = 'Your backup is in <b>Files › On My iPad › Stand</b>: <b>Backup</b> (everything, to bring it all back) and <b>Scores</b> (your scores as PDFs, in your folders). It stays on this iPad, so if Stand is deleted it goes with it: from time to time copy the Stand folder to <b>iCloud Drive</b>.';
+    $('#bkWhere').innerHTML = 'Your backup is in <b>Files › On My iPad › Stand</b>: <b>Backup</b> (everything, to bring it all back) and <b>Scores</b> (your scores as PDFs, in your folders). It stays on this iPad, so if Stand is deleted it goes with it: from time to time copy the Stand folder to <b>iCloud Drive</b>.';
     $('#bkFiles').hidden = false; $('#bkList').textContent = ''; $('#bkSaveAll').hidden = true;
   }
   const fresh = (await newTakeIds(false)).length; const nb = $('#bkTakesWhich button[data-which="new"]'); if (nb) nb.textContent = fresh ? `Only new ones (${fresh})` : 'Only new ones (none)';

@@ -59,3 +59,24 @@ export function askText(text, value = '', { ok = 'Keep', cancel = 'Cancel', ph =
     setTimeout(() => inp.focus(), 30);
   });
 }
+
+// A few steps to follow, numbered: steps('How…', ['First…', 'Then…'], { ok: 'Open' }) -> Promise<boolean>
+export function steps(text, list, { ok = 'OK', cancel = 'Cancel', sub = '' } = {}) {
+  return new Promise((resolve) => {
+    const back = document.createElement('div'); back.className = 'ask-back';
+    const box = document.createElement('div'); box.className = 'ask steps'; box.setAttribute('role', 'dialog');
+    const h = document.createElement('p'); h.className = 'ask-title'; h.textContent = text; box.append(h);
+    if (sub) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = sub; box.append(p); }
+    const ol = document.createElement('ol'); ol.className = 'ask-steps';
+    for (const s of list) { const li = document.createElement('li'); li.textContent = s; ol.append(li); }
+    box.append(ol);
+    const row = document.createElement('div'); row.className = 'ask-row';
+    const no = document.createElement('button'); no.className = 'btn'; no.textContent = cancel;
+    const yes = document.createElement('button'); yes.className = 'btn primary'; yes.textContent = ok;
+    row.append(no, yes); box.append(row); back.append(box); document.body.append(back);
+    const done = (v) => { back.remove(); resolve(v); };
+    no.addEventListener('click', () => done(false)); yes.addEventListener('click', () => done(true));
+    back.addEventListener('click', (e) => { if (e.target === back) done(false); });
+    setTimeout(() => yes.focus(), 30);
+  });
+}
