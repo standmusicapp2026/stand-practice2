@@ -32,13 +32,23 @@ jobs:
           apps = get('/v1/apps?limit=5&fields[apps]=name,bundleId')
           for a in apps.get('data', []):
               print('APP', a['attributes'])
+              for ai in get(f'/v1/apps/{a["id"]}/appInfos').get('data', []): print('APPINFO', {k: ai['attributes'].get(k) for k in ('appStoreState','state','appStoreAgeRating')})
               aid = a['id']
               for g in get(f'/v1/apps/{aid}/betaGroups?limit=20').get('data', []):
                   at = g['attributes']; print('GROUP', at.get('name'), 'internal' if at.get('isInternalGroup') else 'external', 'publicLink' if at.get('publicLinkEnabled') else '')
               for v in get(f'/v1/apps/{aid}/appStoreVersions?limit=5').get('data', []):
-                  print('APPSTORE VERSION', v['attributes'].get('versionString'), v['attributes'].get('appStoreState'), v['attributes'].get('appVersionState'))
+                  print('APPSTORE VERSION', v['attributes'].get('versionString'), v['attributes'].get('appStoreState'), v['attributes'].get('appVersionState'), v['attributes'].get('releaseType'))
+                  bb = get(f"/v1/appStoreVersions/{v['id']}/build").get('data') or {}
+                  print('  ATTACHED BUILD', (bb.get('attributes') or {}).get('version'))
+                  for loc in get(f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations").get('data', []):
+                      la = loc['attributes']; print('  LOCALE', la.get('locale'), '| desc chars', len(la.get('description') or ''), '| support', la.get('supportUrl'), '| marketing', la.get('marketingUrl'))
+                      for ss in get(f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets").get('data', []): print('    SCREENSHOTS', ss['attributes'].get('screenshotDisplayType'))
+                  rd = get(f"/v1/appStoreVersions/{v['id']}/appStoreReviewDetail").get('data') or {}
+                  ra = rd.get('attributes') or {}; print('  REVIEW DETAIL demo account required:', ra.get('demoAccountRequired'), '| notes chars:', len(ra.get('notes') or ''))
               rs = get(f'/v1/reviewSubmissions?filter[app]={aid}&limit=5')
-              for r in rs.get('data', []): print('REVIEW SUBMISSION', r['attributes'])
+              for r in rs.get('data', []):
+                  print('REVIEW SUBMISSION', r['attributes'])
+                  for it in get(f"/v1/reviewSubmissions/{r['id']}/items").get('data', []): print('  ITEM', it['attributes'])
               if 'error' in rs: print('review submissions:', rs)
           d = get('/v1/builds?sort=-uploadedDate&limit=8&include=buildBetaDetail,betaAppReviewSubmission&fields[builds]=version,processingState,expired,uploadedDate')
           inc = {(i['type'], i['id']): i['attributes'] for i in d.get('included', [])}
