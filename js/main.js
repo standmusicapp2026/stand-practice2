@@ -9621,12 +9621,19 @@ function endInk(cancelled) {
     const pts = g.item.p, l = pts[pts.length - 1];
     for (const t of [0.35, 0.65, 0.88, 1]) pts.push([l[0] + (g.rawLast[0] - l[0]) * t, l[1] + (g.rawLast[1] - l[1]) * t, l[2]]);
   }
-  // a quick, straight sideways sweep of a finger is a page turn, not a line
-  if (g.kind === 'ink' && g.type === 'touch' && !g.word && !g.ruler && g.item && g.item.p.length >= 2) {
-    const P = g.item.p, a = P[0], b = P[P.length - 1];
-    const dx = b[0] - a[0], dy = b[1] - a[1], dur = now() - g.t0;
-    let len = 0; for (let i = 1; i < P.length; i++) len += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
-    if (dur < 420 && Math.abs(dx) > 0.22 && Math.abs(dy) < Math.abs(dx) * 0.3 && len < Math.abs(dx) * 1.25) { turn(dx < 0 ? 1 : -1); return; }
+  // writing with a finger, the page still turns:
+  // · a quick, straight sideways flick is a page turn, not a line (a line drawn on purpose is slower)
+  // · a tap right at the left or right edge of the screen turns back or on (a dot is written anywhere
+  //   else; at the very edge, off the music, there is nothing to write)
+  if (g.kind === 'ink' && g.type === 'touch' && !g.word && !g.ruler && g.item && g.item.p.length >= 1) {
+    const P = g.item.p, a = P[0], b = P[P.length - 1], R = g.rect || { left: 0, width: innerWidth, height: innerHeight };
+    const W = R.width || innerWidth, H = R.height || innerHeight;
+    const dx = (b[0] - a[0]) * W, dy = (b[1] - a[1]) * H, dur = Math.max(1, now() - g.t0);
+    let len = 0; for (let i = 1; i < P.length; i++) len += Math.hypot((P[i][0] - P[i - 1][0]) * W, (P[i][1] - P[i - 1][1]) * H);
+    const flick = Math.abs(dx) > 60 && Math.abs(dy) < Math.abs(dx) * 0.35 && len < Math.abs(dx) * 1.3 && (dur < 380 && Math.abs(dx) / dur > 0.45 || dur < 420 && Math.abs(dx) > W * 0.22);
+    if (flick) { turn(dx < 0 ? 1 : -1); return; }
+    const x0 = R.left + a[0] * W, edge = Math.max(44, innerWidth * 0.06);
+    if (len < 10 && dur < 320 && (x0 < edge || x0 > innerWidth - edge)) { turn(x0 < edge ? -1 : 1); return; }
   }
   const L = g.entry && g.entry.layer;
   if (g.kind === 'erase') {
