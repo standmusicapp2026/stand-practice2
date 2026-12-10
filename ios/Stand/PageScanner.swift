@@ -1,6 +1,7 @@
 import UIKit
 import AVFoundation
 import Vision
+import CoreImage.CIFilterBuiltins
 import CoreImage
 
 /// The page scanner. A live view with the page outlined. When the page has been held still for
@@ -328,7 +329,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
 
         // (each corner the middle one of the last five looks: a look that jumps — the page taken for a
         // moment as a part of it, or with the table — is never followed)
-        recent.append(raw); if recent.count > 5 { recent.removeFirst() }
+        recent.append(raw); if recent.count > 7 { recent.removeFirst() }
         let med: [CGPoint] = recent.count < 3 ? raw : (0..<4).map { i in
             let xs = recent.map { $0[i].x }.sorted(), ys = recent.map { $0[i].y }.sorted()
             return CGPoint(x: xs[xs.count / 2], y: ys[ys.count / 2])
@@ -336,13 +337,18 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         // (the outline follows the page smoothly: a tremble smaller than a few pixels is not followed at
         // all, small moves calmly, a real move at once)
         let moved = quad.map { distance($0, med) } ?? 1
-        let follow: CGFloat = moved > 0.1 ? 1 : moved < 0.005 ? 0 : max(0.18, min(1, moved * 6))
+        // (steadier: a tremble under about a hundredth of the picture is not followed, a small move eased)
+        let follow: CGFloat = moved > 0.12 ? 1 : moved < 0.009 ? 0 : max(0.12, min(1, moved * 4))
         let c = med
         let shown: [CGPoint] = quad.map { q in zip(q, c).map { CGPoint(x: $0.x + ($1.x - $0.x) * follow, y: $0.y + ($1.y - $0.y) * follow) } } ?? c
         quad = shown
 
+        // (a page running out of the picture — the camera too close, or only a part of the page seen: its
+        // outline drawn inside the picture, amber and dashed, never along the screen's edges; no photo
+        // taken, and asked to move back so that the whole page is seen)
+        let cut = c.contains { $0.x < 0.012 || $0.x > 0.988 || $0.y < 0.012 || $0.y > 0.988 }
         let path = UIBezierPath()
-        let points = shown.map(toView)
+        let points = (cut ? shown.map { CGPoint(x: min(0.97, max(0.03, $0.x)), y: min(0.97, max(0.03, $0.y))) } : shown).map(toView)
         path.move(to: points[0])
         for p in points.dropFirst() { path.addLine(to: p) }
         path.close()
@@ -350,8 +356,16 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         outline.path = path.cgPath
+        outline.strokeColor = cut ? UIColor(red: 1, green: 0.78, blue: 0.3, alpha: 1).cgColor : UIColor(red: 0.45, green: 0.95, blue: 0.65, alpha: 1).cgColor
+        outline.lineDashPattern = cut ? [10, 8] : nil
         ring.position = centre
         CATransaction.commit()
+        if cut {
+            anchor = nil; stableSince = nil; steadyQuads = []
+            ring.removeAnimation(forKey: "ring"); ring.strokeEnd = 0
+            if !inFlight { setHint(PageScanner.say("Move back a little: the whole page")) }
+            return
+        }
 
         // standing still: the page stays near where it was when it began to stand still (a slow drift
         // of the hand counts too, not only a jump from one look to the next)
@@ -407,6 +421,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
             "Page found": ["pt-PT": "Página encontrada", "pt-BR": "Página encontrada", "es": "Página encontrada", "fr": "Page trouvée", "de": "Seite gefunden", "it": "Pagina trovata", "nl": "Pagina gevonden", "pl": "Znaleziono stronę", "ru": "Страница найдена", "ja": "ページを検出", "zh": "已找到页面", "ko": "페이지 찾음"],
             "Hold still…": ["pt-PT": "Não mexa…", "pt-BR": "Não mexa…", "es": "No se mueva…", "fr": "Ne bougez pas…", "de": "Ruhig halten…", "it": "Stia fermo…", "nl": "Stil houden…", "pl": "Nie ruszaj…", "ru": "Не двигайтесь…", "ja": "そのまま…", "zh": "保持不动…", "ko": "움직이지 마세요…"],
             "Got it. Turn the page for the next one": ["pt-PT": "Feito. Vire a página", "pt-BR": "Feito. Vire a página", "es": "Hecho. Pase la página", "fr": "C’est fait. Tournez la page", "de": "Fertig. Umblättern", "it": "Fatto. Volti pagina", "nl": "Klaar. Sla de pagina om", "pl": "Gotowe. Przewróć stronę", "ru": "Готово. Переверните страницу", "ja": "完了。ページをめくってください", "zh": "完成。请翻页", "ko": "완료. 페이지를 넘기세요"],
+            "Move back a little: the whole page": ["pt-PT": "Afaste um pouco: a página toda", "pt-BR": "Afaste um pouco: a página inteira", "es": "Aléjese un poco: la página entera", "fr": "Reculez un peu : toute la page", "de": "Etwas weiter weg: die ganze Seite", "it": "Si allontani un po’: tutta la pagina", "nl": "Iets verder weg: de hele pagina", "pl": "Odsuń się: cała strona", "ru": "Отойдите: вся страница", "ja": "少し離して：ページ全体を", "zh": "稍微拿远：整页入框", "ko": "조금 뒤로: 페이지 전체"],
             "Two pages: Stand separates them after": ["pt-PT": "Duas páginas: o Stand separa-as depois", "pt-BR": "Duas páginas: o Stand separa depois", "es": "Dos páginas: Stand las separa después", "fr": "Deux pages : Stand les sépare ensuite", "de": "Zwei Seiten: Stand trennt sie danach", "it": "Due pagine: Stand le separa dopo", "nl": "Twee pagina’s: Stand splitst ze daarna", "pl": "Dwie strony: Stand rozdzieli je potem", "ru": "Две страницы: Stand разделит их потом", "ja": "2ページ:あとで分けます", "zh": "两页:稍后自动分开", "ko": "두 페이지: 나중에 나눕니다"],
         ]
         return T[en]?[lang] ?? en
@@ -573,6 +588,16 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
             filter.setValue(at(page[2]), forKey: "inputBottomRight")
             if let out = filter.outputImage { image = out; flat = true }
         }
+        // (a page found and straightened: cleaned by Apple's own document filter — the one its scanner is
+        // built on: shadows away, the paper whitened, the ink kept with its soft edges — instead of Stand's
+        // own cleaning; the review then only chooses its look: greys, black and white or colour)
+        var enhanced = false
+        if flat, (UserDefaults.standard.object(forKey: "standAppleClean") as? Bool ?? true) {
+            let e = CIFilter.documentEnhancer()
+            e.inputImage = image
+            e.amount = Float(UserDefaults.standard.object(forKey: "standAppleCleanAmount") as? Double ?? 1.0)
+            if let out = e.outputImage { image = out.cropped(to: image.extent); enhanced = true }
+        }
         let longest = max(image.extent.width, image.extent.height)
         let k = min(1, 3200 / longest)
         if k < 1 { image = image.transformed(by: CGAffineTransform(scaleX: k, y: k)) }
@@ -582,7 +607,7 @@ final class PageScanner: UIViewController, AVCapturePhotoCaptureDelegate, AVCapt
             options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.92]
         ) else { return nil }
         // (a page already flattened says so in its name: it is not looked for again in the review)
-        let url = incomingDir.appendingPathComponent(UUID().uuidString + (flat ? "-flat.jpg" : "-scan.jpg"))
+        let url = incomingDir.appendingPathComponent(UUID().uuidString + (enhanced ? "-enh-flat.jpg" : flat ? "-flat.jpg" : "-scan.jpg"))
         do { try jpeg.write(to: url); return url } catch { return nil }
     }
 

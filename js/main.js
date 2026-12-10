@@ -40,7 +40,7 @@ import { openScaleDialog, scaleItemMusic, autoOctave } from './scaledlg.js';
 import { PracticeHost, fetchPractice, hasKnownIpad, askIpad } from './sync.js';
 import { initPhoneScores } from './phonescores.js';
 import { cloudAvailable, cloudSet, cloudGet, onCloudChange } from './cloud.js';
-import { ask, choose, askText } from './dialog.js';
+import { ask, choose, askText, steps } from './dialog.js';
 import { forScorePdfs } from './forscore.js';
 import { partMap, makeDuo, barsOf, clefEnd, lineUnits, columns } from './duo.js';
 import { DuoFollower, shiftOfName } from './duofollow.js';
@@ -1519,7 +1519,7 @@ window.standIncoming = async (msg) => {
   try {
     const paths = msg.paths || [msg.path];
     const blobs = [];
-    for (const p of paths) { const res = await fetch(p); if (!res.ok) throw new Error('missing file'); const bl = await res.blob(); if (/-flat\.jpe?g$/i.test(p)) bl.__flat = true; blobs.push(bl); }
+    for (const p of paths) { const res = await fetch(p); if (!res.ok) throw new Error('missing file'); const bl = await res.blob(); if (/-flat\.jpe?g$/i.test(p)) bl.__flat = true; if (/-enh-flat\.jpe?g$/i.test(p)) bl.__enh = true; blobs.push(bl); }
     // the files are in memory now, so the native copies can go
     if (NATIVE && NATIVE.standDone) for (const p of paths) NATIVE.standDone.postMessage({ path: p });
     // (pages scanned for the review that is open: they join it)
@@ -15084,8 +15084,10 @@ const ytWords = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]
 function ytPicks(state) {
   const box = $('#lsPicks'); box.textContent = ''; box.hidden = false;
   const svc = YF.svc, V = SVC[svc], ym = svc === 'ym', yt = svc === 'yt' || ym, sp = svc === 'sp', am = svc === 'am';
-  // (videos with their picture; recordings as words only)
-  box.classList.toggle('words', !yt);
+  // (videos with their picture, and Spotify's recordings as they are, with their cover — the same list;
+  // Apple Music's recordings as words)
+  const pics = yt || sp;
+  box.classList.toggle('words', !pics);
   const who = ($('#lsCustom').value.trim() || LS.who || '').trim();
   const head = el('div', 'yp-head');
   head.append(el('h3', '', state === 'loading' ? V.looking : V.choose));
@@ -15099,7 +15101,7 @@ function ytPicks(state) {
     return a;
   };
   if (state === 'loading') {
-    const ul = el('ul', 'yp-list'); for (let i = 0; i < 3; i++) { const li = el('li', 'yp-row yp-ghost'); if (yt) li.append(el('span', 'yp-pic')); li.append(el('span', 'yp-txt')); ul.append(li); } box.append(ul);
+    const ul = el('ul', 'yp-list'); for (let i = 0; i < 3; i++) { const li = el('li', 'yp-row yp-ghost'); if (pics) li.append(el('span', 'yp-pic')); li.append(el('span', 'yp-txt')); ul.append(li); } box.append(ul);
     return;
   }
   if (state === 'failed' || !YF.items.length) {
@@ -15121,17 +15123,17 @@ function ytPicks(state) {
   for (const { it } of list) {
     const li = el('li', 'yp-li');
     const b = el('button', 'yp-row'); b.type = 'button';
-    if (yt) { const pic = el('span', 'yp-pic'); const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.onerror = () => im.remove(); if (it.pic) im.src = it.pic; pic.append(im); if (it.len) pic.append(el('span', 'yp-len num', it.len)); b.append(pic); }
+    if (pics) { const pic = el('span', 'yp-pic'); const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.onerror = () => im.remove(); if (it.pic) im.src = it.pic; pic.append(im); if (it.len) pic.append(el('span', 'yp-len num', it.len)); b.append(pic); }
     const t = el('span', 'yp-txt');
     t.append(el('span', 'yp-title', it.title), el('span', 'yp-by', (yt ? [it.by, it.views] : [it.by, it.album]).filter(Boolean).join(' · ')));
     b.append(t);
-    if (!yt && it.len) b.append(el('span', 'yp-dur num', it.len));
+    if (!pics && it.len) b.append(el('span', 'yp-dur num', it.len));
     // YouTube Music: only the sound, as Spotify — it plays in the YouTube Music app (with the person's own
     // subscription, on in the background too); YouTube's player here may never be hidden to play sound alone
     if (ym && canOpenApp()) { b.setAttribute('aria-label', it.title + ' — YouTube Music'); b.addEventListener('click', () => openApp(['youtubemusic://watch?v=' + it.id, 'https://music.youtube.com/watch?v=' + it.id])); }
     else if (yt) b.addEventListener('click', () => { hidePanel(); openMedia((ym ? 'https://music.youtube.com/watch?v=' : 'https://www.youtube.com/watch?v=') + it.id, it.title, it.by); });
     // Spotify: opens in Spotify at that recording (its title and who plays it)
-    else if (sp) { b.setAttribute('aria-label', it.title + ' — Spotify'); b.addEventListener('click', () => openApp(['spotify:search:' + encodeURIComponent(it.title + ' ' + it.by), serviceLinks(it.title + ' ' + it.by)[1][2]])); }
+    else if (sp) { b.setAttribute('aria-label', it.title + ' — Spotify'); b.addEventListener('click', () => openSpotify(it)); }
     // Apple Music: plays here (with the bar at the bottom); or, beside it, in the Music app
     else if (am) {
       b.addEventListener('click', () => { if (canPlayMusic()) { hidePanel(); playMusic(it); } else openApp([it.url]); });
@@ -15143,6 +15145,22 @@ function ytPicks(state) {
   box.append(ul);
   if (!YF.all && sorted.length > first) { const m2 = el('button', 'yp-showmore', 'Show more'); m2.type = 'button'; m2.addEventListener('click', () => { YF.all = true; ytPicks('list'); }); box.append(m2); }
   box.append(more());
+}
+// Spotify: opens at that recording. On an iPad, the first time, how to keep it floating over the score
+// (Slide Over), hidden at the side when not needed — the music going on.
+async function openSpotify(it) {
+  const go = () => openApp(['spotify:search:' + encodeURIComponent(it.title + ' ' + it.by), serviceLinks(it.title + ' ' + it.by)[1][2]]);
+  if (!PHONE && !S.spFloatSeen) {
+    const yes = await steps('Spotify over your score', [
+      'Spotify opens at this recording. Play it there.',
+      'Hold the three dots at the top of Spotify\'s window and choose Enter Slide Over (windowed apps on, iPadOS 26.1 or later).',
+      'Spotify then floats over the score. Drag it to the edge to hide it: the music goes on.',
+      'Pull it back from the edge when you need it.',
+    ], { ok: 'Open Spotify', cancel: 'Not now' });
+    S.spFloatSeen = true; saveSettings();
+    if (!yes) return;
+  }
+  go();
 }
 $$('#lsKind button').forEach((b) => b.addEventListener('click', () => { LS.mc = !!b.dataset.v; renderListen(); ytClear(); }));
 function renderListen() {

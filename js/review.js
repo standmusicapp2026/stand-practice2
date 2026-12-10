@@ -22,7 +22,7 @@ export function initReview(d) { deps = { ...deps, ...d }; wire(); }
 export function openReview(blobs, name, { paths = [], onDone = null } = {}) {
   if (!blobs.length) return;
   // (a page the scanner has already flattened is not looked for again: it would be cut a second time)
-  R.pages = blobs.map((b) => ({ src: b, bmp: null, ...DEFAULTS(), ...(b && b.__flat ? { quad: null, flat: true } : {}) }));
+  R.pages = blobs.map((b) => ({ src: b, bmp: null, ...DEFAULTS(), ...(b && b.__flat ? { quad: null, flat: true } : {}), ...(b && b.__enh ? { enh: true } : {}) }));
   R.cur = 0; R.name = name; R.paths = paths; R.onDone = onDone; R.editing = false;
   $('#review').hidden = false;
   document.body.classList.add('reviewing');
@@ -33,7 +33,7 @@ export function openReview(blobs, name, { paths = [], onDone = null } = {}) {
 export function addReviewPages(blobs) {
   if ($('#review').hidden || !blobs.length) return false;
   const p0 = R.pages[R.cur] || DEFAULTS();
-  for (const b of blobs) R.pages.push({ src: b, bmp: null, ...DEFAULTS(), look: p0.look, contrast: p0.contrast, clean: p0.clean, straight: p0.straight, ...(b && b.__flat ? { quad: null, flat: true } : {}) });
+  for (const b of blobs) R.pages.push({ src: b, bmp: null, ...DEFAULTS(), look: p0.look, contrast: p0.contrast, clean: p0.clean, straight: p0.straight, ...(b && b.__flat ? { quad: null, flat: true } : {}), ...(b && b.__enh ? { enh: true } : {}) });
   R.cur = R.pages.length - 1; syncTools(); draw(); strip();
   if (globalThis.__splitSpreads ?? 1) splitSpreads();
   return true;
@@ -130,6 +130,14 @@ async function renderPage(p, maxSide, kept = true) {
     if (p.quad && (globalThis.__curl ?? 0)) { try { c = unbendStaves(c); } catch {} }
   }
   if (p.look === 'none') return c;
+  // (a page cleaned already by Apple's own document filter, in the scanner: only its look chosen here —
+  // greys, black and white, or its colours — and the ink made lighter or darker; Stand's own cleaning,
+  // which made a photo's notes look drawn, is not done again)
+  if (p.enh && (globalThis.__enhLook ?? 1)) {
+    if (p.look === 'bw') { cleanPage(c, { contrast: p.contrast, grey: true }); crispInk(c, p.contrast); return c; }
+    inkLevel(c, p.contrast, p.look !== 'colour');
+    return c;
+  }
   // (cleaned as a good scanner does: shadows and the paper's tint gone, white paper, crisp dark ink)
   // (Scan: soft, as a good document scanner; Black and white: cut to ink and paper)
   if (p.clean && p.look !== 'bw' && p.look !== 'colour' && (globalThis.__softScan ?? 1)) cleanSoft(c, { contrast: p.contrast });
@@ -151,6 +159,17 @@ async function renderPage(p, maxSide, kept = true) {
     if (side < want * 0.8) c = smoothUp(c, want / side, !c.__softDone);
   }
   return c;
+}
+// The ink made darker or lighter (55 leaves it as it is), the paper left white; in greys or in colour.
+function inkLevel(c, contrast = 55, grey = true) {
+  const g = c.getContext('2d', { willReadFrequently: true }), im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+  const k = Math.max(0.55, Math.min(2.2, 1 + (contrast - 55) / 45));
+  const T = new Uint8ClampedArray(256); for (let v = 0; v < 256; v++) T[v] = Math.round(255 * Math.pow(v / 255, k));
+  for (let i = 0; i < d.length; i += 4) {
+    if (grey) { const y = T[Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])]; d[i] = d[i + 1] = d[i + 2] = y; }
+    else { d[i] = T[d[i]]; d[i + 1] = T[d[i + 1]]; d[i + 2] = T[d[i + 2]]; }
+  }
+  g.putImageData(im, 0, 0);
 }
 // Enlarged smoothly, then the edges of the ink made firm: each pixel pushed toward paper or ink
 // along a soft curve (grey only in a thin rim, as on a printed page).
