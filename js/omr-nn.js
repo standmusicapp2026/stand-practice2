@@ -300,7 +300,7 @@ export async function recogniseCapture(canvas, opts = {}) {
 // a bar, just before the barline, or in a crowded beamed group): from there the notes are read in Stand's
 // clef, bar by bar, as long as the network itself shows no clef and both found the same notes. Stand's
 // clef is taken only from a sign it saw on this line, never from a clef it carried in from before.
-function standClefs(nb, S, res) {
+function standClefs(nb, S, res, netClefs) {
   const sCl = (q) => q.b.filter((e) => !e.rest && !e.grace).map((e) => e.clef || q.clef);
   const nCl = (b) => b.filter((e) => !e.rest && !e.grace).map((e) => e.clef);
   let seen = null;   // the clef of the last sign Stand saw on this line
@@ -315,7 +315,7 @@ function standClefs(nb, S, res) {
     const nnSign = (b.head && b.head.clef) || nc.some((c, j) => j > 0 && c !== nc[j - 1]) || (nnPrev && nc.length && nc[0] !== nnPrev);
     if (nc.length) nnPrev = nc[nc.length - 1];
     if (nnSign) { seen = null; continue; }
-    if (!seen || sc.length !== nc.length || !sc.length) continue;
+    if (!seen || sc.length !== nc.length || !sc.length || (netClefs && !netClefs.has(seen))) continue;
     if (sc.every((c, j) => c === nc[j])) continue;
     if (!sc.every((c) => c === seen || c === sc[0])) continue;
     let j = 0; for (const e of b) if (!e.rest && !e.grace) e.clef = sc[j++];
@@ -358,7 +358,13 @@ async function withNet(canvas, res, opts) {
   // (a part that is ever in the bass clef — a cello's, a bassoon's, a trombone's — goes up into the tenor
   // clef, almost never the alto: a C clef the network read on the middle line there is the tenor clef,
   // one line higher — the two look alike, and one line wrong puts every note a step and more out)
-  const hasBass = (globalThis.__nnTenorFix ?? 1) && (res.clef === 'bass' || (res.changes || []).some((c) => c && c.clef === 'bass') || lines.some((L) => L.toks.some((t) => N.voc.r[t[0]] === 'clef-F4')));
+  // (a cello's page: a good share of its lines begin in the bass clef; a viola's begin in the alto)
+  const firstClef = (L) => { const t = L.toks.find((q) => (N.voc.r[q[0]] || '').startsWith('clef-')); return t ? N.voc.r[t[0]] : null; };
+  const startsF = lines.filter((L) => firstClef(L) === 'clef-F4').length, startsC3 = lines.filter((L) => firstClef(L) === 'clef-C3').length;
+  const hasBass = (globalThis.__nnTenorFix ?? 1) && startsF >= 1 && startsF >= lines.length * 0.25 && startsF > startsC3;
+  // (the clefs the network saw on this page: a clef Stand's reader alone saw is taken only if it is one of them)
+  const netClefs = new Set(); for (const L of lines) for (const q of L.toks) { const r = N.voc.r[q[0]] || ''; if (r.startsWith('clef-') && CLEF[r.slice(5)]) netClefs.add(CLEF[r.slice(5)]); }
+  if (hasBass && netClefs.has('alto')) netClefs.add('tenor');
   for (const L of lines) {
     const toks = L.toks;
     const si = L.si, s0 = sBars[si][0];
@@ -414,7 +420,7 @@ async function withNet(canvas, res, opts) {
       if (!useNet && nNotes > 0 && sNotes < nNotes * 0.5 && meanP > 0.85 && nFit >= 0.5) useNet = true;
     }
     dbg.push({ si: L.si, nFit: +nFit.toFixed(2), sFit: +sFit.toFixed(2), nNotes, sNotes, nBars: nb.length, sBars: S.length, meanP: +meanP.toFixed(3), ms: Math.round(L.ms), use: useNet ? 'net' : 'stand' });
-    if (useNet && (globalThis.__nnStandClefs ?? 1) && S.length === nb.length) standClefs(nb, S, res);
+    if (useNet && (globalThis.__nnStandClefs ?? 1) && S.length === nb.length) standClefs(nb, S, res, netClefs);
     if (useNet) {
       placeAlong(nb, L.st);
       carryMarks(nb, S.map((q) => q.b));
