@@ -10316,18 +10316,24 @@ function pageThumb(o) {
   if (!t || t.stale) {
     const cv = t ? t.cv : el('canvas');
     const [pw, ph] = V.base.sizes[o];
-    cv.width = 180; cv.height = Math.round((180 * ph) / pw);
+    // sharp: as many pixels as the picture has on the screen (a 180-pixel page, shown 160 points wide
+    // on a Retina screen, was a blur of notes); a small stand-in until it is drawn
+    const W = thumbPx();
+    cv.width = 24; cv.height = Math.max(1, Math.round((24 * ph) / pw));
     t = { cv, stale: false };
     PG.thumbs.set(o, t);
     const base = V.base, sid = V.score.id;
     // drawn only when it comes into view (a long score has hundreds of pages)
     const job = async () => {
       if (base !== V.base) return;
+      const H = Math.round((W * ph) / pw);
       const tmp = document.createElement('canvas');
-      await base.render(o, tmp, 180, cv.height).catch(() => {});
+      await base.render(o, tmp, W, H).catch(() => {});
       const items = (await loadItems(sid + ':' + o).catch(() => [])).filter((s) => s.t !== 'passage');
       if (items.length) { await preloadAssets(items); await preloadMasks(items); const g = tmp.getContext('2d'); for (const s of items) drawItem(g, s, tmp.width, tmp.height, false); }
-      cv.getContext('2d').drawImage(tmp, 0, 0, cv.width, cv.height); tmp.width = tmp.height = 0;
+      cv.width = W; cv.height = H;
+      const g2 = cv.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(tmp, 0, 0, W, H); tmp.width = tmp.height = 0;
+      thumbKeep(t, job);
     };
     t.job = job;
   }
@@ -10341,10 +10347,34 @@ function pageThumb(o) {
   }
   return t.cv;
 }
+// How many pixels wide a page picture is drawn: its width on the screen times the screen's sharpness
+// (between 180 and 520)
+function thumbPx() {
+  const c = document.querySelector('#pageGrid .pcell, #pageGrid canvas');
+  const w = (c && c.getBoundingClientRect().width) || 160;
+  return Math.max(180, Math.min(520, Math.round(w * Math.min(3, window.devicePixelRatio || 1))));
+}
+// (only the last 48 pictures drawn are kept sharp: an older one goes back to its small stand-in and is
+// drawn again when it comes back into view — a long score at full sharpness would be too much memory)
+const THKEEP = [];
+function thumbKeep(t, job) {
+  const i = THKEEP.indexOf(t); if (i >= 0) THKEEP.splice(i, 1); THKEEP.push(t);
+  t.redo = job;
+  while (THKEEP.length > 48) {
+    const old = THKEEP.shift(); if (!old.cv || !old.cv.width) continue;
+    const r = old.cv.height / old.cv.width; old.cv.width = 24; old.cv.height = Math.max(1, Math.round(24 * r));
+    old.job = old.redo; old.redo = null;
+    if (window.IntersectionObserver && old.job) {
+      if (old.io) old.io.disconnect();
+      const io = old.io = new IntersectionObserver((es) => { if (old.job && es.some((x) => x.isIntersecting)) { io.disconnect(); old.io = null; const j = old.job; old.job = null; THQ.q.push(j); runThumbs(); } }, { rootMargin: '400px 0px' });
+      io.observe(old.cv);
+    }
+  }
+}
 // The Pages panel closed: its pictures go (500 of them held 90 MB of canvas memory until the score
 // was closed — more than an older iPad gives a page)
 function freePageThumbs() {
-  THQ.q = [];
+  THQ.q = []; THKEEP.length = 0;
   for (const t of PG.thumbs.values()) { if (t.io) { t.io.disconnect(); t.io = null; } t.job = null; if (t.cv) { t.cv.width = 0; t.cv.height = 0; } }
   PG.thumbs.clear(); PG.scoreId = null;
   const g = $('#pageGrid'), tg = $('#pgTrashGrid'); if (g) g.textContent = ''; if (tg) tg.textContent = '';
