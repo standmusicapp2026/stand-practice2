@@ -2,8 +2,9 @@ import Foundation
 import MediaPlayer
 import StoreKit
 
-// Listen → Apple Music → a recording played here: the Music app's own player plays it (so a
-// subscriber hears it whole, and it goes on behind Stand and with the screen locked), and Stand's
+// Listen → Apple Music → a recording played here: Stand's own Apple Music player plays it (so a
+// subscriber hears it whole, inside Stand — the Music app is not opened nor taken over — and it goes
+// on behind Stand and with the screen locked, Stand having background audio), and Stand's
 // bar at the bottom of the page works it: play, 5 seconds back and on, where it is, a passage
 // repeated, close. Asked once: permission to use Apple Music. Not a subscriber, or no permission:
 // said, and the Music app is offered instead.
@@ -15,7 +16,9 @@ final class StandMusicPlay {
     private var title = ""
     private var storeID = ""
     private var ready = false
-    private var player: MPMusicPlayerController { MPMusicPlayerController.systemMusicPlayer }
+    // (the application's own queue player: plays inside Stand; the Music app's player (systemMusicPlayer)
+    // failed to get ready when the Music app was not running, and the Music app then opened instead)
+    private let player: MPMusicPlayerApplicationController = MPMusicPlayerController.applicationQueuePlayer
 
     func play(storeID: String, title: String) {
         self.title = title
@@ -28,8 +31,14 @@ final class StandMusicPlay {
             self.player.prepareToPlay { err in
                 DispatchQueue.main.async {
                     if let err {
-                        self.event?(["op": "musicFailed", "why": "play", "detail": err.localizedDescription])
-                        self.stopTimer()
+                        // (once more, straight to play: getting ready can fail the first time while
+                        // Apple Music signs in; playing then often works)
+                        self.player.play()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                            if self.player.playbackState == .playing { self.ready = true; self.startTimer(); self.tell(); return }
+                            self.event?(["op": "musicFailed", "why": "play", "detail": err.localizedDescription])
+                            self.stopTimer()
+                        }
                         return
                     }
                     self.ready = true

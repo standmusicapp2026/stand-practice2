@@ -15031,9 +15031,10 @@ function playMusic(it) {
 function musicFailed(m) {
   mediaPillShow(false);
   const it = MUSIC.it;
-  if (m.why === 'permission') toast('Stand may not use Apple Music. Allow it in Settings › Stand › Media & Apple Music. Opening it in the Music app.', 5000);
-  else toast('This recording plays here only with an Apple Music subscription. Opening it in the Music app.', 4500);
-  if (it && it.url) openApp([it.url]);
+  // (said, and the Music app not opened by itself: its button ↗ beside the recording opens it)
+  void it;
+  if (m.why === 'permission') toast('Stand may not use Apple Music. Allow it in Settings › Stand › Media & Apple Music.', 5000);
+  else toast('This recording plays here only with an Apple Music subscription.', 4500);
 }
 // (the app itself, at that place: Spotify, Music; the first that opens, then the web)
 function canOpenApp() { return !!(NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.openApp); }
