@@ -772,7 +772,10 @@ $('#libDelete').addEventListener('click', async () => {
   const n = LIB.sel.size; if (!n) return;
   if (!LIB.confirm) {
     LIB.confirm = true; $('#libDelete').classList.add('confirming');
-    $('#libDelete span').textContent = n === 1 ? 'Delete it with its recordings?' : `Delete ${n} scores and their recordings?`;
+    // (short on the button — it said "Delete it with its recordings?" and ran off the screen; what goes
+    // with it said where the count was)
+    $('#libDelete span').textContent = 'Delete?';
+    $('#libCount').textContent = n === 1 ? 'Its recordings go too' : 'Their recordings go too';
     return;
   }
   const ids = [...LIB.sel];

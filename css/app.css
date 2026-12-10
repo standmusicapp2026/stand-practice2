@@ -3497,3 +3497,8 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .ask-steps { list-style: none; counter-reset: st; margin: 6px 0 14px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .ask-steps li { counter-increment: st; display: flex; gap: 12px; align-items: flex-start; font-size: 15px; line-height: 1.35; text-align: left; }
 .ask-steps li::before { content: counter(st); flex: none; width: 26px; height: 26px; border-radius: 50%; background: color-mix(in srgb, var(--accent-text) 14%, transparent); color: var(--accent-text); font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+
+/* the selection bar never wider than the screen: it scrolls sideways if its buttons do not fit */
+.lib-actions { max-width: calc(100vw - 24px); box-sizing: border-box; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.lib-actions::-webkit-scrollbar { display: none; }
+.lib-actions > * { flex: none; }
