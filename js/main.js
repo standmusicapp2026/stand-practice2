@@ -1059,10 +1059,8 @@ $('#sampleBtn')?.addEventListener('click', async () => {
     if (performance.now() - t0 > 5000) try { nlog('sample score slow: ' + T.join(', ')); } catch {}
   }
 });
-// (which camera scans: Stand's own, or Apple's document camera when chosen in Settings › Scan)
-function scanAsk() { return { apple: !!(S.scanApple && (window.standCaps || {}).appleScan) }; }
 $('#scanBtn').addEventListener('click', () => {
-  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standScan && (window.standCaps || {}).scan) window.webkit.messageHandlers.standScan.postMessage(scanAsk());
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standScan && (window.standCaps || {}).scan) window.webkit.messageHandlers.standScan.postMessage({});
   else $('#scanInput').click();
 });
 // Pages go through the review first: straightened, cleaned and cropped before they join the library.
@@ -1070,7 +1068,7 @@ initReview({
   toast,
   // (more pages from the page scanner, into the review that is open)
   canScan: () => !!(NATIVE && NATIVE.standScan && (window.standCaps || {}).scan),
-  scanMore: () => { if (!(NATIVE && NATIVE.standScan && (window.standCaps || {}).scan)) return false; window.__scanMore = true; NATIVE.standScan.postMessage(scanAsk()); return true; },
+  scanMore: () => { if (!(NATIVE && NATIVE.standScan && (window.standCaps || {}).scan)) return false; window.__scanMore = true; NATIVE.standScan.postMessage({}); return true; },
   async commit(blobs, name) {
     // (on the iPhone: a score of its own, in My scores)
     if (PHONE && window.__phs && window.__phs.addOwn) { await phoneAdd(blobs, blobs.map(() => name), { reviewed: true, how: REVIEW_PHONE.how }); return; }
@@ -1509,7 +1507,7 @@ async function phoneAdd(blobs, names, scanned) {
 // My scores on the iPhone: Scan and Import score, as on the iPad (the same scanner, the same review
 // of the pages, the same iOS menu: Photo Library, Take Photo, Choose File)
 $('#phsScan')?.addEventListener('click', () => {
-  if (NATIVE && NATIVE.standScan && (window.standCaps || {}).scan) NATIVE.standScan.postMessage(scanAsk());
+  if (NATIVE && NATIVE.standScan && (window.standCaps || {}).scan) NATIVE.standScan.postMessage({});
   else $('#scanInput').click();
 });
 $('#phsImport')?.addEventListener('change', async (e) => {
@@ -1521,7 +1519,7 @@ window.standIncoming = async (msg) => {
   try {
     const paths = msg.paths || [msg.path];
     const blobs = [];
-    for (const p of paths) { const res = await fetch(p); if (!res.ok) throw new Error('missing file'); const bl = await res.blob(); if (/-flat\.jpe?g$/i.test(p)) bl.__flat = true; if (/-apple-flat\.jpe?g$/i.test(p)) bl.__apple = true; blobs.push(bl); }
+    for (const p of paths) { const res = await fetch(p); if (!res.ok) throw new Error('missing file'); const bl = await res.blob(); if (/-flat\.jpe?g$/i.test(p)) bl.__flat = true; blobs.push(bl); }
     // the files are in memory now, so the native copies can go
     if (NATIVE && NATIVE.standDone) for (const p of paths) NATIVE.standDone.postMessage({ path: p });
     // (pages scanned for the review that is open: they join it)
@@ -16021,7 +16019,6 @@ function testBeep() { const c = getCtx(); const o = c.createOscillator(), g = c.
 $('#soundTest').addEventListener('click', () => { unlock(); testBeep(); setTimeout(syncSoundState, 300); });
 $('#soundLog').closest('details').addEventListener('toggle', syncSoundState);
 $('#penOpens').addEventListener('change', (e) => { S.penOpens = e.target.checked; saveSettings(); });
-$('#scanApple').addEventListener('change', (e) => { S.scanApple = e.target.checked; saveSettings(); });
 $('#winkSwap').addEventListener('change', (e) => { S.winkSwap = e.target.checked; saveSettings(); });
 $('#winkLook').addEventListener('change', (e) => { S.winkLook = e.target.checked; saveSettings(); });
 // (a wink turns the page only while you look at the iPad: always, no longer a choice)
@@ -17285,7 +17282,6 @@ const SET_ICONS = {
   inst: '<svg viewBox="0 0 24 24"><g transform="rotate(-30 12 12.5)"><path fill="currentColor" fill-rule="evenodd" d="M12 9C14 9 15.6 9.8 15.6 11.3C15.6 12.3 15.2 12.8 15.25 13.25C14.65 13.55 14.45 14.05 14.45 14.7C14.45 15.35 14.7 15.8 15.4 16.1C16.2 16.6 16.6 17.6 16.6 18.8C16.6 20.9 14.6 22 12 22C9.4 22 7.4 20.9 7.4 18.8C7.4 17.6 7.8 16.6 8.6 16.1C9.3 15.8 9.55 15.35 9.55 14.7C9.55 14.05 9.35 13.55 8.75 13.25C8.8 12.8 8.4 12.3 8.4 11.3C8.4 9.8 10 9 12 9ZM11.4 9.4h1.2v7.4a.6.6 0 0 1-1.2 0zM10.2 18.1h3.6v.75h-3.6z"/><rect x="11.25" y="3.6" width="1.5" height="5.8" fill="currentColor"/><circle cx="12" cy="2.9" r="1.45" fill="currentColor"/><path d="M10.4 5h1M12.6 5h1M10.4 6.6h1M12.6 6.6h1M12 22v1.4" stroke="currentColor" stroke-width=".9" stroke-linecap="round"/></g></svg>',
   turn: '<svg viewBox="0 0 24 24"><path d="M6 3.5h8.5L18 7v13.5H6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.5 12.5h5.5M12.5 9.5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   pen: '<svg><use href="#i-pen"/></svg>',
-  scan: '<svg><use href="#i-scan"/></svg>',
   sound: '<svg viewBox="0 0 24 24"><path d="M4.5 14v-2.5a7.5 7.5 0 0 1 15 0V14" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="3.5" y="13" width="4" height="7" rx="1.6" fill="currentColor"/><rect x="16.5" y="13" width="4" height="7" rx="1.6" fill="currentColor"/></svg>',
   devices: '<svg viewBox="0 0 24 24"><rect x="3" y="3.5" width="12" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="15.5" y="9" width="6" height="11.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',
   near: '<svg><use href="#i-share"/></svg>',
@@ -17354,7 +17350,6 @@ function buildSettingsPages() {
   page('look', 'Look', '', [lookBox], true);
   page('turn', 'Turning pages', 'How the page turns while you play. Tapping the sides or a pedal always works too.', [$('#winkCard'), $('#followCard'), $('#tapCard')]);
   page('writing', 'Writing', '', [$('#penOpens').closest('section')], true);
-  page('scan', 'Scan', '', [$('#scanCard')], true);
   page('sound', 'Sound and Bluetooth', '', [$('#audioSpeaker').closest('section')], true);
   const near = $('#nearSet'); const nearCard = el('section', 'sub-card sx-near'); nearCard.append(near);
   page('devices', 'iPad and iPhone', '', [$('#iphoneCard'), $('#pairCard')]);
@@ -17372,7 +17367,6 @@ function buildSettingsPages() {
     group('Playing', [
       row('turn', '#1E8E55', 'Turning pages', { page: 'turn', val: () => { const w = []; if ($('#winkOn').checked) w.push(tr('Wink')); if ($('#followOn').checked) w.push(tr('Listening')); if ($('#tapOn').checked) w.push(tr('Knock')); return w.join(', '); } }),
       row('pen', '#2E5BCB', 'Writing', { page: 'writing' }),
-      ...((window.standCaps || {}).appleScan ? [row('scan', '#1F8A8A', 'Scan', { page: 'scan', val: () => tr(S.scanApple ? 'Apple' : 'Stand') })] : []),
       row('sound', '#6B3FA0', 'Sound and Bluetooth', { page: 'sound' }),
     ]),
     group('Your devices', [
@@ -17485,7 +17479,7 @@ function showWelcome() {
     Object.assign(INK.pen, { size: (k.pen && k.pen.size) || 3, a: (k.pen && k.pen.a) || 1 }); Object.assign(INK.hl, k.hl || {}); Object.assign(INK.stampStyle, k.stampStyle || {}); Object.assign(INK.white, k.white || {});
   }
   syncInkBar();
-  $('#autoTurn').value = String(S.autoTurn || 0); $('#audioSpeaker').checked = !!S.audioSpeaker; sendAudio(); $('#penOpens').checked = S.penOpens !== false; $('#scanApple').checked = !!S.scanApple; $('#scanCard').hidden = !(window.standCaps || {}).appleScan;
+  $('#autoTurn').value = String(S.autoTurn || 0); $('#audioSpeaker').checked = !!S.audioSpeaker; sendAudio(); $('#penOpens').checked = S.penOpens !== false;
   if (S.scale) { Object.assign(scale, S.scale); if (!S.scale.bpm) scale.bpm = metro.bpm || 60; if (!['piano', 'organ', 'bow', 'pure'].includes(scale.sound)) scale.sound = scale.sound === 'soft' ? 'pure' : scale.sound === 'strings' || scale.sound === 'flute' ? 'bow' : 'piano'; } else scale.octave = DEFAULT_OCT[S.instrument] ?? 3;
   fillInstrumentSelects(); fillKeySelects(); fillHarmonicSelects();
   $('#pureFifths').checked = S.pureFifths;
