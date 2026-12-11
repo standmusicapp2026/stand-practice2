@@ -9806,8 +9806,11 @@ stage.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'pen') { penDown = true; for (const p of PT.values()) if (p.type === 'touch') p.palm = true; palmUndo(); }
     // the Apple Pencil on a page opens the markings tools and starts writing straight away
     if (e.pointerType === 'pen' && !V.inking && !V.perform && S.penOpens !== false && entryAt(e.clientX, e.clientY)) {
-      // the first touch only opens the markings (nothing is written by it); the next touch writes
-      setInking(true); e.preventDefault(); GS = { kind: 'done', id: e.pointerId }; return;
+      // the first touch only opens the markings (nothing is written by it); the next touch writes —
+      // or, when chosen in Settings › Writing, the first touch writes too (the Pencil is never a finger)
+      setInking(true); e.preventDefault();
+      if (S.penWrites) { const entry = entryAt(e.clientX, e.clientY); if (entry) { startInk(e, entry); return; } }
+      GS = { kind: 'done', id: e.pointerId }; return;
     }
     if (V.inking) { const entry = entryAt(e.clientX, e.clientY); if (entry) { e.preventDefault(); startInk(e, entry); return; } }
     if (!V.inking || e.pointerType === 'mouse') startNav(e);
@@ -16049,7 +16052,10 @@ $('#soundReset').addEventListener('click', async () => { await resetSound(); unl
 function testBeep() { const c = getCtx(); const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 660; g.gain.setValueAtTime(0, c.currentTime); g.gain.linearRampToValueAtTime(0.25, c.currentTime + 0.02); g.gain.linearRampToValueAtTime(0, c.currentTime + 0.35); o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.4); }
 $('#soundTest').addEventListener('click', () => { unlock(); testBeep(); setTimeout(syncSoundState, 300); });
 $('#soundLog').closest('details').addEventListener('toggle', syncSoundState);
-$('#penOpens').addEventListener('change', (e) => { S.penOpens = e.target.checked; saveSettings(); });
+$('#penOpens').addEventListener('change', (e) => { S.penOpens = e.target.checked; saveSettings(); syncPenWrites(); });
+$('#penWrites').addEventListener('change', (e) => { S.penWrites = e.target.checked; saveSettings(); });
+// (writing at the first touch needs the Pencil to open the markings at all)
+function syncPenWrites() { const on = S.penOpens !== false; $('#penWrites').disabled = !on; $('#penWrites').closest('label').classList.toggle('off', !on); }
 $('#winkSwap').addEventListener('change', (e) => { S.winkSwap = e.target.checked; saveSettings(); });
 $('#winkLook').addEventListener('change', (e) => { S.winkLook = e.target.checked; saveSettings(); });
 // (a wink turns the page only while you look at the iPad: always, no longer a choice)
@@ -17510,7 +17516,7 @@ function showWelcome() {
     Object.assign(INK.pen, { size: (k.pen && k.pen.size) || 3, a: (k.pen && k.pen.a) || 1 }); Object.assign(INK.hl, k.hl || {}); Object.assign(INK.stampStyle, k.stampStyle || {}); Object.assign(INK.white, k.white || {});
   }
   syncInkBar();
-  $('#autoTurn').value = String(S.autoTurn || 0); $('#audioSpeaker').checked = !!S.audioSpeaker; sendAudio(); $('#penOpens').checked = S.penOpens !== false;
+  $('#autoTurn').value = String(S.autoTurn || 0); $('#audioSpeaker').checked = !!S.audioSpeaker; sendAudio(); $('#penOpens').checked = S.penOpens !== false; $('#penWrites').checked = !!S.penWrites; syncPenWrites();
   if (S.scale) { Object.assign(scale, S.scale); if (!S.scale.bpm) scale.bpm = metro.bpm || 60; if (!['piano', 'organ', 'bow', 'pure'].includes(scale.sound)) scale.sound = scale.sound === 'soft' ? 'pure' : scale.sound === 'strings' || scale.sound === 'flute' ? 'bow' : 'piano'; } else scale.octave = DEFAULT_OCT[S.instrument] ?? 3;
   fillInstrumentSelects(); fillKeySelects(); fillHarmonicSelects();
   $('#pureFifths').checked = S.pureFifths;
@@ -17895,7 +17901,7 @@ async function problemReport() {
     const inkKeys = await db.keys('ink').catch(() => []), takes = await db.keys('takes').catch(() => []);
     add('Library: ', all.length, ' scores (', Object.entries(kinds).map(([k, v]) => v + ' ' + k).join(', '), '), ', pages, ' pages, ', inkKeys.length, ' pages with markings, ', takes.length, ' recordings, ', FOLD.list.length, ' folders');
   } catch (e) { add('Library: could not be counted (', e && e.message, ')'); }
-  add('Settings: instrument ', S.instrument, ', winks ', !!S.wink, ', pen opens ', S.penOpens !== false, ', finger writes ', !!INK.finger);
+  add('Settings: instrument ', S.instrument, ', winks ', !!S.wink, ', pen opens ', S.penOpens !== false, ', pen writes at once ', !!S.penWrites, ', finger writes ', !!INK.finger);
   add('');
   add('— Errors in this session —');
   for (const x of (window.__standErrors || [])) add(new Date(x.t).toLocaleTimeString(), '  ', x.line);

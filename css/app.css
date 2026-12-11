@@ -3518,3 +3518,4 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 #panel-backup .bk-always { font-size: 13px; color: var(--muted); white-space: nowrap; }
 #panel-backup #bkHow:empty { display: none; }
 #panel-backup .bk-how > summary { font-weight: 600; }
+.check.off { opacity: .45; }
