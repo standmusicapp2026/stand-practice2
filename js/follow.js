@@ -346,7 +346,7 @@ export class PageFollower {
     if (performance.now() - this.turnedAt < 1800 || this.sinceTurn < minAfter || (this.shift === null && this.guessing)) return evNow;
     // a page is not over before a good part of its notes have been played (music repeats itself: the
     // same phrase on the last line can seem to be heard long before it comes)
-    if ((globalThis.__followMinPlay ?? 1) && turnAt > 0 && this.sinceTurn < turnAt * 0.6) return evNow;
+    if ((globalThis.__followMinPlay ?? 1) && turnAt > 0 && this.sinceTurn < turnAt * (globalThis.__minPlayK ?? 0.6)) return evNow;
     // mass at or past the turning point (the next page counts too: a late turn is still a turn)
     // (turning on the last line or with the last notes: a note or two before the place counts too,
     // the playing being heard a little late at the end of a page)
