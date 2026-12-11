@@ -4405,7 +4405,7 @@ $$('.ink-tool[data-tool]').forEach((b) => b.addEventListener('click', () => {
   if (t === 'note') { if (INK.tool !== 'note') INK.beforeNote = INK.tool; INK.tool = t; syncInkBar(); inkHint('Tap the page where the note goes. Closed, it is a small tab that hides nothing; tap it to open it.', 3400); return; }
   if (t === 'select') inkHint(NBK() ? 'Tap a photo, text or line to select it, or draw a loop around several.' : 'Draw a loop around markings to select them.');
   if (t === 'text') inkHint('Tap where the words go, then type or write in the box with the Pencil. Tap a word to change it.', 3800);
-  if (t === 'tbox') inkHint('Tap to place a text box, then type or write in it with the Pencil. Tap a box to change it.', 3800);
+  if (t === 'tbox') inkHint(tbPlaceFirst() ? 'Tap to put a text box on the page, then drag it where you want. Tap it twice to write in it.' : 'Tap to place a text box, then type or write in it with the Pencil. Tap a box to change it.', 3800);
   if (t !== 'tbox') finishTextBox();
   if (t !== 'text') flushWord();
   INK.tool = t; syncInkBar(); persistInk();
@@ -5075,7 +5075,7 @@ function makeSelection(entry, idx) {
     if (!d.moved || !d.out) {
       Sel.box = d.b0; if (d.f0) Sel.fr = d.f0; placeSelection(); entry.layer.redraw();
       // a tap on a chosen text box: write in it
-      if (d.mode === 'move' && tb && NBK() && Sel.idx.length === 1) { const i = Sel.idx[0]; clearSelection(); startTextBox(entry, null, i); }
+      if (d.mode === 'move' && tb && NBK() && Sel.idx.length === 1 && tbDouble(entry, Sel.idx[0])) { const i = Sel.idx[0]; clearSelection(); startTextBox(entry, null, i); }
       // a tap on a chosen chord, note, key or rhythm of a theory page (or a scale): its chooser
       if (d.mode === 'move' && shp && shp.k === 'mus' && (shp.ex || shp.sc) && Sel.idx.length === 1) { const i = Sel.idx[0]; if (shp.ex) editExam(entry, i); else editScale(entry, i); }
       // a tap inside a chosen group, on one of its words or on its empty photo place: write in it, or
@@ -8072,6 +8072,7 @@ $('#insGlass').addEventListener('click', () => {
   if (!entry) return;
   const it = { ...tbFromStyle('heading', 0.2, 0.41, ''), w: 0.6, al: 'center', ff: 'avenir', fs: 0.034, c: '#1d2433' };
   it.x = 0.2; it.y = +(0.45 - 0.02).toFixed(4);
+  if (tbPlaceFirst()) { putTextBox(entry, it, ''); return; }
   startTextBox(entry, null, -1, it, true);
 });
 // a place for a photo in a shape: the shape first, then the photo
@@ -8110,7 +8111,8 @@ for (const id of ['#insFile', '#insCam']) $(id).addEventListener('change', async
 
 // ---------- text boxes: typed, or written with the Pencil (the iPad's Scribble turns it into type) ----------
 // Like a design app: a box you drag, resize from the corners (size) or the sides (width), with
-// many typefaces, ready-made combinations and effects. A tap selects it, a second tap edits it.
+// many typefaces, ready-made combinations and effects. A tap selects it, a second tap edits it
+// (in notebooks and designs: two quick taps).
 const TB = { style: 'body' };
 function tbFromStyle(k, x, y, txt) {
   const st = TEXT_STYLES.find((t) => t.k === k) || TEXT_STYLES[2];
@@ -8164,7 +8166,25 @@ function addTextBox(k, txt) {
     }
     it.y = +clamp(y, 0.02, 0.95 - h).toFixed(4);
   }
+  if (tbPlaceFirst()) { putTextBox(entry, it, txt); return; }
   startTextBox(entry, null, -1, it, !txt);
+}
+// In a notebook, a design or a template a new text box comes onto the page with its words, chosen, to be
+// dragged where it should go; two quick taps on a box write in it (as in a design app). On scores a
+// new box is written in at once, and a second tap on a chosen box writes in it, as before.
+const tbPlaceFirst = () => NBK() && (globalThis.__tbPlaceFirst ?? 1);
+function putTextBox(entry, it, words) {
+  const L = entry.layer, before = L.items.slice(), after = [...before, measureTextBox({ ...it, txt: words || 'Your text' })];
+  L.setItems(after); pushUndo(L.key, before, after.slice());
+  makeSelection(entry, [after.length - 1]);
+}
+const TBTAP = { t: 0, key: null };
+// (a tap on a text box: true when it is the second of two quick taps on it — then it is written in)
+function tbDouble(entry, i) {
+  if (!tbPlaceFirst()) return true;
+  const key = entry.layer.key + ':' + i, t = performance.now();
+  const dbl = TBTAP.key === key && t - TBTAP.t < 450;
+  TBTAP.key = key; TBTAP.t = dbl ? 0 : t; return dbl;
 }
 let tbEdit = null;
 function startTextBox(entry, p, hitIdx, fresh, sample) {
@@ -8191,7 +8211,7 @@ function startTextBox(entry, p, hitIdx, fresh, sample) {
   });
   ta.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') finishTextBox(); });
   ta.focus();
-  if (sample) ta.select();
+  if (sample || ta.value === 'Your text') ta.select();
   $('#tbBar').hidden = false; $('#inkbar').classList.add('under'); syncTbHist();
 }
 // The keyboard over the lower part of the screen (the iPad sideways, above all): the page is lifted
@@ -8286,13 +8306,16 @@ function finishTextBox() {
   const L = t.entry.layer;
   let after, idx = -1;
   if (t.hit >= 0) { after = txt ? t.before.map((s, i) => (i === t.hit ? measureTextBox({ ...t.item, txt }) : s)) : t.before.filter((_, i) => i !== t.hit); idx = txt ? t.hit : -1; }
+  // (a box opened and left as it was: no step to undo — the next undo takes back what was done before)
+  if (t.hit >= 0 && txt && JSON.stringify(after[t.hit]) === JSON.stringify(t.before[t.hit])) { L.setItems(after); makeSelection(t.entry, [t.hit]); return; }
   else if (txt) { after = [...t.before, measureTextBox({ ...t.item, txt })]; idx = after.length - 1; }
   else { L.redraw(); return; }
   L.setItems(after); pushUndo(L.key, t.before, after.slice());
   // the box stays chosen, to move it or change its look
   if (idx >= 0) makeSelection(t.entry, [idx]);
 }
-window.__tb = { add: (k, txt) => addTextBox(k, txt), finish: () => finishTextBox(), change: (ch) => tbChange(ch), get edit() { return tbEdit; }, start: (e, i) => startTextBox(e, null, i), clear: () => clearSelection() };   // (tests)
+const tbEditChosen = () => { if (!tbEdit && selTb()) { const e = Sel.entry, i = Sel.idx[0]; clearSelection(); startTextBox(e, null, i); } };
+window.__tb = { add: (k, txt) => { const o = globalThis.__tbPlaceFirst; globalThis.__tbPlaceFirst = 0; try { addTextBox(k, txt); } finally { globalThis.__tbPlaceFirst = o; } }, editChosen: tbEditChosen, finish: () => finishTextBox(), change: (ch) => tbChange(ch), get edit() { return tbEdit; }, start: (e, i) => startTextBox(e, null, i), clear: () => clearSelection() };   // (tests)
 // the text box being edited, or the one chosen
 function selTb() { return Sel.entry && Sel.idx.length === 1 && Sel.entry.layer.items[Sel.idx[0]] && Sel.entry.layer.items[Sel.idx[0]].t === 'tb' ? Sel.entry.layer.items[Sel.idx[0]] : null; }
 function tbCur() { return tbEdit ? tbEdit.item : selTb(); }
@@ -8868,8 +8891,9 @@ function startInk(e, entry) {
     if (tbEdit) { finishTextBox(); return; }
     // a tap on a box chooses it (drag it, pull its sides wider, change its look); a second tap edits it
     const hit = entry.layer.items.findLastIndex((s2) => s2.t === 'tb' && !s2.lock && itemHit(s2, p[0], p[1], 0.006, 1, 1));
-    if (hit >= 0) { if (Sel.entry === entry && Sel.idx.length === 1 && Sel.idx[0] === hit) { clearSelection(); startTextBox(entry, null, hit); } else makeSelection(entry, [hit]); return; }
+    if (hit >= 0) { if (Sel.entry === entry && Sel.idx.length === 1 && Sel.idx[0] === hit && tbDouble(entry, hit)) { clearSelection(); startTextBox(entry, null, hit); } else { makeSelection(entry, [hit]); if (tbPlaceFirst()) tbDouble(entry, hit); } return; }
     if (Sel.entry && selTb()) { clearSelection(); return; }
+    if (tbPlaceFirst()) { putTextBox(entry, tbFromStyle(TB.style, p[0], p[1] - 0.012), ''); return; }
     startTextBox(entry, p); return;
   }
   if (tool === 'select') { GS = { kind: 'lasso', id: e.pointerId, entry, rect, pts: [[e.clientX, e.clientY]], rel: [p], type: e.pointerType }; return; }
@@ -9662,8 +9686,8 @@ function endInk(cancelled) {
     const xs0 = g.pts.map((q) => q[0]), ys0 = g.pts.map((q) => q[1]);
     if (g.rel.length < 4 || Math.max(...xs0) - Math.min(...xs0) + Math.max(...ys0) - Math.min(...ys0) < 14) {
       const hit = objectAt(g.pts[0][0], g.pts[0][1], true);
-      if (hit && hit.entry.layer.items[hit.i].t === 'tb' && Sel.entry === hit.entry && Sel.idx.length === 1 && Sel.idx[0] === hit.i) { clearSelection(); startTextBox(hit.entry, null, hit.i); return; }
-      if (hit) makeSelection(hit.entry, [hit.i]);
+      if (hit && hit.entry.layer.items[hit.i].t === 'tb' && Sel.entry === hit.entry && Sel.idx.length === 1 && Sel.idx[0] === hit.i && tbDouble(hit.entry, hit.i)) { clearSelection(); startTextBox(hit.entry, null, hit.i); return; }
+      if (hit) { makeSelection(hit.entry, [hit.i]); if (hit.entry.layer.items[hit.i].t === 'tb') tbDouble(hit.entry, hit.i); }
       return;
     }
     const idx = itemsInLasso(L.items, g.rel);
@@ -10003,8 +10027,8 @@ function pointerEnd(e) {
       const hit = objectAt(e.clientX, e.clientY, INK.tool === 'select');
       if (hit) {
         const s0 = hit.entry.layer.items[hit.i];
-        if (s0.t === 'tb' && Sel.entry === hit.entry && Sel.idx.length === 1 && Sel.idx[0] === hit.i) { clearSelection(); startTextBox(hit.entry, null, hit.i); return; }
-        makeSelection(hit.entry, [hit.i]); Sel.tapT = performance.now(); return;
+        if (s0.t === 'tb' && Sel.entry === hit.entry && Sel.idx.length === 1 && Sel.idx[0] === hit.i && tbDouble(hit.entry, hit.i)) { clearSelection(); startTextBox(hit.entry, null, hit.i); return; }
+        makeSelection(hit.entry, [hit.i]); Sel.tapT = performance.now(); if (s0.t === 'tb') tbDouble(hit.entry, hit.i); return;
       }
       if (Sel.entry) { clearSelection(); return; }
     }
