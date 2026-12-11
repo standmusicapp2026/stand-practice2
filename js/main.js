@@ -10362,7 +10362,10 @@ function pageThumb(o) {
 function thumbPx() {
   const c = document.querySelector('#pageGrid .pcell, #pageGrid canvas');
   const w = (c && c.getBoundingClientRect().width) || 160;
-  return Math.max(180, Math.min(520, Math.round(w * Math.min(3, window.devicePixelRatio || 1))));
+  // (drawn half as fine again as the screen and made smaller by it: thin staff lines and stems come out
+  // clean instead of grey and broken)
+  const over = globalThis.__thumbOver ?? 1.5;
+  return Math.max(180, Math.min(Math.round(520 * over), Math.round(w * Math.min(3, window.devicePixelRatio || 1) * over)));
 }
 // (only the last 48 pictures drawn are kept sharp: an older one goes back to its small stand-in and is
 // drawn again when it comes back into view — a long score at full sharpness would be too much memory)
@@ -10370,7 +10373,7 @@ const THKEEP = [];
 function thumbKeep(t, job) {
   const i = THKEEP.indexOf(t); if (i >= 0) THKEEP.splice(i, 1); THKEEP.push(t);
   t.redo = job;
-  while (THKEEP.length > 48) {
+  while (THKEEP.length > ((globalThis.__thumbOver ?? 1.5) > 1 ? 32 : 48)) {
     const old = THKEEP.shift(); if (!old.cv || !old.cv.width) continue;
     const r = old.cv.height / old.cv.width; old.cv.width = 24; old.cv.height = Math.max(1, Math.round(24 * r));
     old.job = old.redo; old.redo = null;
