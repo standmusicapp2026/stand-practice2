@@ -322,6 +322,47 @@ function standClefs(nb, S, res, netClefs) {
   }
 }
 
+// A rest of several bars (a number over a thick bar) the network reads as one bar's rest, without its
+// number; Stand's reader counts the bars. Where the two readings of a line agree bar for bar apart
+// from such rests, each run of the network's bar rests is made as long as Stand's.
+function standMultiRests(nb, S) {
+  if (S.length <= nb.length) return nb;
+  const isR = (b) => b.length === 1 && b[0].rest && (b[0].full || b[0].t === 1);
+  const runs = (list) => { const o = []; for (const b of list) { const r = isR(b); const q = o[o.length - 1]; if (q && q.r && r) q.n++; else o.push({ r, n: 1 }); } return o; };
+  const a = runs(nb), s = runs(S.map((q) => q.b));
+  if (a.length !== s.length || a.some((q, k) => q.r !== s[k].r || (q.r ? s[k].n < q.n : s[k].n !== q.n))) return nb;
+  const out = []; let i = 0;
+  a.forEach((q, k) => {
+    for (let m = 0; m < q.n; m++) out.push(nb[i++]);
+    if (q.r) for (let m = q.n; m < s[k].n; m++) { const r = [{ rest: true, t: 1, dots: 0, full: true }]; r.head = {}; r.time = out[out.length - 1].time; out.push(r); }
+  });
+  return out;
+}
+
+// A barline the network did not see: one of its bars holds exactly two (or three) bars' worth, and a
+// note ends exactly where the barline should be. Split there, as long as the line then has no more
+// bars than Stand's reader found on it.
+function splitJoined(nb, S) {
+  let room = S.length - nb.length;
+  if (room <= 0) return nb;
+  const out = [];
+  for (const b of nb) {
+    const total = b.time ? barLen(b.time) : 0;
+    const sum = b.reduce((a, it) => a + (it.full ? total : ticks(it)), 0);
+    const k = total ? Math.round(sum / total) : 1;
+    if (room > 0 && k >= 2 && k - 1 <= room && Math.abs(sum - k * total) < 1 && !b.some((it) => it.full)) {
+      const parts = []; let cur = [], acc = 0, ok = true;
+      for (const it of b) { cur.push(it); acc += ticks(it); if (Math.abs(acc - total * (parts.length + 1)) < 1) { parts.push(cur); cur = []; } else if (acc > total * (parts.length + 1) + 1) { ok = false; break; } }
+      if (ok && parts.length === k && !cur.length && parts.every((p) => p.length)) {
+        parts.forEach((p, j) => { p.head = j ? {} : b.head; p.time = b.time; out.push(p); });
+        room -= k - 1; continue;
+      }
+    }
+    out.push(b);
+  }
+  return out;
+}
+
 export async function recogniseWith(canvas, res, opts = {}) { try { return (await withNet(canvas, res, opts)) || res; } catch (err) { console.warn('staff reader', err); return res; } }
 async function withNet(canvas, res, opts) {
   const N = await nnLoad(); if (!N) return null;
@@ -402,7 +443,11 @@ async function withNet(canvas, res, opts) {
     // (triplets: where Stand's reader saw a printed 3 on the page, or made the same bar of triplets;
     // a bar that only holds a note too many is not made of triplets)
     const sTup = (k) => S.length === L.nn.bars.length && S[k] && S[k].b.some((q) => q.tup);
-    const nb = L.nn.bars.map((b, k) => { if (b.head && b.head.time) t = b.head.time; const m = mendBar(b, t, { triplets: tripletsPage || sTup(k) ? true : (globalThis.__nnTripOnBeat ?? 0) ? 'beat' : false }); m.head = b.head; m.time = t; return m; });
+    // (a missed barline is split before the bars are mended: mending would squeeze the two bars into one)
+    let raw = L.nn.bars;
+    if (globalThis.__nnSplit ?? 1) { let t2 = time; for (const b of raw) { if (b.head && b.head.time) t2 = b.head.time; b.time = t2; } raw = splitJoined(raw, S); }
+    let nb = raw.map((b, k) => { if (b.head && b.head.time) t = b.head.time; const m = mendBar(b, t, { triplets: tripletsPage || (S.length === raw.length && S[k] && S[k].b.some((q) => q.tup)) ? true : (globalThis.__nnTripOnBeat ?? 0) ? 'beat' : false }); m.head = b.head; m.time = t; return m; });
+    if (globalThis.__nnMulti ?? 1) nb = standMultiRests(nb, S);
     // (a bar Stand's reader saw as a whole bar's rest, where the network read notes: small cue notes of
     // another instrument over the rest, which Stand's reader leaves out — the rest is the part's)
     if ((globalThis.__nnStandRest ?? 1) && S.length === nb.length) nb.forEach((b, k) => { const sb = S[k].b; if (sb.length === 1 && sb[0].rest && (sb[0].full || sb[0].t === 1) && b.some((q) => !q.rest)) { const r = [{ rest: true, t: 1, dots: 0, full: true }]; r.head = b.head; r.time = b.time; nb[k] = r; } });
