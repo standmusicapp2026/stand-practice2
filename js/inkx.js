@@ -158,7 +158,7 @@ export function strokeOptions(kind, size, hasPressure, live, pv) {
     case 'felt': o = { ...base, thinning: 0.1, simulatePressure: false, smoothing: 0.55, streamline: 0.4 }; break;
     case 'brush': o = { ...base, thinning: 0.82, simulatePressure: !hasPressure, smoothing: 0.7, streamline: 0.45, start: { taper: size * 3, cap: true }, end: { taper: size * 4, cap: true } }; break;
     case 'paint': o = { ...base, thinning: hasPressure ? 0.35 : 0.2, simulatePressure: !hasPressure, smoothing: 0.75, streamline: 0.5, start: { taper: size * 0.8, cap: true }, end: { taper: size * 1.8, cap: true } }; break;
-    case 'water': o = { ...base, thinning: 0.5, simulatePressure: !hasPressure, smoothing: 0.8, streamline: 0.55 }; break;
+    case 'water': o = { ...base, thinning: 0.5, simulatePressure: !hasPressure, smoothing: 0.8, streamline: 0.55, start: { cap: true, taper: size * 0.3 }, end: { cap: true, taper: size * 0.9 } }; break;
     case 'air': o = { ...base, thinning: 0, simulatePressure: false, smoothing: 0.8, streamline: 0.5 }; break;
     default: o = { ...base, thinning: hasPressure ? 0.55 : 0.3, simulatePressure: !hasPressure };
   }
@@ -279,10 +279,20 @@ export function paintKind(ctx, kind, color, alpha, pathFn, size, pts, scale = 1,
     return;
   }
   if (kind === 'water') {
-    // watercolour: a clear wash, its edges darker where the paint dried, a little grain in it
-    ctx.globalAlpha = alpha * 0.3; ctx.fillStyle = color; pathFn(); ctx.fill();
+    // watercolour: a clear wash, a little grain in it, and its edges darker where the paint pooled as it
+    // dried — soft, fading into the wash (a hard outline of one width made it look like a tube; the line
+    // thins at its ends, as a brush lifts, instead of ending in a round blob)
+    ctx.globalAlpha = alpha * 0.28; ctx.fillStyle = color; pathFn(); ctx.fill();
     ctx.globalAlpha = alpha * 0.16; ctx.fillStyle = grainPattern(ctx, darken(color, 0.1), 'water', scale); ctx.fill();
-    ctx.save(); ctx.clip(); ctx.globalAlpha = alpha * 0.16; ctx.strokeStyle = darken(color, 0.15); ctx.lineWidth = Math.max(1, size * 0.1); ctx.lineJoin = 'round'; ctx.stroke(); ctx.restore();
+    if (globalThis.__waterSoft ?? 1) {
+      // (the pooled edge: a shadow cast inwards from all round the wash — no line drawn, so where the
+      // stroke crosses itself the paint only gets a little deeper, as two layers of wash do)
+      ctx.save(); pathFn(); ctx.clip();
+      pathFn(); ctx.rect(-1e5, -1e5, 2e5, 2e5);
+      ctx.globalAlpha = alpha * 0.2; ctx.fillStyle = color;
+      ctx.shadowColor = darken(color, 0.45); ctx.shadowBlur = Math.max(2, size * 0.5); ctx.fill('evenodd');
+      ctx.restore();
+    } else { ctx.save(); ctx.clip(); ctx.globalAlpha = alpha * 0.16; ctx.strokeStyle = darken(color, 0.15); ctx.lineWidth = Math.max(1, size * 0.1); ctx.lineJoin = 'round'; ctx.stroke(); ctx.restore(); }
     return;
   }
   if (kind === 'marker') { ctx.globalAlpha = alpha * 0.92; ctx.fillStyle = color; pathFn(); ctx.fill(); return; }

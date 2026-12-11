@@ -180,6 +180,9 @@ export function drawItem(ctx, s, W, H, live) {
   } else {
     opts = { size, thinning: 0, smoothing: 0.62, streamline: 0.55, simulatePressure: false, easing: (t) => t, start: { cap: true, taper: 0 }, end: { cap: true, taper: 0 }, last: !live };
   }
+  // (an end where the eraser cut the line: straight, as a real eraser leaves it)
+  if (s.ca) opts.start = { cap: false, taper: 0 };
+  if (s.cb) opts.end = { cap: false, taper: 0 };
   const outline = getStroke(pts, opts);
   if (s.t === 'pen') {
     // a neat shape can be filled with a light wash of its colour
@@ -554,7 +557,7 @@ export class InkLayer {
   }
   // Erases like a real eraser: the part of a pen or highlighter stroke under the eraser goes,
   // the rest of the stroke stays. Symbols, words and whiteouts go as a whole.
-  eraseAt(x, y, r, whole) { return this.eraseMany([[x, y]], r, whole); }
+  eraseAt(x, y, r, whole) { this._rubLast = null; return this.eraseMany([[x, y]], r, whole); }
   // Rub out along several points at once (one redraw for a whole move of the Pencil).
   eraseMany(pts, r, whole) {
     const W = this.fullW, H = this.fullH;
@@ -567,6 +570,36 @@ export class InkLayer {
     let ex0 = Infinity, ey0 = Infinity, ex1 = -Infinity, ey1 = -Infinity;
     for (const [x, y] of pts) { if (x < ex0) ex0 = x; if (x > ex1) ex1 = x; if (y < ey0) ey0 = y; if (y > ey1) ey1 = y; }
     const far = (s) => { if (!s.p || s.p.length < 2 || s.t === 'passage' || s.t === 'note') return false; let b = SBOX.get(s); if (!b) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of s.p) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; } b = { x0, y0, x1, y1 }; SBOX.set(s, b); } const m = r + (s.s || 0); return b.x1 + m < ex0 || b.x0 - m > ex1 || b.y1 + (m * W) / H < ey0 || b.y0 - (m * W) / H > ey1; };
+    // Like a real eraser (unless asked for the old way): the ink is taken away all along the path the
+    // eraser went — between one point of the Pencil and the next too, however quick — exactly where the
+    // eraser touched it, and the line left ends there, cut straight (not rounded back over the hole, not
+    // thinned to a point as a line's own end is). Before, the ink went only round each point the Pencil
+    // gave, in steps, and the line's ends were rounded: rubbing out went in odd blocks.
+    if (globalThis.__rubSweep ?? 1) {
+      let prev = this._rubLast;
+      for (const [x, y] of pts) {
+        const a = prev || [x, y]; prev = [x, y];
+        let hit = false; const out = [];
+        for (const s of items) {
+          if (far(s)) { out.push(s); continue; }
+          if (s.t === 'img' || s.t === 'tb' || s.t === 'shape' || s.t === 'bg' || s.lock) { out.push(s); continue; }
+          if (whole || !s.p || s.p.length < 2) {
+            if (!itemHit(s, x, y, r, W, H) && !itemHit(s, a[0], a[1], r, W, H)) { out.push(s); continue; }
+            hit = true; const b = itemBounds(s); if (b) grow(b.x0 - 0.004, b.y0 - 0.004, b.x1 + 0.004, b.y1 + 0.004); else grow(0, 0, 1, 1); continue;
+          }
+          const reach = r + (s.s || 0) * (globalThis.__rubEdge ?? 0.25);
+          const parts = rubStroke(s, a[0], a[1], x, y, reach, W, H);
+          if (!parts) { out.push(s); continue; }
+          hit = true;
+          grow(Math.min(a[0], x) - reach - (s.s || 0) - 0.004, Math.min(a[1], y) - ((reach + (s.s || 0)) * W) / H - 0.004, Math.max(a[0], x) + reach + (s.s || 0) + 0.004, Math.max(a[1], y) + ((reach + (s.s || 0)) * W) / H + 0.004);
+          for (const q of parts) out.push(q);
+        }
+        if (hit) { items = out; changed = true; }
+      }
+      this._rubLast = prev;
+      if (changed) { this.items = items; this.redrawArea(d); this.save(); }
+      return changed;
+    }
     for (const [x, y] of pts) {
       let hit = false; const out = [];
       for (const s of items) {
@@ -648,6 +681,57 @@ export class InkLayer {
 // Remove the part of a stroke inside a circle; returns the pieces that remain.
 const SBOX = new WeakMap();
 let CUTW = 0;   // (the width of the line being cut, for cutStroke)
+// A line rubbed out along the eraser's way from (ax, ay) to (bx, by), reach r (page fractions): the parts
+// left, each cut exactly where the eraser's edge crossed the line, their cut ends marked (drawn straight,
+// with no rounding or thinning); null when the eraser did not touch the line.
+function rubStroke(s, ax, ay, bx, by, r, W, H) {
+  const pts = s.p, R = r * W;
+  // (how far a point is from the eraser's way, in pixels of the page's width)
+  const dx = (bx - ax) * W, dy = (by - ay) * H, L2 = dx * dx + dy * dy;
+  const dist = (p) => { const px = (p[0] - ax) * W, py = (p[1] - ay) * H; let t = L2 ? (px * dx + py * dy) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; return Math.hypot(px - t * dx, py - t * dy); };
+  const inside = (p) => dist(p) < R;
+  // points along long stretches, so the eraser's edge is found within a fraction of its size
+  const step = Math.max(R * 0.25, 0.6);
+  let any = false;
+  const dense = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const sl = Math.hypot((b[0] - a[0]) * W, (b[1] - a[1]) * H);
+    // (a stretch far from the eraser's way is not cut up: it cannot reach it)
+    if (Math.min(dist(a), dist(b)) > R + sl) { dense.push(b); continue; }
+    const n = Math.min(400, Math.ceil(sl / step));
+    for (let k = 1; k < n; k++) { const t = k / n; dense.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[2] ?? 0.5) + ((b[2] ?? 0.5) - (a[2] ?? 0.5)) * t]); }
+    dense.push(b);
+  }
+  for (const p of dense) if (inside(p)) { any = true; break; }
+  if (!any) return null;
+  // (the exact place between a point outside and one inside: halved a few times)
+  const edge = (o, n) => { let a = o, b = n; for (let k = 0; k < 10; k++) { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, ((a[2] ?? 0.5) + (b[2] ?? 0.5)) / 2]; if (inside(m)) b = m; else a = m; } return a; };
+  const r5 = (p) => [+p[0].toFixed(5), +p[1].toFixed(5), p[2]];
+  const parts = []; let cur = [], curCutStart = false;
+  for (let i = 0; i < dense.length; i++) {
+    const p = dense[i];
+    if (inside(p)) {
+      if (cur.length) { cur.push(r5(edge(dense[i - 1], p))); parts.push({ p: cur, ca: curCutStart, cb: true }); cur = []; }
+    } else {
+      if (!cur.length && i > 0 && inside(dense[i - 1])) { cur.push(r5(edge(p, dense[i - 1]))); curCutStart = true; }
+      else if (!cur.length) curCutStart = false;
+      cur.push(r5(p));
+    }
+  }
+  if (cur.length) parts.push({ p: cur, ca: curCutStart, cb: false });
+  // (a crumb left — shorter than the line is wide — goes too)
+  const len = (q) => { let n = 0; for (let i = 1; i < q.length; i++) n += Math.hypot((q[i][0] - q[i - 1][0]) * W, (q[i][1] - q[i - 1][1]) * H); return n / W; };
+  const min = (globalThis.__crumb ?? 1) * Math.max(r * 0.3, (s.s || 0) * 0.9);
+  // (each part keeps the line's own ends as they were: drawn as the line's ends, not as cuts)
+  // (an end not cut now is the line's own end: it stays as it was — a cut from before, or the line's start)
+  return parts.filter((q) => q.p.length > 1 && len(q.p) >= min).map((q) => {
+    const o = { ...s, p: q.p }; delete o.ca; delete o.cb;
+    if (q.ca || s.ca) o.ca = 1;
+    if (q.cb || s.cb) o.cb = 1;
+    return o;
+  });
+}
 function cutStroke(pts, x, y, r, W, H) {
   // add points along long segments so a quick stroke can be cut in its middle
   const dense = [pts[0]];
