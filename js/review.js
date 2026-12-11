@@ -94,8 +94,25 @@ function giveShape(c, p, maxSide) {
 }
 // (for the tests: a page rendered as kept)
 globalThis.__reviewTest = { renderPage: (...a) => renderPage(...a), pages: () => R.pages };
+// (the page's shape — found, flattened, cut and straightened — kept, so changing only its look or ink
+// does not redo it: each move of the Ink slider used to redo every step)
+const GEO = new Map(); let GID = 0;
+function copyOf(c) { const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); return o; }
 async function renderPage(p, maxSide, kept = true) {
   await ensureFound(p);
+  const gk = JSON.stringify([maxSide, p.rot, p.quad, p.crop, p.straight, p.half, p.flat, R.pages.includes(p) ? batchShape() : 0]);
+  // (only the last few are kept, whichever pages they are: a phone's memory holds a long scan)
+  if (!p.gid) p.gid = ++GID;
+  const key = p.gid + ':' + maxSide;
+  const hit = (globalThis.__geoCache ?? 1) ? GEO.get(key) : null;
+  let c = hit && hit.k === gk ? copyOf(hit.c) : null;
+  if (!c) {
+    c = await shapeOf(p, maxSide);
+    if ((globalThis.__geoCache ?? 1) && maxSide >= 700 && maxSide <= 1600) { GEO.delete(key); GEO.set(key, { k: gk, c: copyOf(c) }); while (GEO.size > 6) GEO.delete(GEO.keys().next().value); }
+  }
+  return lookOf(c, p, maxSide, kept);
+}
+async function shapeOf(p, maxSide) {
   let c;
   if (p.quad) {
     const src = await turned(p, Math.round(maxSide * 1.35));
@@ -129,6 +146,9 @@ async function renderPage(p, maxSide, kept = true) {
     // real photos — on one it made the lines wavy)
     if (p.quad && (globalThis.__curl ?? 0)) { try { c = unbendStaves(c); } catch {} }
   }
+  return c;
+}
+function lookOf(c, p, maxSide, kept) {
   if (p.look === 'none') return c;
   // (a page cleaned already by Apple's own document filter, in the scanner: only its look chosen here —
   // greys, black and white, or its colours — and the ink made lighter or darker; Stand's own cleaning,
@@ -227,17 +247,24 @@ function tone(c, p) {
 
 // ---------- the screen ----------
 let drawT = 0;
-function draw() {
-  clearTimeout(drawT);
+// (while a slider moves, the page is shown from a lighter picture, then sharp once the hand rests)
+let fullT = 0;
+function draw(quick = false) {
+  clearTimeout(drawT); clearTimeout(fullT);
+  if (quick && (globalThis.__quickDraw ?? 1)) fullT = setTimeout(() => draw(false), 320);
   drawT = setTimeout(async () => {
     const token = ++R.token;
     const p = R.pages[R.cur]; if (!p) return;
     $('#revBusy').hidden = false;
-    const c = R.editing ? await turned(p, 1400) : await renderPage(p, 1300);
+    const q = quick && (globalThis.__quickDraw ?? 1) && !R.editing;
+    const c = R.editing ? await turned(p, 1400) : await renderPage(p, q ? 700 : 1300);
     if (token !== R.token) return;
     const view = $('#revCanvas');
-    view.width = c.width; view.height = c.height;
-    const g = view.getContext('2d'); g.drawImage(c, 0, 0);
+    // (the light picture drawn at the size of the sharp one, so the page does not jump)
+    const vw = q && view.width > c.width ? view.width : c.width, vh = q && view.width > c.width ? Math.round(view.width * c.height / c.width) : c.height;
+    view.width = vw; view.height = vh;
+    const g = view.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, vw, vh);
+    if (q) { if (token === R.token) $('#revBusy').hidden = true; return; }
     if (R.editing) { R.photo = c; await ensureFound(p); if (!R.q) R.q = (p.quad || [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]]).map((x) => x.slice()); paintEdges(); }
     $('#revBusy').hidden = true;
     $('#revSub').textContent = `Page ${R.cur + 1} of ${R.pages.length}`;
@@ -264,6 +291,19 @@ function paintEdges() {
   }
   g.restore();
 }
+function paintThumb(p, cv) {
+  return renderPage(p, 700, false).then((c) => {
+    const k = Math.min(1, 200 / Math.max(c.width, c.height));
+    cv.width = Math.max(1, Math.round(c.width * k)); cv.height = Math.max(1, Math.round(c.height * k));
+    const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, cv.width, cv.height);
+  }).catch(() => {});
+}
+// (after a change to one page, only its picture in the strip is made again, once the hand rests)
+let thumbT = 0;
+function refreshThumb(i) {
+  clearTimeout(thumbT);
+  thumbT = setTimeout(() => { const cv = $$('#revStrip .rev-thumb canvas')[i]; const p = R.pages[i]; if (cv && p) paintThumb(p, cv); }, 350);
+}
 async function strip() {
   const box = $('#revStrip'); box.textContent = '';
   R.pages.forEach((p, i) => {
@@ -275,11 +315,7 @@ async function strip() {
     box.append(b);
     // (made at a size where the cleaning sees the notes, then shrunk smoothly: cleaned at its own tiny
     // size, every staff ran into a black bar)
-    renderPage(p, 700, false).then((c) => {
-      const k = Math.min(1, 200 / Math.max(c.width, c.height));
-      cv.width = Math.max(1, Math.round(c.width * k)); cv.height = Math.max(1, Math.round(c.height * k));
-      const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, cv.width, cv.height);
-    }).catch(() => {});
+    paintThumb(p, cv);
   });
   const add = el('button', 'rev-add'); add.append(el('b', '', '+'), document.createTextNode(deps.scanMore && deps.canScan && deps.canScan() ? 'Scan' : 'Page'));
   add.setAttribute('aria-label', 'Add a page');
@@ -303,9 +339,10 @@ function syncTools() {
   $('#revApplyAll').disabled = R.pages.length < 2;
   $('#revMoveL').disabled = R.cur === 0; $('#revMoveR').disabled = R.cur >= R.pages.length - 1;
 }
-function change(fn) {
+function change(fn, quick = false) {
   const p = R.pages[R.cur]; if (!p) return;
-  fn(p); syncTools(); draw(); strip();
+  fn(p); syncTools(); draw(quick);
+  if (globalThis.__fullStrip) strip(); else refreshThumb(R.cur);
 }
 // quarter turns carry the page corners with them
 function turnQuad(p, cw) {
@@ -409,8 +446,8 @@ function wire() {
   $$('#revColour button').forEach((b) => b.addEventListener('click', () => change((p) => { p.look = b.dataset.look; })));
   $('#revClean').addEventListener('change', (e) => change((p) => { p.clean = e.target.checked; }));
   $('#revStraight').addEventListener('change', (e) => change((p) => { p.straight = e.target.checked; }));
-  $('#revContrast').addEventListener('input', (e) => change((p) => { p.contrast = +e.target.value; }));
-  for (const k of ['t', 'b', 'l', 'r']) $('#crop' + k.toUpperCase()).addEventListener('input', (e) => change((p) => { p.crop[k] = Math.min(0.4, +e.target.value / 100); }));
+  $('#revContrast').addEventListener('input', (e) => change((p) => { p.contrast = +e.target.value; }, true));
+  for (const k of ['t', 'b', 'l', 'r']) $('#crop' + k.toUpperCase()).addEventListener('input', (e) => change((p) => { p.crop[k] = Math.min(0.4, +e.target.value / 100); }, true));
   $('#revApplyAll').addEventListener('click', () => {
     const p = R.pages[R.cur]; if (!p) return;
     for (const q of R.pages) { q.look = p.look; q.clean = p.clean; q.straight = p.straight; q.contrast = p.contrast; q.crop = { ...p.crop }; }
