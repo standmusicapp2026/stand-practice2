@@ -372,13 +372,24 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
         const next = flat[i + 1];
         const end = !next || !next.ev.notes || next.ev.rest || f.ev.slur === 'end';
         f.vel = Math.max(0.05, Math.min(1, f.vel * (1 + strong + contour) * (end && f.dur < 1.2 ? 0.94 : 1)));
+        // (runs of even quick notes, grouped as players group them: measured on 12 real Bach movements,
+        // sixteenths +0.8, -0.5, -0.5, +0.5 dB within the beat — the last leans into the next beat —
+        // and quavers +0.5, -0.4 dB; on top of the bar's strong beats)
+        if (globalThis.__beatShape ?? 0) {
+          const pv = flat[i - 1], nx = flat[i + 1], even = (q) => q && q.ev.notes && !q.ev.rest && q.len === f.len;
+          if (even(pv) && even(nx) && (f.len === beat / 4 || f.len === beat / 2) && f.pos % f.len === 0) {
+            const k = Math.round((f.pos % beat) / f.len), dB = f.len === beat / 4 ? [0.8, -0.5, -0.5, 0.5][k] : [0.5, -0.4][k];
+            // (the off-beat's general -3% above taken back: the measured pattern replaces it)
+            if (dB !== undefined) f.vel = Math.max(0.05, Math.min(1, f.vel * (k ? 1.03 : 1) + dB / 26));
+          }
+        }
         f.phraseEnd = end;
       }
     }
     // each phrase rises a little towards its middle and settles at its end (on top of the written
     // dynamics: a soft phrase stays soft, it only breathes)
     if (expr && PHR.length) {
-      const A = globalThis.__phrArch ?? ((globalThis.__iowaS ?? 1) && /^(violin|viola|cello)$/.test(sid) ? 0.22 : 0.12);
+      const A = globalThis.__phrArch ?? ((globalThis.__iowaS ?? 1) && /^(violin|viola|cello)$/.test(sid) ? 0.22 : 0.12) * ((globalThis.__phrBold ?? 0) ? 1.7 : 1);
       const spans2 = PHR.map((ph) => { const ka = ph.a.k, ke = ph.e.k; return { t0: tAt(ka, ph.a.pos), t1: tAt(ke, Math.min(barMap[ke].total, ph.e.pos + ph.e.len)) }; });
       for (const f of flat) {
         if (!f.ev.notes || f.ev.rest) continue;
@@ -392,7 +403,7 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
     // growing into each arrival and easing off just after it (in dB, as the players measured do:
     // about -0.6 six beats before, +1 on the arrival, -1.5 just after, back within a few beats)
     if (expr && ARR.length && (globalThis.__arrDyn ?? 1)) {
-      const AD = (globalThis.__arrDb ?? 1.5) / 26;
+      const AD = (globalThis.__arrDb ?? ((globalThis.__phrBold ?? 0) ? 3 : 1.5)) / 26;
       const at = ARR.map((r) => ({ t0: tAt(r.k, r.pos), t1: tAt(r.k, Math.min(barMap[r.k].total, r.pos + r.len)), q: secPerTick(tempoAt(score, order[r.k])) * QT }));
       for (const f of flat) {
         if (!f.ev.notes || f.ev.rest) continue;
@@ -534,7 +545,7 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
         if (head === 'x' && !inst.unpitched) { base.dur = Math.min(base.dur, 0.12); base.art = 'stacciss'; }
         if (harmTone) { base.harm = true; base.vel = v * 0.8; base.vib = 0; }
         if (expr && susF) {
-          if (f.legato && !art) { base.dur = dur + 0.06; base.legato = true; }
+          if (f.legato && !art) { base.dur = dur + ((globalThis.__legJoin ?? 1) ? 0.025 : 0.06); base.legato = true; }
           if (f.slurred && flat[flat.indexOf(f) - 1] && flat[flat.indexOf(f) - 1].legato) {
             base.connect = true;
             // the note it comes from (for a little slide between them, as players make)
@@ -544,7 +555,8 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
           // the change of bow is heard (players keep the line; the old 13% gap sounded like a keyboard)
           // (the solo strings recorded without vibrato: a separate bow is heard as a small break, larger than a slur's)
           const DT = globalThis.__detache ?? ((globalThis.__iowaS ?? 1) && /^(violin|viola|cello)$/.test(sid) ? [0.9, 0.95] : BOWED_SET.test(sid) ? [0.97, 0.99] : [0.9, 0.95]);
-          if (!f.slurred && !art && dur > 0.12) base.dur = dur * (dur < 0.4 ? DT[0] : DT[1]);
+          if (!f.slurred && !art && dur > 0.12) base.dur = dur * (dur < 0.4 ? DT[0] : DT[1]) * ((globalThis.__bowShort ?? 1) && dur < 0.4 ? 1.03 : 1);
+          if ((globalThis.__bowShort ?? 1) && !f.slurred && !art) base.bowChange = true;
           if (VIBRATO[sid] && dur > 0.32 && art !== 'stacc' && art !== 'stacciss' && !harmTone) base.vib = VIBRATO[sid];
           // long notes breathe: a little swell, then ease off
           if (IOWA_STR && /^(violin|viola|cello)$/.test(sid)) {
@@ -552,8 +564,9 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
             // little back, each a bit differently (the peak earlier or later, larger on longer notes)
             base.phraseEnd = !!f.phraseEnd; base.phr = f.phr ?? 0.5;
             if (dur > 0.5 && !f.env && !f.hpEnd) {
-              const sw = Math.min(0.24, 0.08 + dur * 0.06) * (0.7 + rnd2() * 0.6), pk = 0.35 + rnd2() * 0.25;
-              base.env = [[t0 + dur * pk, 1 + sw], [t0 + dur * 0.95, f.phraseEnd ? 0.78 : 0.93 + rnd2() * 0.06]];
+              const bold = globalThis.__phrBold ?? 0;
+              const sw = Math.min(bold ? 0.34 : 0.24, (bold ? 0.12 : 0.08) + dur * 0.06) * (0.7 + rnd2() * 0.6), pk = 0.35 + rnd2() * 0.25;
+              base.env = [[t0 + dur * pk, 1 + sw], [t0 + dur * 0.95, f.phraseEnd ? (bold ? 0.62 : 0.78) : 0.93 + rnd2() * 0.06]];
             }
           } else if (dur > 0.9 && !f.env && !f.hpEnd) base.env = [[t0 + dur * 0.45, 1.12], [t0 + dur * 0.95, f.phraseEnd ? 0.8 : 0.96]];
         }
@@ -676,7 +689,7 @@ export class ScorePlayer {
         const ch = sampler.channels.get(n.part) || sampler.channel(n.part, n.sid, DEFAULT_MIX());
         const smp = await sampler.sampleFor(n.sid, n.midi, n.kind, n.vel, envSpan(n)).catch(() => null);
         if (!this.playing) return;
-        sampler.noteOn(ch, smp, n.midi, this.t0 + n.t, n.dur, n.vel, { art: n.art, env: n.env ? n.env.map(([et, ev]) => [this.t0 + et, ev]) : null, vib: n.vib, legato: n.legato, connect: n.connect, from: n.from, harm: n.harm, glissTo: n.glissTo });
+        sampler.noteOn(ch, smp, n.midi, this.t0 + n.t, n.dur, n.vel, { art: n.art, env: n.env ? n.env.map(([et, ev]) => [this.t0 + et, ev]) : null, vib: n.vib, legato: n.legato, connect: n.connect, from: n.from, harm: n.harm, glissTo: n.glissTo, bowChange: n.bowChange, pe: n.phraseEnd });
       }
       if (this.onTick) {
         const sounding = new Set();
@@ -802,7 +815,7 @@ export async function renderAudio(score, onProgress) {
   let i = 0;
   const one = async (n) => {
     const smp = await s2.sampleFor(n.sid, n.midi, n.kind, n.vel, envSpan(n)).catch(() => null);
-    s2.noteOn(s2.channels.get(n.part), smp, n.midi, 0.2 + n.t, n.dur, n.vel, { art: n.art, env: n.env ? n.env.map(([et, ev]) => [0.2 + et, ev]) : null, vib: n.vib, legato: n.legato, connect: n.connect, from: n.from, harm: n.harm, glissTo: n.glissTo });
+    s2.noteOn(s2.channels.get(n.part), smp, n.midi, 0.2 + n.t, n.dur, n.vel, { art: n.art, env: n.env ? n.env.map(([et, ev]) => [0.2 + et, ev]) : null, vib: n.vib, legato: n.legato, connect: n.connect, from: n.from, harm: n.harm, glissTo: n.glissTo, bowChange: n.bowChange, pe: n.phraseEnd });
   };
   // A long or full score: its notes are added a few seconds ahead of the rendering (a graph of every
   // note at once renders very slowly: an orchestral movement took many minutes)

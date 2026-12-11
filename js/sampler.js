@@ -613,7 +613,7 @@ export class Sampler {
     // (a fresh bow: the recording's own start, the player's real bow taking the string, untouched;
     // shaping it by hand made every start the same soft swell)
     const natAtk = iowaS && !connect && (globalThis.__natAtk ?? 1);
-    if (iowaS) atk = connect ? (globalThis.__legAtk ?? 0.07) : natAtk ? 0.004 : accented ? 0.018 : Math.min(0.09, (globalThis.__bowAtk ?? 0.035) + (dur > 1 ? 0.025 : 0));
+    if (iowaS) atk = connect ? (globalThis.__legAtk ?? ((globalThis.__legJoin ?? 1) ? 0.035 : 0.07)) : natAtk ? 0.004 : accented ? 0.018 : Math.min(0.09, (globalThis.__bowAtk ?? 0.035) + (dur > 1 ? 0.025 : 0));
     let hold = dur;
     if (opts.art === 'stacc') hold = Math.min(dur, Math.max(0.07, dur * 0.42));
     else if (opts.art === 'stacciss') hold = Math.min(dur, Math.max(0.05, dur * 0.25));
@@ -625,6 +625,7 @@ export class Sampler {
     if (connect) offset = Math.min(0.09, (sample.buf.duration || 1) * 0.1);
     offset = Math.max(offset, skip);
     if (iowaS) offset = natAtk ? 0 : Math.max(offset, connect ? (globalThis.__legSkip ?? 0.12) : accented ? 0 : 0.015);
+    if (iowaS && opts.bowChange && !connect && !accented && dur < 0.4) { offset = Math.min(0.06, Math.max(0.015, skip)); atk = 0.006; }
     if (opts.legato && !decaying) hold = Math.max(hold, dur + 0.05);
     // vibrato: comes in after the start of the note, like a player's
     if (opts.vib && !decaying && (!real || sample.oneLayer) && !sample.ownVib && dur > 0.3) {   // (the real strings play their own vibrato)
@@ -787,7 +788,10 @@ export class Sampler {
       src.start(t, offset); src.stop(t + ringFor + rel * 3 + 0.05);
     } else {
       g.gain.cancelScheduledValues(end);
-      g.gain.setTargetAtTime(0, end, rel / 3);
+      // (slurred into the next note: the string changes pitch, nothing of the old note lingers but the
+      // room; a separate bow: a quick, clean change; the end of a phrase: the bow lifted, the string ringing)
+      const tau = opts.legato && (globalThis.__legJoin ?? 1) ? 0.014 : opts.bowChange && dur < 0.4 ? 0.035 : opts.pe && (globalThis.__phrBold ?? 0) ? rel / 1.6 : rel / 3;
+      g.gain.setTargetAtTime(0, end, tau);
       src.start(t, offset); src.stop(end + rel * 3 + 0.05);
     }
     // (the section's other players: the neighbouring recording, softer, a little later and apart in tune)
