@@ -4066,14 +4066,25 @@ const INK = {
 };
 const inkSize = (tool, v) => tool === 'pen' ? 0.0007 + Math.pow(v / 10, 1.5) * 0.0045 : tool === 'hl' ? 0.006 + v * 0.0024 : tool === 'white' ? 0.004 + v * 0.003 : 0.014 + v * 0.0042;
 const penColor = () => INK.slots[INK.slot];
-function persistInk() { S.ink = { tool: ['pen', 'hl', 'stamp'].includes(INK.tool) ? INK.tool : 'pen', finger: INK.finger, stamp: INK.stamp, erase: INK.erase, penKind: INK.penKind, recent: INK.recent, kinds: INK.kinds, eraser: INK.eraser, tape: INK.tape, shapeFill: INK.shapeFill, steady: INK.steady, slots: INK.slots, slot: INK.slot, hlSlots: INK.hlSlots, hlSlot: INK.hlSlot, pen: INK.pen, hl: INK.hl, stampStyle: INK.stampStyle, white: INK.white }; saveSettings(); }
+function persistInk() { S.ink = { tool: ['pen', 'hl', 'stamp'].includes(INK.tool) ? INK.tool : 'pen', finger: INK.finger, stamp: INK.stamp, erase: INK.erase, penKind: INK.penKind, recent: INK.recent, kinds: INK.kinds, eraser: INK.eraser, tape: INK.tape, shapeFill: INK.shapeFill, steady: INK.steady, slots: INK.slots, slot: INK.slot, hlSlots: INK.hlSlots, hlSlot: INK.hlSlot, pen: INK.pen, hl: INK.hl, stampStyle: INK.stampStyle, white: INK.white, ctx: INK.ctx, store: INK.store }; saveSettings(); }
 function styleFor(tool) {
   if (tool === 'pen' && NBK()) { const k = INK.penKind; return INK.kinds[k] || (INK.kinds[k] = { size: ['marker', 'brush', 'water', 'paint', 'air', 'pastel', 'charcoal', 'crayon'].includes(k) ? 4 : INK.pen.size, a: INK.pen.a }); }
   return tool === 'stamp' ? INK.stampStyle : tool === 'hl' ? INK.hl : INK.pen;
 }
 // the eraser's reach (page fractions); in a notebook it can be made much bigger
 const eraserR = () => 0.002 + INK.eraser.size * 0.0025;   // the same size scale on scores and in notebooks (size 3 = the old default)
-function colorFor(tool) { return tool === 'hl' ? INK.hl.c : penColor(); }
+function colorFor(tool) { inkCtx(); return tool === 'hl' ? INK.hl.c : penColor(); }
+// The pens' colours are kept apart: one set for scores, one for notebooks, designs and templates — a
+// colour chosen in one never changes the other (the first time in the other kind, it starts from these).
+INK.ctx = 'score'; INK.store = {};
+function inkCtx() {
+  const want = NBK() ? 'nb' : 'score';
+  if (INK.ctx === want) return;
+  INK.store[INK.ctx] = { slots: INK.slots.slice(), slot: INK.slot, hlSlots: INK.hlSlots.slice(), hlSlot: INK.hlSlot, hlc: INK.hl.c };
+  const s = INK.store[want];
+  if (s && Array.isArray(s.slots) && s.slots.length === 2) { INK.slots = s.slots.slice(); INK.slot = s.slot === 1 ? 1 : 0; if (Array.isArray(s.hlSlots) && s.hlSlots.length === 2) INK.hlSlots = s.hlSlots.slice(); INK.hlSlot = s.hlSlot === 1 ? 1 : 0; if (s.hlc) INK.hl.c = s.hlc; }
+  INK.ctx = want;
+}
 let hintT;
 function inkHint(msg, ms = 3200) { const h = $('#inkHint'); h.textContent = msg; h.hidden = false; clearTimeout(hintT); hintT = setTimeout(() => (h.hidden = true), ms); }
 function setInking(on) {
@@ -4210,6 +4221,7 @@ function keepPopOnScreen(p) {
 }
 function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#viewPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
 function syncInkBar() {
+  inkCtx();
   requestAnimationFrame(fitInkbar);
   syncTbHist();
   const nb = NBK();
@@ -8811,6 +8823,7 @@ function slurItem(a, b, path, rect) {
   return { t: 'pen', c: penColor(), a: st.a ?? 1, s: inkSize('pen', st.size) * 0.9, p: pts };
 }
 function startInk(e, entry) {
+  inkCtx();
   hideShapeEdit();   // (drawing on: the last shape's handles go)
   lastEntry = entry; inkActive();
   const tool = INK.tool;
@@ -17514,6 +17527,7 @@ function showWelcome() {
     if (k.kinds) INK.kinds = k.kinds; if (k.eraser) Object.assign(INK.eraser, k.eraser); if (k.tape) Object.assign(INK.tape, k.tape); INK.shapeFill = !!k.shapeFill; INK.steady = clamp(+k.steady || 0, 0, 10);
     if (Array.isArray(k.hlSlots) && k.hlSlots.length === 2) INK.hlSlots = k.hlSlots; INK.hlSlot = k.hlSlot === 1 ? 1 : 0;
     Object.assign(INK.pen, { size: (k.pen && k.pen.size) || 3, a: (k.pen && k.pen.a) || 1 }); Object.assign(INK.hl, k.hl || {}); Object.assign(INK.stampStyle, k.stampStyle || {}); Object.assign(INK.white, k.white || {});
+    if (k.ctx === 'nb' || k.ctx === 'score') INK.ctx = k.ctx; if (k.store && typeof k.store === 'object') INK.store = k.store;
   }
   syncInkBar();
   $('#autoTurn').value = String(S.autoTurn || 0); $('#audioSpeaker').checked = !!S.audioSpeaker; sendAudio(); $('#penOpens').checked = S.penOpens !== false; $('#penWrites').checked = !!S.penWrites; syncPenWrites();
