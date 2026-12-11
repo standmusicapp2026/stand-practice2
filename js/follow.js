@@ -127,7 +127,7 @@ export class PageFollower {
     this.page = first; this.last = last;
     // after our own turn we know where we are: the top of the new page
     this.start0 = forward ? 'top' : 'any';
-    this.post = null; this.sinceTurn = 0; this._gen = (this._gen || 0) + 1; this._lastBest = undefined; if (this.vstate) for (const q of Object.values(this.vstate)) { q.post = null; q._lastBest = undefined; q.goRun = 0; }
+    this.post = null; this.sinceTurn = 0; this._gen = (this._gen || 0) + 1; this._lastBest = undefined; this.credC = undefined; if (this.vstate) for (const q of Object.values(this.vstate)) { q.post = null; q._lastBest = undefined; q.goRun = 0; q.credC = undefined; }
     if (this.endT) { clearTimeout(this.endT); this.endT = 0; }
     this.prepare();
   }
@@ -251,7 +251,7 @@ export class PageFollower {
     if (obs.t !== undefined) { if (this.lastObsT !== undefined) { const d = obs.t - this.lastObsT; if (d > 80 && d < 2500) this.ioi = this.ioi ? this.ioi * 0.85 + d * 0.15 : d; } this.lastObsT = obs.t; }
     const solo = pages.some((pg) => pg.solo && pg.solo.length);
     if (!solo) { this.variant = 'all'; this._heardV(obs, pages, 'all', true); return; }
-    const KEYS = ['post', 'seqKey', '_lastBest', '_lastConf', 'goRun', '_jumpCut'];
+    const KEYS = ['post', 'seqKey', '_lastBest', '_lastConf', 'goRun', '_jumpCut', 'credC'];
     const V = this.vstate = this.vstate || { all: { score: 0.5 }, solo: { score: 0 } };
     if (!this.variant) this.variant = 'all';
     const mine = {}; for (const k of KEYS) mine[k] = this[k];
@@ -333,6 +333,15 @@ export class PageFollower {
     let best = 0; for (let j = 1; j < p.length; j++) if (p[j] > p[best]) best = j;
     // how sure: the probability near the best place
     let conf = 0; for (let j = Math.max(0, best - 2); j <= Math.min(p.length - 1, best + 2); j++) conf += p[j];
+    // The pace: how far the playing has come by steps the ear could follow, note by note. A leap
+    // forward (the same phrase further on, taken for the one being played: a repeat written out, a
+    // passage that comes back) counts only as a few notes; going back counts in full. The page does not
+    // turn while the place is far ahead (more than about a bar) of where the steps heard have brought it.
+    if (globalThis.__paceGuard ?? 1) {
+      const pb = this._lastBest;
+      if (this.credC === undefined) { if (conf >= 0.5) this.credC = this.start0 === 'top' ? Math.min(best, 6) : best; }
+      else if (pb !== undefined) { const adv = best - pb; this.credC = adv < 0 ? Math.min(this.credC, best) : this.credC + Math.min(globalThis.__paceStep ?? 4, adv); }
+    }
     this._lastBest = best; this._lastConf = conf;
     if (!act) return evNow;   // (the other reading only keeps up)
     this._trustUpdate(gz, seq[best], conf);
@@ -346,7 +355,7 @@ export class PageFollower {
     if (performance.now() - this.turnedAt < 1800 || this.sinceTurn < minAfter || (this.shift === null && this.guessing)) return evNow;
     // a page is not over before a good part of its notes have been played (music repeats itself: the
     // same phrase on the last line can seem to be heard long before it comes)
-    if ((globalThis.__followMinPlay ?? 1) && turnAt > 0 && this.sinceTurn < turnAt * 0.6) return evNow;
+    if ((globalThis.__followMinPlay ?? 1) && turnAt > 0 && this.sinceTurn < turnAt * (globalThis.__minPlayK ?? 0.6)) return evNow;
     // mass at or past the turning point (the next page counts too: a late turn is still a turn)
     // (turning on the last line or with the last notes: a note or two before the place counts too,
     // the playing being heard a little late at the end of a page)
@@ -366,11 +375,13 @@ export class PageFollower {
     } else go = turnAt >= 0 && ahead > 0.55 && conf > 0.35 && best >= turnAt - slack;
     // a turn needs the playing to stay there for two notes in a row (one stray note never turns),
     // unless it is already certain
+    const paceOk = !(globalThis.__paceGuard ?? 1) || this.credC === undefined || best <= this.credC + (globalThis.__paceSlack ?? 15);
+    if (!paceOk) go = false;
     this.goRun = go ? (this.goRun || 0) + 1 : 0;
     if (go && this.goRun < 2 && ahead < 0.9) go = false;
     // with the last notes: once the last bar is surely being played, the turn comes when the notes
     // left should be over at this pace (long or repeated last notes are heard late, or not at all)
-    if (!go && W >= 0.75 && !(split !== null && split !== undefined) && !(this.halfWanted && this.halfWanted()) && barAt >= 0 && best >= barAt && conf > 0.5 && this.ioi && !this.endT) {
+    if (!go && paceOk && W >= 0.75 && !(split !== null && split !== undefined) && !(this.halfWanted && this.halfWanted()) && barAt >= 0 && best >= barAt && conf > 0.5 && this.ioi && !this.endT) {
       let inBar = 0; for (let j = barAt; j < p.length; j++) inBar += p[j];
       if (inBar > 0.7) {
         const left = Math.max(0, (W >= 0.95 ? firstNext - 1 : turnAt) - best), g0 = this._gen;

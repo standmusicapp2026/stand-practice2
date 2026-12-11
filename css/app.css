@@ -643,6 +643,8 @@ body.ink-over-on #stage canvas.ink { visibility: hidden; }
 .pthumb.gone canvas { opacity: .45; }
 .pcell { position: relative; min-width: 0; }
 .pcell .pthumb { width: 100%; }
+/* (drawn finer than the screen and made smaller by it: thin lines come out grey, so a little more contrast) */
+.pcell canvas { filter: contrast(1.3); }
 .pcell > .pick { position: absolute; top: 4px; right: 4px; z-index: 2; width: 34px; height: 34px; border-radius: 17px; padding: 0; border: 2px solid rgba(20, 22, 30, .4); background: rgba(255, 255, 255, .95); display: grid; place-items: center; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); cursor: pointer; touch-action: manipulation; }
 .pcell > .pick svg { width: 16px; height: 16px; opacity: 0; }
 .pcell > .pick[aria-pressed="true"] { background: var(--rec); border-color: var(--rec); }
@@ -3516,3 +3518,4 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 #panel-backup .bk-always { font-size: 13px; color: var(--muted); white-space: nowrap; }
 #panel-backup #bkHow:empty { display: none; }
 #panel-backup .bk-how > summary { font-weight: 600; }
+.check.off { opacity: .45; }

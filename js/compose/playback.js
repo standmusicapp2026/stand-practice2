@@ -60,12 +60,12 @@ export function playOrder(score, from = 0) {
 function phrasesOf(score, order, info) {
   let best = null, most = -1;
   for (const x of info) { let n = 0; for (const m of order) for (const ev of x.st.bars[m] || []) if (ev.notes && !ev.rest) n++; if (n > most) { most = n; best = x; } }
-  if (!best || most < 6) return [];
+  if (!best || most < 6) return Object.assign([], { arrivals: [] });
   const evs = [];
   order.forEach((m, k) => { const time = timeAt(score, m); let p = 0; for (const ev of best.st.bars[m] || []) { const len = ticksOf(ev, time); evs.push({ ev, k, pos: p, len, bar: barTicks(time) }); p += len; } });
   const lens = evs.filter((q) => q.ev.notes && !q.ev.rest).map((q) => q.len).sort((a, b) => a - b);
   const med = lens[lens.length >> 1] || 480;
-  const out = []; let start = 0;
+  const out = [], arrivals = []; out.arrivals = arrivals; let start = 0;
   for (let i = 0; i < evs.length; i++) {
     const q = evs[i], nx = evs[i + 1];
     if (!q.ev.notes || q.ev.rest) { if (i > start) { /* (a rest after notes: the phrase ended on the note before) */ } start = i + 1; continue; }
@@ -74,6 +74,9 @@ function phrasesOf(score, order, info) {
     const ferm = arts.some((a) => isFerm(a) || BREATHS.has(a) || CAES.has(a));
     const slurEndLong = q.ev.slur === 'end' && q.len >= med * 1.5;
     const longAfterShort = q.len >= med * 2 && i > start + 3 && nx && nx.ev.notes && !nx.ev.rest && !q.ev.notes.some((n) => n.tie);
+    // an arrival: a long note the line runs into (players push towards it a little, broaden on it,
+    // grow into it and ease off just after: measured on twelve recorded movements of Bach's suites)
+    if (q.len >= med * 2.5 && i >= start + 3 && evs.slice(Math.max(start, i - 3), i).every((r) => r.ev.notes && !r.ev.rest && r.len * 1.5 <= q.len)) arrivals.push({ k: q.k, pos: q.pos, len: q.len });
     if (restNext || ferm || slurEndLong || longAfterShort) {
       if (i - start >= 3) out.push({ a: { k: evs[start].k, pos: evs[start].pos }, e: { k: q.k, pos: q.pos, len: q.len }, breath: !restNext && !ferm && !q.ev.notes.some((n) => n.tie) });
       start = i + 1;
@@ -126,6 +129,22 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
   };
   const lastM = fullOrder[fullOrder.length - 1];
   const STEP = 30;
+  // (the arrivals on one clock of ticks, counted in the order the bars are played)
+  const ARR = PHR.length && (globalThis.__rubato ?? 1) ? PHR.arrivals || [] : [];
+  const absK = []; { let a0 = 0; order.forEach((m) => { absK.push(a0); a0 += barTicks(timeAt(score, m)); }); }
+  const ARRa = ARR.map((r) => ({ a: absK[r.k] + r.pos, len: r.len }));
+  const RUB_A = globalThis.__rubA ?? 0.035, RUB_S = globalThis.__rubS ?? 0.025, QT = WHOLE / 4;
+  const rubatoAt = (cur) => {
+    let f = 1;
+    for (const r of ARRa) {
+      const d = (r.a - cur) / QT, after = (cur - r.a - r.len) / QT;
+      if (cur >= r.a && cur < r.a + r.len) return 1 - RUB_S;
+      if (after >= 0 && after < 1) return 1 - RUB_S * (1 - after);
+      if (d > 0 && d <= 7) f = d > 4 ? 1 + RUB_A * (7 - d) / 3 : d > 1.5 ? 1 + RUB_A : 1 + RUB_A - (RUB_A + RUB_S) * (1.5 - d) / 1.5;
+      if (d > 0) break;
+    }
+    return f;
+  };
   let factor = 1;   // speed relative to the written tempo
   const barStart = [], barMap = []; let t = 0;
   const fermatas = [];
@@ -161,6 +180,7 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
         }
         if (expr && m === lastM && k === order.length - 1) f *= 1 - 0.16 * Math.pow(x / total, 1.6);
         if (PHR.length) f *= easeAt(k, x, WHOLE / time[1]);
+        if (ARRa.length) f *= rubatoAt(absK[k] + x);
       }
       acc += STEP * secPerTick(tempo) / f;
       cum.push(acc);
@@ -323,6 +343,21 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
       if (f.ev.slur === 'end') inSlur = false;
       for (const sp of slurs) if (inSp(f, sp)) { f.slurred = true; if (f.m < sp.b.m || f.pos < sp.b.pos) f.legato = true; }
     }
+    // a string player's bowing where none is written: quick notes within a beat (sixteenths and shorter)
+    // are played in one bow, a new bow on each beat — in a part with no slurs written at all (where the
+    // composer wrote slurs, only those). Measured on recordings of Bach's suites: the notes' starts were
+    // a third too sharp, every sixteenth a new bow.
+    if (expr && BOWED_SET.test(sid) && (globalThis.__autoSlur ?? 1) && !flat.some((f) => f.slurred || f.ev.slur)) {
+      for (let i = 1; i < flat.length; i++) {
+        const f = flat[i], p = flat[i - 1];
+        const beat = WHOLE / f.time[1];
+        const quick = (q) => q.ev.notes && !q.ev.rest && q.len <= WHOLE / 16 && !(q.ev.art || []).length && !q.ev.grace;
+        if (!quick(f) || !quick(p) || p.m !== f.m || f.pos % beat === 0 || Math.floor(p.pos / beat) !== Math.floor(f.pos / beat)) continue;
+        if (f.ev.notes.length !== 1 || p.ev.notes.length !== 1) continue;
+        if (midiOf(f.ev.notes[0].s, f.ev.notes[0].a || 0) === midiOf(p.ev.notes[0].s, p.ev.notes[0].a || 0)) continue;
+        p.legato = true; f.slurred = true;
+      }
+    }
     // phrase shaping: lean on strong beats, follow the line up and down, taper phrase ends
     if (expr) {
       let mean = null;
@@ -343,7 +378,7 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
     // each phrase rises a little towards its middle and settles at its end (on top of the written
     // dynamics: a soft phrase stays soft, it only breathes)
     if (expr && PHR.length) {
-      const A = globalThis.__phrArch ?? ((globalThis.__iowaS ?? 1) && /^(violin|viola|cello)$/.test(sid) ? 0.16 : 0.1);
+      const A = globalThis.__phrArch ?? ((globalThis.__iowaS ?? 1) && /^(violin|viola|cello)$/.test(sid) ? 0.22 : 0.12);
       const spans2 = PHR.map((ph) => { const ka = ph.a.k, ke = ph.e.k; return { t0: tAt(ka, ph.a.pos), t1: tAt(ke, Math.min(barMap[ke].total, ph.e.pos + ph.e.len)) }; });
       for (const f of flat) {
         if (!f.ev.notes || f.ev.rest) continue;
@@ -352,6 +387,25 @@ export function buildTimeline(score, { from = 0, humanize = true } = {}) {
         const pr = Math.max(0, Math.min(1, (f.t - ph.t0) / Math.max(0.05, ph.t1 - ph.t0)));
         f.phr = pr;
         f.vel = Math.max(0.05, Math.min(1, f.vel * (1 + A * Math.sin(Math.PI * Math.pow(pr, 0.8)) - A * 0.4 * Math.max(0, pr - 0.85) / 0.15)));
+      }
+    }
+    // growing into each arrival and easing off just after it (in dB, as the players measured do:
+    // about -0.6 six beats before, +1 on the arrival, -1.5 just after, back within a few beats)
+    if (expr && ARR.length && (globalThis.__arrDyn ?? 1)) {
+      const AD = (globalThis.__arrDb ?? 1.5) / 26;
+      const at = ARR.map((r) => ({ t0: tAt(r.k, r.pos), t1: tAt(r.k, Math.min(barMap[r.k].total, r.pos + r.len)), q: secPerTick(tempoAt(score, order[r.k])) * QT }));
+      for (const f of flat) {
+        if (!f.ev.notes || f.ev.rest) continue;
+        let db = 0;
+        for (const r of at) {
+          if (f.t >= r.t0 - 1e-6 && f.t < r.t1) { db = 1; break; }
+          const e = (f.t - r.t1) / r.q;
+          if (e >= 0 && e < 5) { db = e < 3 ? -1.5 + 2 * e / 3 : 0.5 * (5 - e) / 2; break; }
+          const d = (r.t0 - f.t) / r.q;
+          if (d > 0 && d <= 6) { db = d <= 0.5 ? 0.6 : -0.6 + 1.2 * (6 - d) / 5.5; break; }
+          if (d > 0) break;
+        }
+        if (db) f.vel = Math.max(0.05, Math.min(1, f.vel + db * AD));
       }
     }
     // pedal: piano notes ring on to the end of the pedal

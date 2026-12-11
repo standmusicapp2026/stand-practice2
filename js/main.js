@@ -4066,14 +4066,25 @@ const INK = {
 };
 const inkSize = (tool, v) => tool === 'pen' ? 0.0007 + Math.pow(v / 10, 1.5) * 0.0045 : tool === 'hl' ? 0.006 + v * 0.0024 : tool === 'white' ? 0.004 + v * 0.003 : 0.014 + v * 0.0042;
 const penColor = () => INK.slots[INK.slot];
-function persistInk() { S.ink = { tool: ['pen', 'hl', 'stamp'].includes(INK.tool) ? INK.tool : 'pen', finger: INK.finger, stamp: INK.stamp, erase: INK.erase, penKind: INK.penKind, recent: INK.recent, kinds: INK.kinds, eraser: INK.eraser, tape: INK.tape, shapeFill: INK.shapeFill, steady: INK.steady, slots: INK.slots, slot: INK.slot, hlSlots: INK.hlSlots, hlSlot: INK.hlSlot, pen: INK.pen, hl: INK.hl, stampStyle: INK.stampStyle, white: INK.white }; saveSettings(); }
+function persistInk() { S.ink = { tool: ['pen', 'hl', 'stamp'].includes(INK.tool) ? INK.tool : 'pen', finger: INK.finger, stamp: INK.stamp, erase: INK.erase, penKind: INK.penKind, recent: INK.recent, kinds: INK.kinds, eraser: INK.eraser, tape: INK.tape, shapeFill: INK.shapeFill, steady: INK.steady, slots: INK.slots, slot: INK.slot, hlSlots: INK.hlSlots, hlSlot: INK.hlSlot, pen: INK.pen, hl: INK.hl, stampStyle: INK.stampStyle, white: INK.white, ctx: INK.ctx, store: INK.store }; saveSettings(); }
 function styleFor(tool) {
   if (tool === 'pen' && NBK()) { const k = INK.penKind; return INK.kinds[k] || (INK.kinds[k] = { size: ['marker', 'brush', 'water', 'paint', 'air', 'pastel', 'charcoal', 'crayon'].includes(k) ? 4 : INK.pen.size, a: INK.pen.a }); }
   return tool === 'stamp' ? INK.stampStyle : tool === 'hl' ? INK.hl : INK.pen;
 }
 // the eraser's reach (page fractions); in a notebook it can be made much bigger
 const eraserR = () => 0.002 + INK.eraser.size * 0.0025;   // the same size scale on scores and in notebooks (size 3 = the old default)
-function colorFor(tool) { return tool === 'hl' ? INK.hl.c : penColor(); }
+function colorFor(tool) { inkCtx(); return tool === 'hl' ? INK.hl.c : penColor(); }
+// The pens' colours are kept apart: one set for scores, one for notebooks, designs and templates — a
+// colour chosen in one never changes the other (the first time in the other kind, it starts from these).
+INK.ctx = 'score'; INK.store = {};
+function inkCtx() {
+  const want = NBK() ? 'nb' : 'score';
+  if (INK.ctx === want) return;
+  INK.store[INK.ctx] = { slots: INK.slots.slice(), slot: INK.slot, hlSlots: INK.hlSlots.slice(), hlSlot: INK.hlSlot, hlc: INK.hl.c };
+  const s = INK.store[want];
+  if (s && Array.isArray(s.slots) && s.slots.length === 2) { INK.slots = s.slots.slice(); INK.slot = s.slot === 1 ? 1 : 0; if (Array.isArray(s.hlSlots) && s.hlSlots.length === 2) INK.hlSlots = s.hlSlots.slice(); INK.hlSlot = s.hlSlot === 1 ? 1 : 0; if (s.hlc) INK.hl.c = s.hlc; }
+  INK.ctx = want;
+}
 let hintT;
 function inkHint(msg, ms = 3200) { const h = $('#inkHint'); h.textContent = msg; h.hidden = false; clearTimeout(hintT); hintT = setTimeout(() => (h.hidden = true), ms); }
 function setInking(on) {
@@ -4210,6 +4221,7 @@ function keepPopOnScreen(p) {
 }
 function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#viewPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
 function syncInkBar() {
+  inkCtx();
   requestAnimationFrame(fitInkbar);
   syncTbHist();
   const nb = NBK();
@@ -4393,7 +4405,7 @@ $$('.ink-tool[data-tool]').forEach((b) => b.addEventListener('click', () => {
   if (t === 'note') { if (INK.tool !== 'note') INK.beforeNote = INK.tool; INK.tool = t; syncInkBar(); inkHint('Tap the page where the note goes. Closed, it is a small tab that hides nothing; tap it to open it.', 3400); return; }
   if (t === 'select') inkHint(NBK() ? 'Tap a photo, text or line to select it, or draw a loop around several.' : 'Draw a loop around markings to select them.');
   if (t === 'text') inkHint('Tap where the words go, then type or write in the box with the Pencil. Tap a word to change it.', 3800);
-  if (t === 'tbox') inkHint('Tap to place a text box, then type or write in it with the Pencil. Tap a box to change it.', 3800);
+  if (t === 'tbox') inkHint(tbPlaceFirst() ? 'Tap to put a text box on the page, then drag it where you want. Tap it twice to write in it.' : 'Tap to place a text box, then type or write in it with the Pencil. Tap a box to change it.', 3800);
   if (t !== 'tbox') finishTextBox();
   if (t !== 'text') flushWord();
   INK.tool = t; syncInkBar(); persistInk();
@@ -5063,7 +5075,7 @@ function makeSelection(entry, idx) {
     if (!d.moved || !d.out) {
       Sel.box = d.b0; if (d.f0) Sel.fr = d.f0; placeSelection(); entry.layer.redraw();
       // a tap on a chosen text box: write in it
-      if (d.mode === 'move' && tb && NBK() && Sel.idx.length === 1) { const i = Sel.idx[0]; clearSelection(); startTextBox(entry, null, i); }
+      if (d.mode === 'move' && tb && NBK() && Sel.idx.length === 1 && tbDouble(entry, Sel.idx[0])) { const i = Sel.idx[0]; clearSelection(); startTextBox(entry, null, i); }
       // a tap on a chosen chord, note, key or rhythm of a theory page (or a scale): its chooser
       if (d.mode === 'move' && shp && shp.k === 'mus' && (shp.ex || shp.sc) && Sel.idx.length === 1) { const i = Sel.idx[0]; if (shp.ex) editExam(entry, i); else editScale(entry, i); }
       // a tap inside a chosen group, on one of its words or on its empty photo place: write in it, or
@@ -8060,6 +8072,7 @@ $('#insGlass').addEventListener('click', () => {
   if (!entry) return;
   const it = { ...tbFromStyle('heading', 0.2, 0.41, ''), w: 0.6, al: 'center', ff: 'avenir', fs: 0.034, c: '#1d2433' };
   it.x = 0.2; it.y = +(0.45 - 0.02).toFixed(4);
+  if (tbPlaceFirst()) { putTextBox(entry, it, ''); return; }
   startTextBox(entry, null, -1, it, true);
 });
 // a place for a photo in a shape: the shape first, then the photo
@@ -8098,7 +8111,8 @@ for (const id of ['#insFile', '#insCam']) $(id).addEventListener('change', async
 
 // ---------- text boxes: typed, or written with the Pencil (the iPad's Scribble turns it into type) ----------
 // Like a design app: a box you drag, resize from the corners (size) or the sides (width), with
-// many typefaces, ready-made combinations and effects. A tap selects it, a second tap edits it.
+// many typefaces, ready-made combinations and effects. A tap selects it, a second tap edits it
+// (in notebooks and designs: two quick taps).
 const TB = { style: 'body' };
 function tbFromStyle(k, x, y, txt) {
   const st = TEXT_STYLES.find((t) => t.k === k) || TEXT_STYLES[2];
@@ -8152,7 +8166,25 @@ function addTextBox(k, txt) {
     }
     it.y = +clamp(y, 0.02, 0.95 - h).toFixed(4);
   }
+  if (tbPlaceFirst()) { putTextBox(entry, it, txt); return; }
   startTextBox(entry, null, -1, it, !txt);
+}
+// In a notebook, a design or a template a new text box comes onto the page with its words, chosen, to be
+// dragged where it should go; two quick taps on a box write in it (as in a design app). On scores a
+// new box is written in at once, and a second tap on a chosen box writes in it, as before.
+const tbPlaceFirst = () => NBK() && (globalThis.__tbPlaceFirst ?? 1);
+function putTextBox(entry, it, words) {
+  const L = entry.layer, before = L.items.slice(), after = [...before, measureTextBox({ ...it, txt: words || 'Your text' })];
+  L.setItems(after); pushUndo(L.key, before, after.slice());
+  makeSelection(entry, [after.length - 1]);
+}
+const TBTAP = { t: 0, key: null };
+// (a tap on a text box: true when it is the second of two quick taps on it — then it is written in)
+function tbDouble(entry, i) {
+  if (!tbPlaceFirst()) return true;
+  const key = entry.layer.key + ':' + i, t = performance.now();
+  const dbl = TBTAP.key === key && t - TBTAP.t < 450;
+  TBTAP.key = key; TBTAP.t = dbl ? 0 : t; return dbl;
 }
 let tbEdit = null;
 function startTextBox(entry, p, hitIdx, fresh, sample) {
@@ -8179,7 +8211,7 @@ function startTextBox(entry, p, hitIdx, fresh, sample) {
   });
   ta.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') finishTextBox(); });
   ta.focus();
-  if (sample) ta.select();
+  if (sample || ta.value === 'Your text') ta.select();
   $('#tbBar').hidden = false; $('#inkbar').classList.add('under'); syncTbHist();
 }
 // The keyboard over the lower part of the screen (the iPad sideways, above all): the page is lifted
@@ -8274,13 +8306,16 @@ function finishTextBox() {
   const L = t.entry.layer;
   let after, idx = -1;
   if (t.hit >= 0) { after = txt ? t.before.map((s, i) => (i === t.hit ? measureTextBox({ ...t.item, txt }) : s)) : t.before.filter((_, i) => i !== t.hit); idx = txt ? t.hit : -1; }
+  // (a box opened and left as it was: no step to undo — the next undo takes back what was done before)
+  if (t.hit >= 0 && txt && JSON.stringify(after[t.hit]) === JSON.stringify(t.before[t.hit])) { L.setItems(after); makeSelection(t.entry, [t.hit]); return; }
   else if (txt) { after = [...t.before, measureTextBox({ ...t.item, txt })]; idx = after.length - 1; }
   else { L.redraw(); return; }
   L.setItems(after); pushUndo(L.key, t.before, after.slice());
   // the box stays chosen, to move it or change its look
   if (idx >= 0) makeSelection(t.entry, [idx]);
 }
-window.__tb = { add: (k, txt) => addTextBox(k, txt), finish: () => finishTextBox(), change: (ch) => tbChange(ch), get edit() { return tbEdit; }, start: (e, i) => startTextBox(e, null, i), clear: () => clearSelection() };   // (tests)
+const tbEditChosen = () => { if (!tbEdit && selTb()) { const e = Sel.entry, i = Sel.idx[0]; clearSelection(); startTextBox(e, null, i); } };
+window.__tb = { add: (k, txt) => { const o = globalThis.__tbPlaceFirst; globalThis.__tbPlaceFirst = 0; try { addTextBox(k, txt); } finally { globalThis.__tbPlaceFirst = o; } }, editChosen: tbEditChosen, finish: () => finishTextBox(), change: (ch) => tbChange(ch), get edit() { return tbEdit; }, start: (e, i) => startTextBox(e, null, i), clear: () => clearSelection() };   // (tests)
 // the text box being edited, or the one chosen
 function selTb() { return Sel.entry && Sel.idx.length === 1 && Sel.entry.layer.items[Sel.idx[0]] && Sel.entry.layer.items[Sel.idx[0]].t === 'tb' ? Sel.entry.layer.items[Sel.idx[0]] : null; }
 function tbCur() { return tbEdit ? tbEdit.item : selTb(); }
@@ -8811,6 +8846,7 @@ function slurItem(a, b, path, rect) {
   return { t: 'pen', c: penColor(), a: st.a ?? 1, s: inkSize('pen', st.size) * 0.9, p: pts };
 }
 function startInk(e, entry) {
+  inkCtx();
   hideShapeEdit();   // (drawing on: the last shape's handles go)
   lastEntry = entry; inkActive();
   const tool = INK.tool;
@@ -8855,8 +8891,9 @@ function startInk(e, entry) {
     if (tbEdit) { finishTextBox(); return; }
     // a tap on a box chooses it (drag it, pull its sides wider, change its look); a second tap edits it
     const hit = entry.layer.items.findLastIndex((s2) => s2.t === 'tb' && !s2.lock && itemHit(s2, p[0], p[1], 0.006, 1, 1));
-    if (hit >= 0) { if (Sel.entry === entry && Sel.idx.length === 1 && Sel.idx[0] === hit) { clearSelection(); startTextBox(entry, null, hit); } else makeSelection(entry, [hit]); return; }
+    if (hit >= 0) { if (Sel.entry === entry && Sel.idx.length === 1 && Sel.idx[0] === hit && tbDouble(entry, hit)) { clearSelection(); startTextBox(entry, null, hit); } else { makeSelection(entry, [hit]); if (tbPlaceFirst()) tbDouble(entry, hit); } return; }
     if (Sel.entry && selTb()) { clearSelection(); return; }
+    if (tbPlaceFirst()) { putTextBox(entry, tbFromStyle(TB.style, p[0], p[1] - 0.012), ''); return; }
     startTextBox(entry, p); return;
   }
   if (tool === 'select') { GS = { kind: 'lasso', id: e.pointerId, entry, rect, pts: [[e.clientX, e.clientY]], rel: [p], type: e.pointerType }; return; }
@@ -9649,8 +9686,8 @@ function endInk(cancelled) {
     const xs0 = g.pts.map((q) => q[0]), ys0 = g.pts.map((q) => q[1]);
     if (g.rel.length < 4 || Math.max(...xs0) - Math.min(...xs0) + Math.max(...ys0) - Math.min(...ys0) < 14) {
       const hit = objectAt(g.pts[0][0], g.pts[0][1], true);
-      if (hit && hit.entry.layer.items[hit.i].t === 'tb' && Sel.entry === hit.entry && Sel.idx.length === 1 && Sel.idx[0] === hit.i) { clearSelection(); startTextBox(hit.entry, null, hit.i); return; }
-      if (hit) makeSelection(hit.entry, [hit.i]);
+      if (hit && hit.entry.layer.items[hit.i].t === 'tb' && Sel.entry === hit.entry && Sel.idx.length === 1 && Sel.idx[0] === hit.i && tbDouble(hit.entry, hit.i)) { clearSelection(); startTextBox(hit.entry, null, hit.i); return; }
+      if (hit) { makeSelection(hit.entry, [hit.i]); if (hit.entry.layer.items[hit.i].t === 'tb') tbDouble(hit.entry, hit.i); }
       return;
     }
     const idx = itemsInLasso(L.items, g.rel);
@@ -9806,8 +9843,11 @@ stage.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'pen') { penDown = true; for (const p of PT.values()) if (p.type === 'touch') p.palm = true; palmUndo(); }
     // the Apple Pencil on a page opens the markings tools and starts writing straight away
     if (e.pointerType === 'pen' && !V.inking && !V.perform && S.penOpens !== false && entryAt(e.clientX, e.clientY)) {
-      // the first touch only opens the markings (nothing is written by it); the next touch writes
-      setInking(true); e.preventDefault(); GS = { kind: 'done', id: e.pointerId }; return;
+      // the first touch only opens the markings (nothing is written by it); the next touch writes —
+      // or, when chosen in Settings › Writing, the first touch writes too (the Pencil is never a finger)
+      setInking(true); e.preventDefault();
+      if (S.penWrites) { const entry = entryAt(e.clientX, e.clientY); if (entry) { startInk(e, entry); return; } }
+      GS = { kind: 'done', id: e.pointerId }; return;
     }
     if (V.inking) { const entry = entryAt(e.clientX, e.clientY); if (entry) { e.preventDefault(); startInk(e, entry); return; } }
     if (!V.inking || e.pointerType === 'mouse') startNav(e);
@@ -9987,8 +10027,8 @@ function pointerEnd(e) {
       const hit = objectAt(e.clientX, e.clientY, INK.tool === 'select');
       if (hit) {
         const s0 = hit.entry.layer.items[hit.i];
-        if (s0.t === 'tb' && Sel.entry === hit.entry && Sel.idx.length === 1 && Sel.idx[0] === hit.i) { clearSelection(); startTextBox(hit.entry, null, hit.i); return; }
-        makeSelection(hit.entry, [hit.i]); Sel.tapT = performance.now(); return;
+        if (s0.t === 'tb' && Sel.entry === hit.entry && Sel.idx.length === 1 && Sel.idx[0] === hit.i && tbDouble(hit.entry, hit.i)) { clearSelection(); startTextBox(hit.entry, null, hit.i); return; }
+        makeSelection(hit.entry, [hit.i]); Sel.tapT = performance.now(); if (s0.t === 'tb') tbDouble(hit.entry, hit.i); return;
       }
       if (Sel.entry) { clearSelection(); return; }
     }
@@ -10362,7 +10402,10 @@ function pageThumb(o) {
 function thumbPx() {
   const c = document.querySelector('#pageGrid .pcell, #pageGrid canvas');
   const w = (c && c.getBoundingClientRect().width) || 160;
-  return Math.max(180, Math.min(520, Math.round(w * Math.min(3, window.devicePixelRatio || 1))));
+  // (drawn half as fine again as the screen and made smaller by it: thin staff lines and stems come out
+  // clean instead of grey and broken)
+  const over = globalThis.__thumbOver ?? 1.5;
+  return Math.max(180, Math.min(Math.round(520 * over), Math.round(w * Math.min(3, window.devicePixelRatio || 1) * over)));
 }
 // (only the last 48 pictures drawn are kept sharp: an older one goes back to its small stand-in and is
 // drawn again when it comes back into view — a long score at full sharpness would be too much memory)
@@ -10370,7 +10413,7 @@ const THKEEP = [];
 function thumbKeep(t, job) {
   const i = THKEEP.indexOf(t); if (i >= 0) THKEEP.splice(i, 1); THKEEP.push(t);
   t.redo = job;
-  while (THKEEP.length > 48) {
+  while (THKEEP.length > ((globalThis.__thumbOver ?? 1.5) > 1 ? 32 : 48)) {
     const old = THKEEP.shift(); if (!old.cv || !old.cv.width) continue;
     const r = old.cv.height / old.cv.width; old.cv.width = 24; old.cv.height = Math.max(1, Math.round(24 * r));
     old.job = old.redo; old.redo = null;
@@ -16046,7 +16089,10 @@ $('#soundReset').addEventListener('click', async () => { await resetSound(); unl
 function testBeep() { const c = getCtx(); const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 660; g.gain.setValueAtTime(0, c.currentTime); g.gain.linearRampToValueAtTime(0.25, c.currentTime + 0.02); g.gain.linearRampToValueAtTime(0, c.currentTime + 0.35); o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.4); }
 $('#soundTest').addEventListener('click', () => { unlock(); testBeep(); setTimeout(syncSoundState, 300); });
 $('#soundLog').closest('details').addEventListener('toggle', syncSoundState);
-$('#penOpens').addEventListener('change', (e) => { S.penOpens = e.target.checked; saveSettings(); });
+$('#penOpens').addEventListener('change', (e) => { S.penOpens = e.target.checked; saveSettings(); syncPenWrites(); });
+$('#penWrites').addEventListener('change', (e) => { S.penWrites = e.target.checked; saveSettings(); });
+// (writing at the first touch needs the Pencil to open the markings at all)
+function syncPenWrites() { const on = S.penOpens !== false; $('#penWrites').disabled = !on; $('#penWrites').closest('label').classList.toggle('off', !on); }
 $('#winkSwap').addEventListener('change', (e) => { S.winkSwap = e.target.checked; saveSettings(); });
 $('#winkLook').addEventListener('change', (e) => { S.winkLook = e.target.checked; saveSettings(); });
 // (a wink turns the page only while you look at the iPad: always, no longer a choice)
@@ -17505,9 +17551,10 @@ function showWelcome() {
     if (k.kinds) INK.kinds = k.kinds; if (k.eraser) Object.assign(INK.eraser, k.eraser); if (k.tape) Object.assign(INK.tape, k.tape); INK.shapeFill = !!k.shapeFill; INK.steady = clamp(+k.steady || 0, 0, 10);
     if (Array.isArray(k.hlSlots) && k.hlSlots.length === 2) INK.hlSlots = k.hlSlots; INK.hlSlot = k.hlSlot === 1 ? 1 : 0;
     Object.assign(INK.pen, { size: (k.pen && k.pen.size) || 3, a: (k.pen && k.pen.a) || 1 }); Object.assign(INK.hl, k.hl || {}); Object.assign(INK.stampStyle, k.stampStyle || {}); Object.assign(INK.white, k.white || {});
+    if (k.ctx === 'nb' || k.ctx === 'score') INK.ctx = k.ctx; if (k.store && typeof k.store === 'object') INK.store = k.store;
   }
   syncInkBar();
-  $('#autoTurn').value = String(S.autoTurn || 0); $('#audioSpeaker').checked = !!S.audioSpeaker; sendAudio(); $('#penOpens').checked = S.penOpens !== false;
+  $('#autoTurn').value = String(S.autoTurn || 0); $('#audioSpeaker').checked = !!S.audioSpeaker; sendAudio(); $('#penOpens').checked = S.penOpens !== false; $('#penWrites').checked = !!S.penWrites; syncPenWrites();
   if (S.scale) { Object.assign(scale, S.scale); if (!S.scale.bpm) scale.bpm = metro.bpm || 60; if (!['piano', 'organ', 'bow', 'pure'].includes(scale.sound)) scale.sound = scale.sound === 'soft' ? 'pure' : scale.sound === 'strings' || scale.sound === 'flute' ? 'bow' : 'piano'; } else scale.octave = DEFAULT_OCT[S.instrument] ?? 3;
   fillInstrumentSelects(); fillKeySelects(); fillHarmonicSelects();
   $('#pureFifths').checked = S.pureFifths;
@@ -17892,7 +17939,7 @@ async function problemReport() {
     const inkKeys = await db.keys('ink').catch(() => []), takes = await db.keys('takes').catch(() => []);
     add('Library: ', all.length, ' scores (', Object.entries(kinds).map(([k, v]) => v + ' ' + k).join(', '), '), ', pages, ' pages, ', inkKeys.length, ' pages with markings, ', takes.length, ' recordings, ', FOLD.list.length, ' folders');
   } catch (e) { add('Library: could not be counted (', e && e.message, ')'); }
-  add('Settings: instrument ', S.instrument, ', winks ', !!S.wink, ', pen opens ', S.penOpens !== false, ', finger writes ', !!INK.finger);
+  add('Settings: instrument ', S.instrument, ', winks ', !!S.wink, ', pen opens ', S.penOpens !== false, ', pen writes at once ', !!S.penWrites, ', finger writes ', !!INK.finger);
   add('');
   add('— Errors in this session —');
   for (const x of (window.__standErrors || [])) add(new Date(x.t).toLocaleTimeString(), '  ', x.line);
