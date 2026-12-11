@@ -61,7 +61,10 @@ const BODY = {
   // at 6 kHz softened, the top kept open; the lower instruments their room's depth)
   violin_iowa: [['peaking', 900, 2.5, 0.8], ['peaking', 6000, -3, 1.3], ['highshelf', 9000, 3.5]],
   viola_iowa: [['lowshelf', 200, 2], ['peaking', 900, 2.5, 0.8], ['peaking', 6000, -3, 1.3], ['highshelf', 9000, 3.5]],
-  cello_iowa: [['lowshelf', 180, 8], ['peaking', 900, 2.5, 0.8], ['peaking', 6000, -3, 1.3], ['highshelf', 9000, 3.5]],
+  // (measured again in December against two real recordings of Bach's 3rd Suite (Prélude, Sarabande),
+  // the solo cello now being Ircam's: a boom at 63 Hz, too little of the wood's warmth at 250-500 Hz,
+  // the top too bright above 4 kHz — the bow's hiss)
+  cello_iowa: (globalThis.__cello24 ?? 1) ? [['lowshelf', 180, 5], ['peaking', 70, -3, 1.2], ['peaking', 330, 4.5, 0.8], ['peaking', 520, 3, 1], ['peaking', 900, 1, 0.8], ['peaking', 2500, -1.5, 0.8], ['highshelf', 4000, -5.5], ['highshelf', 9000, -3]] : [['lowshelf', 180, 8], ['peaking', 900, 2.5, 0.8], ['peaking', 6000, -3, 1.3], ['highshelf', 9000, 3.5]],
   sec_violin: [], sec_viola: [['lowshelf', 350, 2]], sec_cello: [['lowshelf', 400, 4], ['peaking', 120, 3, 1]],
 };
 // The wood's own resonances of each instrument (the main modes of the body and many smaller ones
@@ -587,7 +590,7 @@ export class Sampler {
     // softer than its softest recording, it is turned down)
     const natural = sample.set === 'grand2';
     // (recordings at several strengths keep their own loudness: the dynamic adds less on top)
-    const layered3 = (sample.set === 'vc_solo3' && !(globalThis.__ircamS ?? 0)) || /^p_/.test(sample.set || '');
+    const layered3 = (sample.set === 'vc_solo3' && !(globalThis.__ircamS ?? 1)) || /^p_/.test(sample.set || '');
     // (the orchestra's range from pp to ff, as wide as a real one's; the solo instruments keep theirs,
     // set against the piano)
     // (about mf every instrument is as loud as before; from there to pp and ff the range is a real
