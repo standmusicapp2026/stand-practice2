@@ -35,9 +35,9 @@ export function nnLoad() {
 // one), 128 pixels high with the staff a fifth of that in the middle, its width a multiple of 16
 // (at most 1280); grey, scaled as in training (mean .7931, deviation .1738).
 const ROWS = 128;
-export function staffPicture(canvas, st, all = []) {
+export function staffPicture(canvas, st, all = [], o = {}) {
   const sp = st.sp;
-  const ABOVE = globalThis.__nnAbove ?? 8, BELOW = globalThis.__nnBelow ?? 8, CUT = globalThis.__nnCut ?? 0.5, LEFT = globalThis.__nnLeft ?? 1.5;
+  const ABOVE = o.above ?? globalThis.__nnAbove ?? 8, BELOW = o.below ?? globalThis.__nnBelow ?? 8, CUT = globalThis.__nnCut ?? 0.5, LEFT = globalThis.__nnLeft ?? 1.5;
   // (the staves above and below are not part of it: the picture stops halfway to them, as the
   // network saw only one staff at a time)
   const over = (o) => o !== st && Math.min(o.x1, st.x1) - Math.max(o.x0, st.x0) > (st.x1 - st.x0) * 0.2;
@@ -100,7 +100,7 @@ export function staffPicture(canvas, st, all = []) {
   let acc = 0, paper = 255; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= gray.length * 0.5) { paper = v; break; } }
   const lift = paper > 120 && paper < 250 ? 255 / paper : 1;
   const out = new Float32Array(W * ROWS);
-  const bin = globalThis.__nnBin ?? 0;
+  const bin = o.bin ?? globalThis.__nnBin ?? 0;
   for (let i = 0; i < gray.length; i++) { let v = Math.min(255, gray[i] * lift); if (bin) v = v < 255 * bin ? 0 : 255; out[i] = (v / 255 - 0.7931) / 0.1738; }
   // (laid on a white page 1280 wide, as some readers do)
   if (globalThis.__nnPad) {
@@ -392,6 +392,28 @@ async function withNet(canvas, res, opts) {
     let toks = [];
     let pic = null;
     try { const tp = performance.now(); pic = staffPicture(canvas, st, A.staves); picMs += performance.now() - tp; toks = await readStaff(N, pic); } catch (err) { console.warn('staff', si, err); }
+    // A line whose bars do not add up is read again from a picture a little differently framed (the
+    // staff a touch larger or smaller in it); the reading whose bars add up best, with about as many
+    // bars as Stand's reader found, is kept. (The network's mistakes on a poor print change with the
+    // framing; the bars' own arithmetic tells which reading is right.)
+    if ((globalThis.__nnRetry ?? 1) && toks.length && sBars[si].length) {
+      const time0 = sBars[si][0].time || res.time, want = sBars[si].length;
+      const judge = (tk) => {
+        const nn = tokensToBars(N, tk, { clef: 'treble', key: 0, time: time0 }); let t = time0;
+        const bars = nn.bars.map((b) => { if (b.head && b.head.time) t = b.head.time; const m = mendBar(b, t, {}); m.time = t; return m; });
+        return bars.length ? fitShare(bars, (i) => bars[i].time) - 0.5 * Math.abs(bars.length - want) / want : -1;
+      };
+      // (and the network must be about as sure of it as of the first: a reading it is less sure of
+      // that happens to add up is usually wrong)
+      // (nor may it stray further from the number of notes Stand's reader found on the line)
+      const sN = sBars[si].reduce((a, q) => a + q.b.filter((x) => !x.rest).length, 0), notesOf = (tk) => tk.filter((q) => (N.voc.r[q[0]] || '').startsWith('note-')).length;
+      const sure = (tk) => tk.reduce((a, q) => a + q[3], 0) / tk.length, P0 = sure(toks), MP = globalThis.__nnRetryP ?? 0.01;
+      let best = judge(toks);
+      if (best < 1 - 1e-9) for (const v of globalThis.__nnRetryVars || [{ above: 7, below: 7 }, { above: 9, below: 9 }]) {
+        try { const t2 = await readStaff(N, staffPicture(canvas, st, A.staves, v)); const f2 = judge(t2); if (f2 > best + 1e-9 && f2 >= (globalThis.__nnRetryMin ?? -1) - 1e-9 && t2.length && sure(t2) >= P0 - MP && Math.abs(notesOf(t2) - sN) <= Math.abs(notesOf(toks) - sN)) { best = f2; toks = t2; } } catch (err) { console.warn('staff again', si, err); }
+        if (best >= 1 - 1e-9) break;
+      }
+    }
     if ((globalThis.__nnDbg || 0) >= 2) (globalThis.__nnLast = globalThis.__nnLast || []).push({ si, pic, toks: toks.map(([r, p, l, q]) => [N.voc.r[r], N.voc.p[p], N.voc.l[l], +q.toFixed(2)]) });
     lines.push({ si, st, toks, ms: performance.now() - t1 });
     await new Promise((r) => setTimeout(r, 0));
