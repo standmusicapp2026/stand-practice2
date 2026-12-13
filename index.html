@@ -1982,56 +1982,51 @@
 </div>
 
 <!-- the first time Stand opens -->
-<section class="welcome" id="welcome" hidden aria-label="Welcome" data-step="0">
-  <button class="wel-back" id="welBack" aria-label="Back"><svg><use href="#i-back"/></svg></button>
-  <div class="wel-pages">
-    <!-- 1 · hello: Stand's own mark, and real music on the stand (Schubert, Fauré: public-domain editions) -->
-    <div class="wel-page wel-hello" data-p="0">
-      <div class="wh-art" aria-hidden="true">
-        <img class="wh-back" src="img/welcome/faure.jpg" alt="">
-        <div class="wh-front"><img src="img/welcome/schubert.jpg" alt=""><i class="wh-pass"></i><span class="wh-tag">Bars 5–9 · 72 → 96</span></div>
-        <div class="wh-rec"><i class="rec-dot live"></i><b class="num">0:42</b><span class="wh-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="wh-rec-t">Recording</span></div>
-      </div>
-      <div class="wh-text">
-        <img class="wh-icon" src="icons/icon-512.png" alt="Stand">
-        <h1 class="wh-title">Your music.<br>Ready to practise.</h1>
-        <p class="wh-lede" data-for="ipad">All your scores on one stand, with everything you need to practise well: passages, metronome, tuner, recordings, and pages that turn themselves.</p>
-        <p class="wh-lede" data-for="phone">Your scores, passages, tuner, drone and recordings, in your pocket and on your iPad.</p>
-        <div class="wh-lines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      </div>
-    </div>
-    <!-- 2 · what it does -->
-    <div class="wel-page wel-what" data-p="1">
-      <h2 class="ww-h">Made for the practice room</h2>
-      <div class="ww-cards">
-        <div class="ww-card c1"><div class="ww-pic" aria-hidden="true"><img class="p3" src="img/welcome/faure.jpg" alt=""><img class="p2" src="img/welcome/schubert.jpg" alt=""></div><p><b>Every score</b> on one stand</p><span>PDFs, photos of your parts, or free public-domain editions. Write on them with the Pencil, like on paper.</span></div>
-        <div class="ww-card c2"><div class="ww-pic white" aria-hidden="true"><img class="crop" src="img/welcome/passage.jpg" alt=""><i class="ww-box"></i><span class="ww-tag">The run · 72 → 96</span><svg class="ww-spark" viewBox="0 0 120 44"><rect width="120" height="44" rx="10"/><path d="M12 32l18-4 18-6 18 1 18-9 18-6"/></svg></div><p><b>Practise</b> with a plan</p><span>Mark the hard passages, work them up with the metronome, and watch each one get faster, day by day.</span></div>
-        <div class="ww-card c3"><div class="ww-pic white" aria-hidden="true"><img class="crop" src="img/welcome/passage.jpg" alt=""><div class="wh-rec small"><i class="rec-dot live"></i><b class="num">1:08</b><span class="wh-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div></div><p><b>Record yourself</b>, then listen</p><span>One tap, sound or video, right on the page. Listen back and hear what your audience hears.</span></div>
-        <div class="ww-card c4"><div class="ww-pic" aria-hidden="true"><img class="l" src="img/welcome/schubert.jpg" alt=""><svg class="ww-turn" viewBox="0 0 64 40"><path d="M6 30C18 6 44 6 56 24"/><path d="M48 24h9v-9"/></svg><img class="r" src="img/welcome/faure.jpg" alt=""><span class="ww-chips"><i>Listening</i><i>A wink</i><i>A pedal</i></span></div><p><b>Pages that turn</b> themselves</p><span>Stand listens as you play and turns at the right moment. Your hands stay on your instrument.</span></div>
-      </div>
-    </div>
-    <!-- 3 · your first score (and what you play, for the tuner and drone) -->
-    <div class="wel-page wel-first" data-p="2">
-      <h2 class="ww-h">Put your first score on the stand</h2>
-      <p class="wf-sub">Start with the piece you are working on now. The rest can come any time.</p>
-      <div class="wf-cards">
-        <label class="wf-card c1" for="importInput" id="welFiles"><svg><use href="#i-plus"/></svg><b>From Files or Photos</b><span>A PDF, or pictures of your part</span></label>
-        <button class="wf-card c3" id="welScan"><svg><use href="#i-scan"/></svg><b>Scan with the camera</b><span>Paper music, straightened and clean</span></button>
-        <button class="wf-card c4" id="welFind"><svg><use href="#i-search"/></svg><b>Find a free score</b><span>Free public-domain editions</span></button>
-        <button class="wf-card c5" id="welBring"><svg><use href="#i-folder"/></svg><b>Bring your library</b><span>From another app, folders and all</span></button>
-      </div>
-      <div class="wf-play">
-        <label class="wel-pick"><span>I play</span><select id="welInst"></select><svg aria-hidden="true"><use href="#i-down"/></svg></label>
-        <button class="wel-tools-row" id="welToolsBtn" aria-expanded="false"><span>Home screen tools</span><span class="wel-tools-sum" id="welToolsSum"></span></button>
-      </div>
-      <div class="chips tool-chips wel-chips" id="welTools" hidden></div>
-    </div>
+<section class="welcome wl" id="welcome" hidden aria-label="Welcome" data-step="0">
+  <!-- the opening: Stand's mark draws itself, timed to one soft sound (img/welcome/intro.mp3) -->
+  <div class="wl-open" id="wlOpen">
+    <svg class="wl-logo" id="wlLogo" viewBox="0 0 512 512" aria-hidden="true">
+      <defs><linearGradient id="wlTile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A2B34"/><stop offset="1" stop-color="#1B1C23"/></linearGradient><clipPath id="wlSq"><rect width="512" height="512" rx="114"/></clipPath></defs>
+      <g class="wl-tileg"><rect width="512" height="512" rx="114" fill="url(#wlTile)"/></g>
+      <g clip-path="url(#wlSq)" stroke-linecap="round" fill="none">
+        <path class="wl-leg" d="M255.5 401 L193 433" stroke="#F4F4F6" stroke-width="14"/>
+        <path class="wl-leg" d="M255.5 401 L318 433" stroke="#F4F4F6" stroke-width="14"/>
+        <path class="wl-pole" d="M255.5 404 V264" stroke="#F4F4F6" stroke-width="14"/>
+        <path class="wl-ln" d="M145 132.5 H366" stroke="#F2A65A" stroke-width="15"/>
+        <path class="wl-ln" d="M152 160.5 H360" stroke="#F2D06E" stroke-width="15"/>
+        <path class="wl-ln" d="M158 189 H353" stroke="#96CE82" stroke-width="15"/>
+        <path class="wl-ln" d="M164 217.5 H348" stroke="#82B2F2" stroke-width="15"/>
+        <path class="wl-ln" d="M170 245.5 H341" stroke="#B296F0" stroke-width="15"/>
+      </g>
+    </svg>
+    <h1 class="wl-word" id="wlWord">Stand</h1>
   </div>
-  <div class="wel-bottom">
-    <div class="wel-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-    <button class="wel-link" id="welRestore"><svg><use href="#i-cloud"/></svg><span>Bring back a backup</span></button>
-    <button class="btn primary wel-next" id="welNext">Get started</button>
-    <button class="btn wel-next wel-later" id="welGo" hidden>Later</button>
+  <div class="wl-main" id="wlMain">
+    <header class="wl-top"><span class="wl-brand"><img src="icons/icon-512.png" alt="">Stand</span><button class="wl-skip" id="wlSkip">Skip</button></header>
+    <div class="wl-pages">
+      <!-- 1 · the instrument: a quiet wheel; whatever sits in the middle is chosen -->
+      <div class="wl-page wl-inst" data-p="0">
+        <h2 class="wl-h">What do you play?</h2>
+        <div class="wl-wheel"><div class="wl-band"></div><ul id="wlWheel" aria-label="Instrument"></ul></div>
+        <div class="wl-other" id="wlOther"><input id="wlOtherIn" placeholder="Name your instrument" maxlength="30" aria-label="Name of your instrument"></div>
+        <p class="wl-p">The tuner, the scales and the music you find follow your instrument.</p>
+        <select id="welInst" hidden aria-hidden="true"></select>
+      </div>
+      <!-- 2 · the home screen's tools, all there to begin with; a tap moves one under More -->
+      <div class="wl-page wl-tools" data-p="1">
+        <h2 class="wl-h">Your home screen.</h2>
+        <p class="wl-p">All your tools are here. Tap any you don’t need, and it moves under More.</p>
+        <div class="wl-hs" id="wlHs"></div>
+        <div class="wl-count" id="wlCount"></div>
+      </div>
+      <!-- 3 · bring the scores in from another app (iPad) -->
+      <div class="wl-page wl-bring" data-p="2">
+        <div class="wl-bpic" id="wlBox"></div>
+        <div class="wl-btxt"><h2 class="wl-h">Bring your scores.</h2><p class="wl-p">Stand finds the scores in the app you use now and brings them in, folders and all.</p>
+          <button class="wl-link" id="welRestore">Bring back a Stand backup</button></div>
+      </div>
+    </div>
+    <div class="wl-nav"><div class="wl-dots" id="wlDots" aria-hidden="true"></div><button class="wl-back" id="welBack">Previous</button><button class="btn primary wl-next" id="welNext">Continue</button><button class="wl-hide" id="welGo" hidden>Start</button></div>
   </div>
 </section>
 
