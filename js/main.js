@@ -1,6 +1,6 @@
 import { pixDropFile } from './pixcache.js';
 import { db, getSetting, setSetting, uid } from './db.js';
-import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock, closeMicNow, videoHoldsMic } from './audio.js';
+import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock, closeMicNow, videoHoldsMic, videoMoved, soundsMade } from './audio.js';
 import { Metronome, makeTapper, tempoMarking, meterInfo } from './metronome.js';
 import { Tuner, Drone, DRONE_VOICES, DRONE_CHORDS, naturalHarmonics, playHarmonics, stopHarmonics, playRefTone } from './tuner.js';
 import { NOTE_NAMES, SYSTEMS, INSTRUMENTS, INSTRUMENT_GROUPS, stringTargets, etFreq, midiName } from './temperament.js';
@@ -15386,6 +15386,8 @@ function mediaStatus(s) {
   if (!MP.on) mediaPillShow(true);
   MP.kind = s.kind;
   // (where it is now, and which video or recording: for its moments)
+  // (played, paused or moved: the sound is given a moment, never replaced meanwhile)
+  if (MP.playing !== !!s.playing || Math.abs((s.t || 0) - ((MP.t || 0) + (MP.playing ? (performance.now() - (MP.at || 0)) / 1000 * (MP.speed || 1) : 0))) > 1.5) videoMoved();
   MP.t = s.t || 0; MP.key = s.id ? (s.kind === 'music' ? 'am:' : 'yt:') + s.id : '';
   MP.d = s.d || 0; MP.playing = !!s.playing; MP.speed = s.speed || 1; MP.at = performance.now();
   videoMic(MP.playing);
@@ -16085,7 +16087,7 @@ window.addEventListener('stand-audio-callmode', () => { if (callModeSaid) return
 // the sound, as it is now, and what happened to it (to tell what went wrong)
 function syncSoundState() {
   const c = getCtx();
-  $('#soundState').textContent = `Sound system: ${c.state === 'running' ? 'on' : c.state}, ${Math.round(c.sampleRate / 100) / 10} kHz.`;
+  $('#soundState').textContent = `Sound system: ${c.state === 'running' ? 'on' : c.state}, ${Math.round(c.sampleRate / 100) / 10} kHz · made ${soundsMade()}×.`;
   const ol = $('#soundLog'); ol.textContent = '';
   for (const e of audioLog.slice(-14).reverse()) ol.append(el('li', '', `${new Date(e.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · ${e.what} · ${e.state}, ${Math.round(e.sr / 100) / 10} kHz`));
   if (!audioLog.length) ol.append(el('li', '', 'Nothing yet.'));

@@ -36,13 +36,39 @@ export function forCapture() { setSession('play-and-record'); }
 // the next drone, metronome or scale started with a tap gets a new one (freshSound), as long as
 // nothing else is playing in the old one.
 let stale = false;
+// iOS allows only a few sound systems in a session; one closed is not always given back at once.
+// So new ones are never made one after another: at most 3 in 90 s on their own (a tap asking for
+// sound may still make one, but not twice within 10 s). Beyond that, the one there is woken
+// instead, and the log says so (Settings › Sound and Bluetooth).
+let madeCount = 0;
+const madeAt = [];
+export function soundsMade() { return madeCount; }
+function tooMany(force = false) {
+  const now = performance.now(), recent = madeAt.filter((t) => now - t < 90000);
+  if (force) return recent.length > 0 && now - recent[recent.length - 1] < 10000;
+  return recent.length >= 3;
+}
+// A YouTube video playing, pausing or moving (the other web view, over the score) takes the iPad's
+// sound for a moment and gives it back: while it settles, Stand's sound is only woken, never
+// replaced (replacing it then, again and again while the video was moved back and forth, used up
+// the sound systems iOS allows, and the sound stopped for good).
+let videoBusyUntil = 0;
+export function videoMoved() {
+  videoBusyUntil = performance.now() + 3000;
+  alog('the video moved');
+  for (const ms of [800, 2000, 3400]) setTimeout(() => { if (ctx && ctx.state !== 'running' && (wantSound || micUsers > 0)) ctx.resume().catch(() => {}); }, ms);
+  // (and the app switches the iPad's sound on again for Stand, once the video has taken it)
+  setTimeout(() => { try { if (wantSound || micUsers > 0) window.webkit.messageHandlers.standAudio.postMessage({ keep: true }); } catch {} }, 1200);
+}
+const videoBusy = () => performance.now() < videoBusyUntil;
 // (when the sound system was interrupted, by a call, Siri, an alarm; and when iOS said it ended)
 let intrAt = 0, endedAt = 0, intrHealed = false;
 export function getCtx() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     ctx = new AC({ latencyHint: 'interactive' });
-    alog('new sound system');
+    madeCount++; madeAt.push(performance.now()); if (madeAt.length > 8) madeAt.shift();
+    alog('new sound system #' + madeCount);
     // (a sound system this slow: Bluetooth headphones in their call mode, the sound poor)
     if (ctx.sampleRate <= 24000 && typeof window !== 'undefined') setTimeout(() => window.dispatchEvent(new Event('stand-audio-callmode')), 0);
     masterGain = ctx.createGain();
@@ -79,6 +105,7 @@ export function getCtx() {
 export function freshSound() {
   // (spoilt by the microphone opening: replaced even while it listens; it is connected again)
   if (!ctx || !stale || (wantSound && !staleByMic) || (micUsers > 0 && !staleByMic) || holding || ctx.state === 'closed') return;
+  if (tooMany() || videoBusy()) return;
   alog('fresh (was stale)');
   stale = false; staleByMic = false;
   const old = ctx; ctx = null;
@@ -237,6 +264,8 @@ function intrStuck() {
   return now - intrAt > 4000 || (endedAt > intrAt && now - endedAt > 1500) || (now - micChangedAt < 6000 && now - intrAt > 900);
 }
 function mayReplace(c, clockStuck = false, force = false) {
+  if (tooMany(force)) { alog('not replaced: too many already'); return false; }
+  if (!force && videoBusy()) return false;
   // (force: started with a tap, and the sound system will not wake: a new one is made at once)
   if (performance.now() - lastReplace < (force ? 1500 : 5000)) return false;
   // (interrupted: a tap asking for sound replaces it; on its own, only once per interruption)
@@ -260,7 +289,7 @@ export function healAudio(reason = '') {
     const inUse = wantSound || micUsers > 0;
     // (never more than one new sound system every few seconds, whatever asks: a storm of them
     // left iOS with no sound at all; and never while recording)
-    if (reason === 'reset' && (holding || performance.now() - lastReplace < 2500)) { reason = 'check'; }
+    if (reason === 'reset' && (holding || performance.now() - lastReplace < 2500 || tooMany() || videoBusy())) { reason = 'check'; }
     if (reason !== 'reset') {
       try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 600))]); } catch {}
       const moving = ctx.state === 'running' && await clockMoves(ctx);
@@ -301,7 +330,7 @@ export function routeChanged(reason = 'route') {
 // Settings › Sound: a new sound system now, by hand
 export function resetSound() {
   alog('reset by hand');
-  lastReplace = -1e9; stale = false;
+  lastReplace = -1e9; stale = false; madeAt.length = 0;   // (by hand: always allowed)
   if (!ctx) { getCtx(); return Promise.resolve(); }
   if (!wantSound && micUsers === 0 && !holding) { try { ctx.close(); } catch {} ctx = null; getCtx(); window.dispatchEvent(new Event('stand-audio-new')); return Promise.resolve(); }
   return healAudio('reset');

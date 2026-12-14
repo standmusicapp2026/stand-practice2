@@ -573,6 +573,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         case "standAudio":
             if body["rest"] as? Bool == true { StandAudioKeeper.shared.rest(recording: { [weak self] in self?.video.isRecording ?? false }); return }
             if body["wake"] as? Bool == true { StandAudioKeeper.shared.wake(); return }
+            if body["keep"] as? Bool == true { StandAudioKeeper.shared.keep(); return }
             standSetSpeakerOverride(body["speaker"] as? Bool ?? false)
         case "standSave":
             files.save(body)
