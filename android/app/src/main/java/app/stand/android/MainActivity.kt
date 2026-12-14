@@ -27,7 +27,16 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONArray
 import org.json.JSONObject
+import android.provider.DocumentsContract
+import androidx.core.content.FileProvider
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import java.io.File
 import java.io.IOException
 
 // Stand on Android: the same web part as on the iPad (index.html, js, css…), in a WebView.
@@ -42,14 +51,22 @@ class MainActivity : Activity() {
     private var pendingMic: PermissionRequest? = null
     private var lastBack = 0L
     private var probed = false
+    private lateinit var standFiles: StandFiles
+    // the folder chosen to bring scores from (its files by their path inside it)
+    private val picked = HashMap<String, Uri>()
+    private val incoming: File get() = File(cacheDir, "incoming").apply { mkdirs() }
+    private val scanOk: Boolean by lazy { GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS }
 
     companion object {
         const val HOST = "appassets.androidplatform.net"
         const val START = "https://$HOST/index.html"
         const val PICK_FILES = 41
         const val ASK_MIC = 42
+        const val PICK_TREE = 43
+        const val PICK_DOCS = 44
+        const val SCAN = 45
         // only the bridges this version has: the page checks for each one before using it
-        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag")
+        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -61,6 +78,8 @@ class MainActivity : Activity() {
         frame.setBackgroundColor(0xFFF3F4F7.toInt())
         frame.addView(web, android.widget.FrameLayout.LayoutParams(-1, -1))
         setContentView(frame)
+        standFiles = StandFiles(this) { f, j -> send(f, j) }
+        standFiles.onShare = { list -> shareFiles(list.map { FileProvider.getUriForFile(this, "$packageName.files", it) }) }
 
         // the system bars never cover Stand's own bars: the page sits between them
         frame.setOnApplyWindowInsetsListener { v, insets ->
@@ -189,7 +208,7 @@ class MainActivity : Activity() {
             (function(){
               if (window.__standAndroid) return; window.__standAndroid = true;
               window.webkit = { messageHandlers: { $handlers } };
-              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build' };
+              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 3, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk };
               window.__standErrs = [];
               window.addEventListener('error', function(e){ try { window.__standErrs.push(String(e.message) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); } catch (x) {} });
               window.addEventListener('unhandledrejection', function(e){ try { window.__standErrs.push('promise: ' + String(e.reason && e.reason.message || e.reason)); } catch (x) {} });
@@ -202,6 +221,20 @@ class MainActivity : Activity() {
         override fun handle(path: String): WebResourceResponse? {
             val rel = path.trimStart('/').ifEmpty { "index.html" }
             if (rel.contains("..")) return null
+            // files Stand reads from outside itself: a folder chosen, a scan, its own backup
+            val dec = { r: String -> r.split('/').joinToString("/") { Uri.decode(it) } }
+            if (rel.startsWith("__picked/") || rel.startsWith("__incoming/") || rel.startsWith("__docs/")) {
+                val inner = dec(rel.substringAfter('/'))
+                val stream = try {
+                    when {
+                        rel.startsWith("__picked/") -> picked[inner]?.let { contentResolver.openInputStream(it) }
+                        rel.startsWith("__incoming/") -> File(incoming, inner).takeIf { it.canonicalPath.startsWith(incoming.canonicalPath) && it.isFile }?.inputStream()
+                        else -> standFiles.openDoc(inner)
+                    }
+                } catch (_: Exception) { null }
+                return if (stream != null) WebResourceResponse(MimeTypeMap.getSingleton().getMimeTypeFromExtension(inner.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream", null, stream)
+                else WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
+            }
             return try {
                 val ext = rel.substringAfterLast('.', "").lowercase()
                 val mime = when (ext) {
@@ -221,6 +254,74 @@ class MainActivity : Activity() {
         }
     }
 
+    // An answer to the page: window.<name>(json), as the iPad's app does
+    private fun send(fn: String, payload: JSONObject) {
+        val js = "window.$fn && window.$fn(" + payload.toString() + ")"
+        runOnUiThread { web.evaluateJavascript(js, null) }
+    }
+
+    private fun shareFiles(uris: List<Uri>) {
+        val i = if (uris.size == 1) Intent(Intent.ACTION_SEND).apply { putExtra(Intent.EXTRA_STREAM, uris[0]) }
+                else Intent(Intent.ACTION_SEND_MULTIPLE).apply { putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris)) }
+        i.type = "*/*"; i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { startActivity(Intent.createChooser(i, null)) } catch (_: ActivityNotFoundException) {}
+    }
+
+    // Google's own document scanner (it finds the page, straightens it and makes it clean)
+    private fun startScan() {
+        val opts = GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        GmsDocumentScanning.getClient(opts).getStartScanIntent(this)
+            .addOnSuccessListener { sender -> try { startIntentSenderForResult(sender, SCAN, null, 0, 0, 0) } catch (_: Exception) {} }
+            .addOnFailureListener { e -> Log.w("Stand", "scanner: " + e.message) }
+    }
+
+    // Every file of the chosen folder (its sub-folders too), listed for the page
+    private fun listTree(tree: Uri) {
+        Thread {
+            picked.clear()
+            val out = JSONArray()
+            val rootId = DocumentsContract.getTreeDocumentId(tree)
+            var name = ""
+            contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, rootId), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: "" }
+            val stack = ArrayDeque<Pair<String, String>>(); stack.add(rootId to "")
+            var seen = 0
+            while (stack.isNotEmpty() && seen < 20000) {
+                val (docId, prefix) = stack.removeLast()
+                val kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+                try {
+                    contentResolver.query(kids, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getString(0); val n = c.getString(1) ?: continue
+                            if (n.startsWith(".")) continue
+                            val rel = if (prefix.isEmpty()) n else "$prefix/$n"
+                            if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) { stack.add(id to rel); continue }
+                            picked[rel] = DocumentsContract.buildDocumentUriUsingTree(tree, id); seen++
+                            out.put(JSONObject().put("rel", rel).put("size", c.getLong(3)).put("mt", c.getLong(4) / 1000.0))
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+            send("standFolder", JSONObject().put("name", name).put("files", out))
+        }.start()
+    }
+    private fun listDocs(uris: List<Uri>) {
+        Thread {
+            picked.clear(); val out = JSONArray()
+            for (u in uris) {
+                var n = "file"; var size = 0L
+                try { contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) { n = it.getString(0) ?: n; size = it.getLong(1) } } } catch (_: Exception) {}
+                var rel = n; var k = 2; while (picked.containsKey(rel)) rel = "${k++}-$n"
+                picked[rel] = u; out.put(JSONObject().put("rel", rel).put("size", size).put("mt", 0))
+            }
+            send("standFolder", JSONObject().put("name", "").put("files", out))
+        }.start()
+    }
+
     // Messages from the page (the same names as on the iPad)
     private inner class Bridge {
         @JavascriptInterface
@@ -238,6 +339,22 @@ class MainActivity : Activity() {
                         else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
                     "standDiag" -> Log.i("Stand", body.toString())
+                    "standSave" -> Thread { standFiles.save(body) }.start().let { }
+                    "standBusy" -> {}
+                    // a folder of scores (from another app, a folder of PDFs, a Stand backup): chosen once
+                    "standPickFolder" -> if (body.optBoolean("files")) {
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf", "image/*", "application/zip", "application/octet-stream"))
+                        }, PICK_DOCS)
+                    } else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_TREE)
+                    // the newest backup, to Google Drive (Android's sheet; Drive is chosen in it)
+                    "standDrive" -> Thread {
+                        val list = standFiles.listUnder(body.optString("folder", "Backup"))
+                        runOnUiThread { if (list.isEmpty()) android.widget.Toast.makeText(this, "There is no backup yet.", android.widget.Toast.LENGTH_LONG).show() else shareFiles(list) }
+                    }.start()
+                    "standScan" -> if (scanOk) startScan()
+                    "standDone" -> body.optString("path").removePrefix("/__incoming/").let { n -> if (n.isNotEmpty() && !n.contains("/")) File(incoming, Uri.decode(n)).delete() }
                 }
             }
         }
@@ -245,6 +362,31 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == PICK_TREE || requestCode == PICK_DOCS) {
+            if (resultCode != RESULT_OK || data == null) { send("standFolder", JSONObject().put("cancelled", true)); return }
+            if (requestCode == PICK_TREE) data.data?.let { listTree(it) } ?: send("standFolder", JSONObject().put("cancelled", true))
+            else {
+                val uris = mutableListOf<Uri>()
+                data.clipData?.let { c -> for (i in 0 until c.itemCount) uris.add(c.getItemAt(i).uri) }
+                if (uris.isEmpty()) data.data?.let { uris.add(it) }
+                listDocs(uris)
+            }
+            return
+        }
+        if (requestCode == SCAN) {
+            val r = if (resultCode == RESULT_OK) GmsDocumentScanningResult.fromActivityResultIntent(data) else null
+            val pages = r?.pages ?: return
+            Thread {
+                val stamp = System.currentTimeMillis(); val paths = JSONArray()
+                pages.forEachIndexed { i, pg ->
+                    val f = File(incoming, "scan-$stamp-${i + 1}-flat.jpg")
+                    try { contentResolver.openInputStream(pg.imageUri)?.use { inp -> f.outputStream().use { inp.copyTo(it) } }; paths.put("/__incoming/" + f.name) } catch (_: Exception) {}
+                }
+                val name = "Scan " + java.text.SimpleDateFormat("d MMM yyyy HH.mm", java.util.Locale.getDefault()).format(java.util.Date()) + ".jpg"
+                if (paths.length() > 0) send("standIncoming", JSONObject().put("paths", paths).put("name", name))
+            }.start()
+            return
+        }
         if (requestCode == PICK_FILES) {
             val cb = fileCallback; fileCallback = null
             if (cb == null) return
