@@ -17655,7 +17655,7 @@ function welBringCard() {
     // (iOS lets Stand into another app's folder only once the person opens it in Files: so first
     // where to tap there, in three short steps, then Files)
     box.innerHTML = `<div class="wl-bcard wl-guide"><b>${tr('In Files')}</b><ol>
-      <li><span>1</span>${tr('Tap On My iPad')}</li>
+      <li><span>1</span>${tr(PHONE ? 'Tap On My iPhone' : 'Tap On My iPad')}</li>
       <li><span>2</span>${tr('Tap the folder with your app’s logo')}</li>
       <li><span>3</span>${tr('Tap Open')}</li></ol>
       <button class="btn primary wl-go" id="wlGoFiles">${tr('Open Files')}</button><button class="wl-link" id="wlCancel">${tr('Cancel')}</button></div>`;
