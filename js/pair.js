@@ -4,7 +4,7 @@
 import { PAIR, pairMode, pairCode, pairWatch, pairList, pairForget, directPeers } from './link.js';
 import { ask } from './dialog.js';
 
-const PHONE_UA = () => /iPhone|iPod/.test(navigator.userAgent);
+const PHONE_UA = () => /iPhone|iPod|Android.+Mobile/.test(navigator.userAgent);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
 let open = null;

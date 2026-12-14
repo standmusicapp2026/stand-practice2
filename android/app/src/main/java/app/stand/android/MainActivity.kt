@@ -1,0 +1,286 @@
+package app.stand.android
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import java.io.IOException
+
+// Stand on Android: the same web part as on the iPad (index.html, js, css…), in a WebView.
+// The files are served from inside the app at https://appassets.androidplatform.net/ (a secure
+// address: the microphone, IndexedDB and modules all work there). What only the device can do
+// (keeping the screen on, turning the screen) comes through a small bridge with the same names
+// the iPad uses (window.webkit.messageHandlers.standX), so the page needs no Android branches.
+class MainActivity : Activity() {
+
+    private lateinit var web: WebView
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingMic: PermissionRequest? = null
+    private var lastBack = 0L
+    private var probed = false
+
+    companion object {
+        const val HOST = "appassets.androidplatform.net"
+        const val START = "https://$HOST/index.html"
+        const val PICK_FILES = 41
+        const val ASK_MIC = 42
+        // only the bridges this version has: the page checks for each one before using it
+        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag")
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this)
+        setContentView(web)
+
+        // the system bars never cover Stand's own bars: the page sits between them
+        web.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                v.setPadding(b.left, b.top, b.right, b.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
+            insets
+        }
+
+        with(web.settings) {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            @Suppress("DEPRECATION")
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = false
+            allowContentAccess = true
+            textZoom = 100                 // (Stand sizes its own text: the system's text size would break the layout)
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            loadWithOverviewMode = false
+            useWideViewPort = true
+            offscreenPreRaster = true
+        }
+        web.overScrollMode = View.OVER_SCROLL_NEVER
+        web.isVerticalScrollBarEnabled = false
+        web.isHorizontalScrollBarEnabled = false
+        web.setBackgroundColor(0xFFF3F4F7.toInt())
+
+        val loader = WebViewAssetLoader.Builder()
+            .setDomain(HOST)
+            .addPathHandler("/", WwwHandler())
+            .build()
+
+        web.addJavascriptInterface(Bridge(), "StandAndroid")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(web, startScript(), setOf("https://$HOST"))
+        }
+
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (request.url.host == HOST) loader.shouldInterceptRequest(request.url) else null
+
+            // links out of Stand open in the browser (or the app they belong to)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (request.url.host == HOST) return false
+                try { startActivity(Intent(Intent.ACTION_VIEW, request.url)) } catch (_: ActivityNotFoundException) {}
+                return true
+            }
+
+            // (an old WebView without the start script: the same script, as early as it can go)
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(startScript(), null)
+            }
+
+            // (test builds started by the build workflow: Stand walks through itself)
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (BuildConfig.DEBUG && intent?.getBooleanExtra("probe", false) == true && !probed) {
+                    probed = true
+                    val js = try { assets.open("probe.js").bufferedReader().readText() } catch (_: IOException) { null }
+                    if (js != null) view.postDelayed({ view.evaluateJavascript(js, null) }, 1500)
+                }
+            }
+
+            // the page's process stopped (memory): Stand opens again, nothing is lost (it is all in IndexedDB)
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                recreate(); return true
+            }
+        }
+
+        web.webChromeClient = object : WebChromeClient() {
+            // the tuner and recording ask for the microphone: Android asks the person once
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    val wantsMic = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    if (!wantsMic) { request.deny(); return@runOnUiThread }
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    } else {
+                        pendingMic = request
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MIC)
+                    }
+                }
+            }
+
+            // "Add scores": the system's file picker (PDFs and pictures, several at once)
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                val types = params.acceptTypes.flatMap { it.split(",") }.map { it.trim() }.filter { it.isNotEmpty() }
+                    .map { if (it.startsWith(".")) MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.drop(1)) ?: "*/*" else it }
+                    .distinct()
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = if (types.size == 1) types[0] else "*/*"
+                    if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                }
+                return try { startActivityForResult(intent, PICK_FILES); true }
+                catch (_: ActivityNotFoundException) { fileCallback = null; false }
+            }
+
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                if (BuildConfig.DEBUG || m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) Log.d("Stand", "${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                return true
+            }
+        }
+
+        if (savedInstanceState != null) web.restoreState(savedInstanceState)
+        else web.loadUrl(START)
+    }
+
+    // What the page sees before anything else runs: what this device can do, and the bridges
+    private fun startScript(): String {
+        val handlers = HANDLERS.joinToString(",") { "$it:{postMessage:function(m){try{StandAndroid.post('$it',JSON.stringify(m===undefined?null:m))}catch(e){}}}" }
+        val v = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
+        @Suppress("DEPRECATION")
+        val build = if (Build.VERSION.SDK_INT >= 28) v?.longVersionCode ?: 0 else (v?.versionCode ?: 0).toLong()
+        return """
+            (function(){
+              if (window.__standAndroid) return; window.__standAndroid = true;
+              window.webkit = { messageHandlers: { $handlers } };
+              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build' };
+              window.__standErrs = [];
+              window.addEventListener('error', function(e){ try { window.__standErrs.push(String(e.message) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); } catch (x) {} });
+              window.addEventListener('unhandledrejection', function(e){ try { window.__standErrs.push('promise: ' + String(e.reason && e.reason.message || e.reason)); } catch (x) {} });
+            })();
+        """.trimIndent()
+    }
+
+    // The page's own files, from the app (assets/www)
+    private inner class WwwHandler : WebViewAssetLoader.PathHandler {
+        override fun handle(path: String): WebResourceResponse? {
+            val rel = path.trimStart('/').ifEmpty { "index.html" }
+            if (rel.contains("..")) return null
+            return try {
+                val ext = rel.substringAfterLast('.', "").lowercase()
+                val mime = when (ext) {
+                    "js", "mjs" -> "text/javascript"; "css" -> "text/css"; "html" -> "text/html"
+                    "json" -> "application/json"; "webmanifest" -> "application/manifest+json"
+                    "svg" -> "image/svg+xml"; "wasm" -> "application/wasm"; "mp3" -> "audio/mpeg"
+                    "bcmap", "pfb" -> "application/octet-stream"
+                    else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                }
+                val enc = if (mime.startsWith("text/") || mime.endsWith("json") || mime.endsWith("javascript")) "utf-8" else null
+                WebResourceResponse(mime, enc, assets.open("www/$rel")).apply {
+                    responseHeaders = mapOf("Cache-Control" to "no-cache", "Access-Control-Allow-Origin" to "*")
+                }
+            } catch (_: IOException) {
+                WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
+            }
+        }
+    }
+
+    // Messages from the page (the same names as on the iPad)
+    private inner class Bridge {
+        @JavascriptInterface
+        fun post(name: String, json: String?) {
+            val body = try { if (json.isNullOrEmpty() || json == "null") JSONObject() else JSONObject(json) } catch (_: Exception) { JSONObject() }
+            runOnUiThread {
+                when (name) {
+                    // the screen stays on while playing (the page says when nothing is going on)
+                    "standAwake" -> if (body.optBoolean("on", true)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    // "landscape" keeps Stand sideways, "portrait" upright, "auto" follows the device
+                    "standOrientation" -> requestedOrientation = when (body.optString("lock")) {
+                        "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                    "standDiag" -> Log.i("Stand", body.toString())
+                }
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == PICK_FILES) {
+            val cb = fileCallback; fileCallback = null
+            if (cb == null) return
+            if (resultCode != RESULT_OK || data == null) { cb.onReceiveValue(null); return }
+            val uris = mutableListOf<Uri>()
+            data.clipData?.let { c -> for (i in 0 until c.itemCount) uris.add(c.getItemAt(i).uri) }
+            if (uris.isEmpty()) data.data?.let { uris.add(it) }
+            cb.onReceiveValue(uris.toTypedArray())
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == ASK_MIC) {
+            val req = pendingMic; pendingMic = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) req?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            else req?.deny()
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    // Back: closes what is open in Stand (as Esc does); twice in a row at the library leaves Stand
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBack < 600) { moveTaskToBack(true); return }
+        lastBack = now
+        web.evaluateJavascript("(function(){var e=new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true});(document.activeElement||document).dispatchEvent(e);return 1})()", null)
+    }
+
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        web.saveState(outState)
+    }
+
+    override fun onDestroy() {
+        web.destroy()
+        super.onDestroy()
+    }
+}
