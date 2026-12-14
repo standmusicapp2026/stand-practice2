@@ -154,6 +154,7 @@ export function rotateDoc(doc, rot) {
       tmp.width = tmp.height = 0;
     },
     pixHas: (i, w, h) => (deg(i) || !doc.pixHas ? Promise.resolve(true) : doc.pixHas(i, w, h)),
+    prepare: () => (doc.prepare ? doc.prepare() : Promise.resolve(true)),
     music: (i, w, h) => (deg(i) || !doc.music ? Promise.resolve(null) : doc.music(i, w, h)),
     renderView: (i, canvas, view, w, h, opts) => (deg(i) || !doc.renderView ? Promise.resolve(false) : doc.renderView(i, canvas, view, w, h, opts)),
     destroy: () => doc.destroy(),
@@ -170,6 +171,8 @@ async function openJoined(file, known) {
       pages: at.length, sizes: parts.flatMap((d) => d.sizes), pdf: own.pdf, ownPages: own.pages,
       render(i, canvas, w, h, opts) { const [k, j] = at[i]; return parts[k].render(j, canvas, w, h, opts); },
       music(i, w, h) { const [k, j] = at[i]; return parts[k].music ? parts[k].music(j, w, h) : Promise.resolve(null); },
+      // (a score made of several files: each one made ready)
+      async prepare() { let ok = true; for (const p of parts) if (p.prepare) ok = (await p.prepare()) && ok; return ok; },
       pixHas: (i, w, h) => { const [k, j] = at[i]; return parts[k].pixHas ? parts[k].pixHas(j, w, h) : Promise.resolve(true); },
       renderView(i, canvas, view, w, h, opts) { const [k, j] = at[i]; return parts[k].renderView ? parts[k].renderView(j, canvas, view, w, h, opts) : Promise.resolve(false); },
       destroy() { for (const d of parts) try { d.destroy(); } catch {} },
@@ -244,7 +247,7 @@ async function openDocumentOne(file, known) {
     // never draws two of its pages at once either)
     let heavy = !!(fid && HEAVY.fids.has(fid)), gone = false, lightening = false, lightHave = null, cur = 0;
     const lightOk = new Set(), pixOk = new Set();
-    const lightenAll = async () => {
+    const lightenAll = async (quick = false) => {
       if (lightening || !fid || gone || HEAVY.lightening.has(fid)) return; lightening = true; HEAVY.lightening.add(fid);
       try {
         lightHave = lightHave || await lightKeys(fid);
@@ -255,7 +258,7 @@ async function openDocumentOne(file, known) {
           // (and only once Stand has drawn nothing for a while: slipped in between the pages being drawn
           // ahead, it was stopped each time and the work thrown away, and the next pages came late)
           const busyNow = () => HEAVY.active > 0 || globalThis.__busyUntil > performance.now() || (globalThis.__rqBusy && globalThis.__rqBusy());
-          for (let w8 = 0, quiet = 0; quiet < 6 && w8 < 1200 && !gone; w8++) { await new Promise((r) => setTimeout(r, 250)); quiet = busyNow() ? 0 : quiet + 1; }
+          for (let w8 = 0, quiet = 0; quiet < (quick ? 1 : 6) && w8 < 1200 && !gone; w8++) { await new Promise((r) => setTimeout(r, quick ? 60 : 250)); quiet = busyNow() ? 0 : quiet + 1; }
           if (gone) break;
           const pg = await pdf.getPage(k + 1); const v1 = pg.getViewport({ scale: 1 });
           const sc = LIGHT_LONG / Math.max(v1.width, v1.height);
@@ -271,7 +274,7 @@ async function openDocumentOne(file, known) {
           const b = ok && !looksBlack(c) && !looksBlank(c) ? await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86)) : null;
           c.width = c.height = 0; pg.cleanup();
           if (b && !gone) { await lightPut(fid, k, b); lightHave.add(k); }
-          await new Promise((r) => setTimeout(r, 300));
+          await new Promise((r) => setTimeout(r, quick ? 40 : 300));
         }
       } catch {} finally { lightening = false; HEAVY.lightening.delete(fid); }
     };
@@ -417,6 +420,16 @@ async function openDocumentOne(file, known) {
         const out = await new Promise((r) => t.toBlob(r, 'image/jpeg', 0.82)); t.width = t.height = 0;
         pg.cleanup();
         return out;
+      },
+      // Made ready right after it is brought in, while the library is looked at: a scan's pages all
+      // get their light copy, so the first opening is as quick as a score already played (true when
+      // done, or nothing to do)
+      async prepare() {
+        if (!fid || !scanLike || gone) return true;
+        lightHave = lightHave || await lightKeys(fid);
+        if (lightHave.size >= pdf.numPages) return true;
+        await lightenAll(true);
+        return !gone && lightHave.size >= pdf.numPages;
       },
       pixHas: (i, w, h) => { const W = Math.round(w), H = Math.round(h); return fid && W * H <= PIX_MAX ? pixHas(`${fid}|${i}|${W}x${H}`) : Promise.resolve(true); },
       // Zoomed in: just the part on screen, drawn from the PDF itself at the screen's sharpness. (Not
