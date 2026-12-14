@@ -17734,6 +17734,8 @@ function welWheel(ul, list, onPick) {
 
 function showWelcome() {
   const w = $('#welcome'); w.hidden = false; w.classList.toggle('phone', PHONE);
+  // (the welcome is always in the light look, the same for everyone; Stand's own look comes back after)
+  document.documentElement.dataset.theme = 'light'; document.documentElement.style.colorScheme = 'light';
   const again = !!S.welcomed;
   // what you play: every instrument, in Stand's own order (the common ones first), Other last
   const keys = Object.keys(INSTRUMENTS);
@@ -17803,7 +17805,7 @@ function showWelcome() {
   const done = () => {
     setInstrument(inst); if (inst === 'other') setOtherName($('#wlOtherIn').value || '');
     S.tools = chosen; S.toolsSeen = TOOLS.map(([k]) => k); S.toolsStudy = true; S.welcomed = true; saveSettings(); applyTools();
-    w.hidden = true; welTicksOff(); WEL.mode = null; globalThis.__welFolder = null; globalThis.__brStep = null;
+    w.hidden = true; document.documentElement.style.colorScheme = ''; applyAppearance(); welTicksOff(); WEL.mode = null; globalThis.__welFolder = null; globalThis.__brStep = null;
     try { WEL.audio && WEL.audio.pause(); } catch (e) {}
   };
   const finish = () => {
