@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private var lastBack = 0L
     private var probed = false
     private lateinit var standFiles: StandFiles
+    private val saveQueue = java.util.concurrent.Executors.newSingleThreadExecutor()
     // the folder chosen to bring scores from (its files by their path inside it)
     private val picked = HashMap<String, Uri>()
     private val incoming: File get() = File(cacheDir, "incoming").apply { mkdirs() }
@@ -339,7 +340,8 @@ class MainActivity : Activity() {
                         else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
                     "standDiag" -> Log.i("Stand", body.toString())
-                    "standSave" -> Thread { standFiles.save(body) }.start().let { }
+                    // (one after another, in order: a piece never arrives before its file is begun)
+                    "standSave" -> saveQueue.execute { standFiles.save(body) }
                     "standBusy" -> {}
                     // a folder of scores (from another app, a folder of PDFs, a Stand backup): chosen once
                     "standPickFolder" -> if (body.optBoolean("files")) {
