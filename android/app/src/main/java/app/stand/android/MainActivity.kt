@@ -351,7 +351,7 @@ class MainActivity : Activity() {
                     // the newest backup, to Google Drive (Android's sheet; Drive is chosen in it)
                     "standDrive" -> Thread {
                         val list = standFiles.listUnder(body.optString("folder", "Backup"))
-                        runOnUiThread { if (list.isEmpty()) android.widget.Toast.makeText(this, "There is no backup yet.", android.widget.Toast.LENGTH_LONG).show() else shareFiles(list) }
+                        runOnUiThread { if (list.isEmpty()) android.widget.Toast.makeText(this@MainActivity, "There is no backup yet.", android.widget.Toast.LENGTH_LONG).show() else shareFiles(list) }
                     }.start()
                     "standScan" -> if (scanOk) startScan()
                     "standDone" -> body.optString("path").removePrefix("/__incoming/").let { n -> if (n.isNotEmpty() && !n.contains("/")) File(incoming, Uri.decode(n)).delete() }
