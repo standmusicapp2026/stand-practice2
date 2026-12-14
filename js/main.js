@@ -1250,6 +1250,7 @@ async function bringItems(items, app, opts = {}) {
       if (have.has(sig) || skip(it)) { same++; continue; }
       const name = it.rel.split('/').pop();
       toast(`Bringing in ${done} of ${todo.length}: ${niceTitle(name)}…`, 120000);
+      globalThis.__brStep?.(done, todo.length, it.rel);
       try {
         if (it.pages) {
           const blobs = [];
@@ -1388,6 +1389,10 @@ async function bringArchive(file, opt = {}) {
 }
 // the folder chosen in Files (the iPad app lists it; its files are read from where they are)
 window.standFolder = async (msg) => {
+  if (globalThis.__welFolder && globalThis.__welFolder(msg)) return;   // (the welcome shows it first)
+  return standFolderIn(msg);
+};
+async function standFolderIn(msg) {
   if (!msg || msg.cancelled) return;
   const files = msg.files || [];
   const enc = (rel) => rel.split('/').map(encodeURIComponent).join('/');
@@ -1421,7 +1426,7 @@ window.standFolder = async (msg) => {
   if (plain.length) await bringItems(plain, msg.name || '');
   for (const z of otherZips) { const fz = typeof z === 'string' ? await get(z).then((b) => b && new File([b], z.split('/').pop())) : z; if (fz) await bringArchive(fz); }
   if (!plain.length && !otherZips.length) toast('There are no PDFs or pictures of scores in that folder.', 5000);
-};
+}
 $('#brFolder')?.addEventListener('click', () => {
   const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
   if (h && (window.standCaps || {}).folders) { h.postMessage({}); toast('Open the folder, then tap Open at the top right (or Select, the folders, Open).', 9000); }
@@ -17464,62 +17469,250 @@ $('#tourAgain').addEventListener('click', () => {
 // "Show the welcome again": the first-launch pages, seen again without reinstalling. Nothing in the
 // library, the markings or the settings changes; the instrument and tools shown are the ones in use.
 $('#welcomeAgain')?.addEventListener('click', () => { hidePanel(); setTimeout(showWelcome, 200); });
+// ---- The welcome (first launch, or "Show the welcome again") ----
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Stand's mark draws itself in time with one soft sound; then three calm pages: what you play
+// (a wheel), the home screen's tools (all there to begin with), and bringing your scores in from
+// another app (iPad). Nothing is decided for you that you can't change later in Settings.
+const WEL = { audio: null, ac: null, tickBuf: null, lastTick: 0, mode: null };
+function welTicksOn() {
+  if (WEL.ac) return;
+  try {
+    WEL.ac = new (window.AudioContext || window.webkitAudioContext)();
+    const sr = WEL.ac.sampleRate, n = Math.round(sr * 0.03), b = WEL.ac.createBuffer(1, n, sr), d = b.getChannelData(0);
+    let lp = 0;
+    // a soft, low wooden "tk"
+    for (let i = 0; i < n; i++) { const t = i / sr; lp += 0.35 * ((Math.random() * 2 - 1) - lp); d[i] = (0.35 * Math.sin(2 * Math.PI * 1150 * t) * Math.exp(-t * 420) + 0.45 * Math.sin(2 * Math.PI * 560 * t) * Math.exp(-t * 300) + 0.08 * lp * Math.exp(-t * 1400)) * Math.min(1, i / 30); }
+    WEL.tickBuf = b;
+  } catch (e) { WEL.ac = null; }
+}
+function welTick() {
+  const ac = WEL.ac; if (!ac || !WEL.tickBuf) return;
+  if (ac.state === 'suspended') ac.resume().catch(() => {});
+  const now = performance.now(), dt = now - WEL.lastTick; WEL.lastTick = now;
+  if (dt < 35) return;                                       // a fast spin: not every name, or it buzzes
+  const fast = clamp((140 - dt) / 110, 0, 1);
+  const src = ac.createBufferSource(), g = ac.createGain();
+  src.buffer = WEL.tickBuf; src.playbackRate.value = 1 + fast * 0.08 + (Math.random() - 0.5) * 0.03;
+  g.gain.value = 0.2 - fast * 0.09;
+  src.connect(g); g.connect(ac.destination); src.start();
+}
+function welTicksOff() { try { WEL.ac && WEL.ac.close(); } catch (e) {} WEL.ac = null; WEL.tickBuf = null; }
+
+// the opening: the stand rises during the breath; the five lines and the word land on the "tac"
+// (0.90 s into the sound), a few ms later for the speaker's own delay. The picture follows the
+// sound's own clock, so a late start of the sound never puts them out of step.
+const WEL_HIT = 935;
+function welLogo(onDone) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const logo = $('#wlLogo'), word = $('#wlWord');
+  const ease = 'cubic-bezier(.22,.7,.2,1)';
+  const opt = (d, delay, e = ease) => ({ duration: reduce ? 1 : d, delay: reduce ? 0 : delay, fill: 'forwards', easing: e });
+  logo.getAnimations({ subtree: true }).forEach((a) => a.cancel()); word.getAnimations().forEach((a) => a.cancel());
+  const strokes = [...logo.querySelectorAll('.wl-leg, .wl-pole')];
+  strokes.forEach((p) => { const L = p.getTotalLength(); p.style.strokeDasharray = L; p.style.strokeDashoffset = L; });
+  const run = () => {
+    const tile = logo.querySelector('.wl-tileg'); tile.style.transformBox = 'fill-box'; tile.style.transformOrigin = 'center';
+    tile.animate([{ transform: 'scale(.95)' }, { transform: 'scale(1)' }], opt(650, 0));
+    logo.querySelectorAll('.wl-leg').forEach((p) => p.animate([{ strokeDashoffset: p.getTotalLength(), opacity: 1 }, { strokeDashoffset: 0, opacity: 1 }], opt(380, 150)));
+    const pole = logo.querySelector('.wl-pole'); pole.animate([{ strokeDashoffset: pole.getTotalLength(), opacity: 1 }, { strokeDashoffset: 0, opacity: 1 }], opt(420, 330));
+    logo.querySelectorAll('.wl-ln').forEach((l) => l.animate([{ transform: 'translateY(-150px)', opacity: 0 }, { transform: 'translateY(-60px)', opacity: 1, offset: 0.45 }, { transform: 'translateY(0)', opacity: 1 }], opt(360, WEL_HIT - 360, 'cubic-bezier(.55,0,.85,.35)')));
+    logo.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.035)', offset: 0.25 }, { transform: 'scale(1)' }], opt(420, WEL_HIT, 'ease-out'));
+    word.animate([{ opacity: 0, transform: 'translateY(10px)', letterSpacing: '.14em' }, { opacity: 1, transform: 'translateY(0)', letterSpacing: '.02em' }], opt(900, WEL_HIT, 'cubic-bezier(.2,.8,.2,1)'));
+    return [...logo.getAnimations({ subtree: true }), ...word.getAnimations()];
+  };
+  let started = false;
+  const finish = () => setTimeout(onDone, reduce ? 500 : 2900);
+  const free = () => { if (started) return; started = true; run(); finish(); };
+  const lock = () => {
+    if (started) return; started = true;
+    const anims = run(); anims.forEach((a) => a.pause());
+    let lastA = -1, lastNow = 0;
+    const step = () => {
+      const a = WEL.audio, now = performance.now(), at = a.currentTime;
+      if (at !== lastA) { lastA = at; lastNow = now; }
+      const t = (at + (now - lastNow) / 1000) * 1000;      // smooth between the sound clock's steps
+      anims.forEach((x) => { x.currentTime = t; });
+      if (!a.paused && t < 2600) requestAnimationFrame(step); else anims.forEach((x) => x.play());
+    };
+    requestAnimationFrame(step); finish();
+  };
+  if (reduce) { free(); return; }
+  try {
+    const a = WEL.audio || (WEL.audio = new Audio('img/welcome/intro.mp3'));
+    a.currentTime = 0;
+    const wait = () => { if (started) return; if (a.currentTime > 0) lock(); else requestAnimationFrame(wait); };
+    const p = a.play(); if (p && p.then) p.then(wait, free); else wait();
+  } catch (e) { free(); }
+  setTimeout(free, 450);                                    // a sound slow to start: the picture doesn't wait long
+}
+
 function showWelcome() {
   const w = $('#welcome'); w.hidden = false; w.classList.toggle('phone', PHONE);
-  const sel = $('#welInst'); sel.textContent = '';
-  // (nothing is chosen for you: the list starts on "Choose your instrument")
-  { const o = el('option', '', 'Choose your instrument'); o.value = ''; o.disabled = true; sel.append(o); }
-  fillInstrumentOptions(sel);
-  sel.value = S.welcomed && S.instrument ? S.instrument : '';
-  const again = !!(S.welcomed && Array.isArray(S.tools));
-  let chosen = again ? [...S.tools] : toolsFor(sel.value || 'other'), touched = again;
-  const NAMES = Object.fromEntries(TOOLS.map(([k, v]) => [k, tr(v)]));
-  // the tools are a sensible set for the instrument; shown as a short line, opened to change them
-  const sum = () => { const n = chosen.length; $('#welToolsSum').textContent = n ? (n <= 2 ? chosen.map((k) => NAMES[k]).join(', ') : `${NAMES[chosen[0]]}, ${NAMES[chosen[1]]} and ${n - 2} more`) : 'None'; };
-  const draw = () => { toolChips($('#welTools'), () => chosen, (v) => { chosen = v; touched = true; sum(); }); sum(); };
-  sel.onchange = () => { sel.classList.toggle('empty', !sel.value); if (!touched) chosen = toolsFor(sel.value || 'other'); draw(); };
-  sel.classList.toggle('empty', !sel.value);
-  draw();
-  $('#welTools').hidden = true; $('#welToolsBtn').setAttribute('aria-expanded', 'false');
-  $('#welToolsBtn').onclick = () => { const open = $('#welTools').hidden; $('#welTools').hidden = !open; $('#welToolsBtn').setAttribute('aria-expanded', String(open)); };
-  // three calm pages: hello, what it does, your instrument
-  const pages = $$('#welcome .wel-page'); let step = 0;
+  const again = !!S.welcomed;
+  // what you play: every instrument, in Stand's own order (the common ones first), Other last
+  const keys = Object.keys(INSTRUMENTS);
+  const sel = $('#welInst'); sel.textContent = ''; fillInstrumentOptions(sel);
+  let inst = again && S.instrument && INSTRUMENTS[S.instrument] ? S.instrument : keys[0];
+  let chosen = again && Array.isArray(S.tools) ? [...S.tools] : TOOLS.map(([k]) => k);
+  const ul = $('#wlWheel'); ul.textContent = '';
+  for (const k of keys) { const li = el('li', '', tr(INSTRUMENTS[k].label)); li.dataset.k = k; ul.append(li); }
+  const items = [...ul.children];
+  const centred = () => { const mid = ul.scrollTop + ul.clientHeight / 2; let best = 0, d = 1e9; items.forEach((li, i) => { const c = li.offsetTop + li.offsetHeight / 2, dd = Math.abs(c - mid); if (dd < d) { d = dd; best = i; } }); return best; };
+  let lastIdx = -1, raf = 0;
+  const mark = (sound = true) => {
+    const i = centred(); if (i === lastIdx) return;
+    if (lastIdx >= 0 && sound) welTick();
+    lastIdx = i; items.forEach((li, k) => li.classList.toggle('on', k === i));
+    inst = items[i].dataset.k; sel.value = inst;
+    $('#wlOther').classList.toggle('show', inst === 'other');
+  };
+  const scrollTo = (k, smooth) => { const li = items.find((x) => x.dataset.k === k) || items[0]; ul.scrollTo({ top: li.offsetTop - ul.clientHeight / 2 + li.offsetHeight / 2, behavior: smooth ? 'smooth' : 'auto' }); };
+  ul.onscroll = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => mark()); };
+  items.forEach((li) => li.onclick = () => scrollTo(li.dataset.k, true));
+  sel.onchange = () => { if (sel.value) scrollTo(sel.value, false); };   // (tests, and keyboards)
+  $('#wlOtherIn').value = S.otherName || '';
+  // the home screen's tools, each as the home screen shows it, all one size
+  const hs = $('#wlHs');
+  const drawTools = () => {
+    hs.textContent = '';
+    for (const [k, label] of TOOLS) {
+      const b = el('button'); b.dataset.t = k; b.type = 'button';
+      const src = document.querySelector(`.tile[data-tile="${k}"] svg use`);
+      if (k === 'record') b.append(el('span', 'rec-dot'));
+      else b.insertAdjacentHTML('beforeend', `<svg><use href="${src ? src.getAttribute('href') : '#i-video'}"/></svg>`);
+      b.append(el('span', '', tr(label)));
+      const sync = () => { const on = chosen.includes(k); b.classList.toggle('off', !on); b.setAttribute('aria-pressed', String(on)); };
+      b.onclick = () => { chosen = chosen.includes(k) ? chosen.filter((x) => x !== k) : [...chosen, k]; sync(); count(); };
+      sync(); hs.append(b);
+    }
+    count();
+  };
+  const count = () => { const off = TOOLS.length - TOOLS.filter(([k]) => chosen.includes(k)).length; $('#wlCount').textContent = off ? `${off} ${tr('under More · tap again to bring back')}` : tr('Tap a tool to move it under More'); };
+  drawTools();
+  // pages: what you play, your tools, and (on the iPad) your scores
+  const pages = $$('#welcome .wl-page').filter((p) => !(PHONE && p.classList.contains('wl-bring')));
+  $$('#welcome .wl-page').forEach((p) => { p.hidden = !pages.includes(p); });
+  $('#wlDots').innerHTML = pages.map(() => '<i></i>').join('');
+  let step = 0;
   const go = (n) => {
     step = clamp(n, 0, pages.length - 1); w.dataset.step = step;
-    pages.forEach((p, i) => { p.classList.toggle('on', i === step); p.classList.toggle('gone', i < step); });
-    $('#welNext').hidden = step === pages.length - 1; $('#welGo').hidden = step !== pages.length - 1;
-    $('#welNext').textContent = tr(step === 0 ? 'Get started' : 'Continue');
-    setTimeout(() => { const f = step === pages.length - 1 ? sel : $('#welNext'); if (document.activeElement && document.activeElement !== document.body && w.contains(document.activeElement)) f.focus({ preventScroll: true }); }, 60);
+    pages.forEach((p, i) => p.classList.toggle('on', i === step));
+    $$('#wlDots i').forEach((d, i) => d.classList.toggle('on', i === step));
+    $('#welNext').textContent = tr(step === pages.length - 1 ? 'Start' : 'Continue');
+    { const p = tr('Previous'); $('#welBack').textContent = p === 'Previous' ? 'Back' : p; }   // ("Back" alone is the camera's, in the translations)
+    $('#wlSkip').style.visibility = step === pages.length - 1 ? 'hidden' : 'visible';
+    if (step === 0) requestAnimationFrame(() => mark(false));
   };
-  go(0);
-  $('#welNext').onclick = () => go(step + 1);
-  $('#welBack').onclick = () => go(step - 1);
-  w.onkeydown = (e) => { if (e.key === 'Escape' && step) { e.preventDefault(); go(step - 1); } };
-  // a swipe moves between the pages, as on a new iPhone
-  let sx = null, sy = 0;
-  // (touches as touches: a scrolling page cancels a pointer, never a touch)
-  // (and a tap anywhere on a page that is not a button, a list or a choice goes on to the next page)
-  let tapOk = false;
-  const sStart = (x, y, t) => { sx = t.closest('select, .chips, .tool-grid') ? null : x; sy = y; tapOk = !t.closest('button, select, input, label, a, textarea, .chips, .tool-grid, #welTools'); };
-  const sEnd = (x, y) => { if (sx == null) return; const dx = x - sx, dy = y - sy; sx = null;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(step + (dx < 0 ? 1 : -1));
-    else if (tapOk && Math.hypot(dx, dy) < 12 && step < pages.length - 1) go(step + 1); };
-  w.ontouchstart = (e) => { const t = e.touches[0]; if (e.touches.length === 1) sStart(t.clientX, t.clientY, e.target); else sx = null; };
-  w.ontouchend = (e) => { const t = e.changedTouches[0]; if (t) sEnd(t.clientX, t.clientY); };
-  w.onpointerdown = (e) => { if (e.pointerType === 'mouse') sStart(e.clientX, e.clientY, e.target); };
-  w.onpointerup = (e) => { if (e.pointerType === 'mouse') sEnd(e.clientX, e.clientY); };
-  const done = () => { setInstrument(sel.value || 'other'); S.tools = chosen; S.toolsSeen = TOOLS.map(([k]) => k); S.welcomed = true; saveSettings(); applyTools(); w.hidden = true; };
-  $('#welGo').onclick = () => {
+  const done = () => {
+    setInstrument(inst); if (inst === 'other') setOtherName($('#wlOtherIn').value || '');
+    S.tools = chosen; S.toolsSeen = TOOLS.map(([k]) => k); S.toolsStudy = true; S.welcomed = true; saveSettings(); applyTools();
+    w.hidden = true; welTicksOff(); WEL.mode = null; globalThis.__welFolder = null; globalThis.__brStep = null;
+    try { WEL.audio && WEL.audio.pause(); } catch (e) {}
+  };
+  const finish = () => {
     done();
     if (PHONE) { if (!S.phoneToured) setTimeout(() => startTour({ phone: true, skipFirst: true, onDone: () => { S.phoneToured = true; saveSettings(); } }), 250); }
     else if (!S.toured) setTimeout(() => startTour({ skipFirst: true, onDone: () => { S.toured = true; saveSettings(); } }), 250);
   };
+  $('#welNext').onclick = () => (step < pages.length - 1 ? go(step + 1) : finish());
+  $('#welBack').onclick = () => go(step - 1);
+  $('#wlSkip').onclick = finish;
+  $('#welGo').onclick = finish;
   $('#welRestore').onclick = () => { done(); if (!restoreNow()) { showPanel('backup'); $('#bkFiles').hidden = true; renderBackup(); } };
-  // the first score, straight from here (the tour waits for another time: it would cover the picker)
-  $('#welFiles').onclick = () => { done(); };
-  $('#welScan').onclick = () => { done(); $('#scanBtn').click(); };
-  $('#welFind').onclick = () => { done(); document.querySelector('[data-goto="find"]')?.click(); };
-  $('#welBring').onclick = () => { done(); bringNow(); };
+  w.onkeydown = (e) => { if (e.target.closest('input')) return; if (e.key === 'Escape' && step) { e.preventDefault(); go(step - 1); } if (e.key === 'ArrowRight') go(step + 1); if (e.key === 'ArrowLeft') go(step - 1); };
+  // a swipe moves between the pages (not on the wheel, a tool or a card)
+  let sx = null, sy = 0;
+  w.ontouchstart = (e) => { const t = e.touches[0]; sx = e.touches.length === 1 && !e.target.closest('.wl-wheel, button, input') ? t.clientX : null; sy = t.clientY; };
+  w.ontouchend = (e) => { const t = e.changedTouches[0]; if (sx == null || !t) return; const dx = t.clientX - sx, dy = t.clientY - sy; sx = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(step + (dx < 0 ? 1 : -1)); };
+  welBringCard();
+  // first the mark, then the pages
+  const open = $('#wlOpen'), main = $('#wlMain');
+  open.classList.remove('off'); main.classList.remove('on');
+  welTicksOn();
+  go(0);
+  welLogo(() => { open.classList.add('off'); main.classList.add('on'); go(0); requestAnimationFrame(() => { scrollTo(inst, false); lastIdx = -1; mark(false); }); });
+  w.__skipIntro = () => { open.classList.add('off'); main.classList.add('on'); scrollTo(inst, false); lastIdx = -1; mark(false); };   // (tests)
+}
+
+// ---- Bringing your scores, from the welcome ----
+// Tap the card: Files opens where the iPad keeps other apps' folders; open the other app's folder
+// and Stand checks it, shows what it found, and brings it across when you tap it. Or choose the
+// scores one by one. (Without the Stand app, the card opens the usual Bring your library panel.)
+const WEL_TILE = '<span class="wl-libtile"><svg viewBox="0 0 24 24"><path d="M7 6h10M7 10h10M7 14h6" stroke="#fff" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></span>';
+const WEL_RING = (cls = '') => `<svg class="wl-ring ${cls}" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" class="trk"/><circle cx="24" cy="24" r="20" class="arc"/><path d="M15 25l6 6 12-13" class="ck"/></svg>`;
+function welPicker() { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder; return h && (window.standCaps || {}).pickAny ? h : null; }
+function welBringCard() {
+  const box = $('#wlBox'); if (!box) return;
+  WEL.mode = null; globalThis.__welFolder = welFolder; globalThis.__brStep = null;
+  box.innerHTML = `<button class="wl-card" id="wlBring"><span class="wl-xfer" aria-hidden="true"><span class="wl-app wl-oapp"><i></i><i></i><i></i></span><span class="wl-path"></span><img class="wl-app" src="icons/icon-512.png" alt=""></span><b>${tr('Bring your scores')}</b><span>${tr('From another app, folders and all')}</span></button>`;
+  $('#wlBring').onclick = () => {
+    const h = welPicker();
+    if (!h) { $('#welGo').click(); setTimeout(bringNow, 300); return; }
+    WEL.mode = 'lib';
+    box.innerHTML = `<div class="wl-bcard">${WEL_RING()}<b>${tr('Choose the other app’s folder')}</b><span>${tr('In Files, open its folder, then tap Open.')}</span><button class="wl-link" id="wlCancel">${tr('Cancel')}</button></div>`;
+    box.querySelector('.arc').classList.add('spin'); $('#wlCancel').onclick = welBringCard;
+    h.postMessage({ any: true, start: 'ipad' });
+  };
+}
+function welFolder(msg) {
+  if ($('#welcome').hidden || !WEL.mode) return false;
+  if (!msg || msg.cancelled) { welBringCard(); return true; }
+  const box = $('#wlBox');
+  if (WEL.mode === 'files') { welMove(msg, tr('your scores')); return true; }
+  // checking what is in the folder
+  box.innerHTML = `<div class="wl-bcard">${WEL_RING()}<b>${tr('Looking for your scores…')}</b><span>${esc(msg.name || '')}</span></div>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => box.querySelector('.arc')?.classList.add('full')));
+  const files = msg.files || [];
+  const scores = files.filter((f) => isPdfRel(f.rel) || isImgRel(f.rel) || /\.(4sc|4ss)$/i.test(f.rel));
+  const others = files.filter((f) => /\.(zip|4sb|standbackup)$/i.test(f.rel));
+  const folders = new Set(scores.map((f) => f.rel.includes('/') ? f.rel.slice(0, f.rel.lastIndexOf('/')) : '').filter(Boolean));
+  const name = msg.name || tr('Your library');
+  setTimeout(() => {
+    box.querySelector('.ck')?.classList.add('on');
+    setTimeout(() => {
+      if (!scores.length && !others.length) {
+        box.innerHTML = `<div class="wl-bcard">${WEL_RING()}<b>${tr('No scores in that folder')}</b><span>${tr('Open the other app’s folder itself, then tap Open.')}</span><button class="wl-one" id="wlAgain">${tr('Choose again')}</button></div>`;
+        $('#wlAgain').onclick = () => { welBringCard(); $('#wlBring').click(); };
+        return;
+      }
+      const n = scores.length, line = n ? `${n} ${tr(n === 1 ? 'score' : 'scores')}${folders.size ? ` · ${folders.size} ${tr(folders.size === 1 ? 'folder' : 'folders')}` : ''}` : tr('A library to open');
+      box.innerHTML = `<div class="wl-bcard"><b>${tr('Found on this iPad')}</b><button class="wl-lib" id="wlLib">${WEL_TILE}<span class="l1">${esc(name)}</span><span class="l2">${line}</span></button><span>${tr('Tap it to bring it in')}</span></div>
+        <button class="wl-one" id="wlOne"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z M14 3v4h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>${tr('Choose scores one by one')}</button>`;
+      $('#wlLib').onclick = () => welMove(msg, name, n);
+      $('#wlOne').onclick = welOneByOne;
+    }, 500);
+  }, 1000);
+  return true;
+}
+function welOneByOne() {
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standPickFolder;
+  WEL.mode = 'files';
+  if (h && (window.standCaps || {}).pickFiles) h.postMessage({ files: true }); else $('#importInput').click();
+}
+async function welMove(msg, name, total = 0) {
+  const box = $('#wlBox'); WEL.mode = 'moving';
+  box.innerHTML = `<div class="wl-bcard"><div class="wl-stage">${WEL_TILE}<div class="wl-lane" id="wlLane"></div><img src="icons/icon-512.png" alt=""></div>
+    <b>${tr('Bringing')} ${esc(name)}…</b><div class="wl-num"><b id="wlN">0</b>${total ? ` ${tr('of')} ${total}` : ''} ${tr('scores')}</div><div class="wl-folds" id="wlFolds"></div></div>`;
+  const lane = $('#wlLane'), seen = new Set();
+  const fly = () => { if (!lane.isConnected) return; const e = el('i', 'wl-sheet'); e.style.setProperty('--h', (Math.random() * 26 - 13).toFixed(0) + 'px'); lane.append(e); setTimeout(() => e.remove(), 900); };
+  // a little life before the first score is read
+  const idle = setInterval(fly, 420); fly();
+  let last = 0;
+  globalThis.__brStep = (d, t, rel) => {
+    last = d; const n = $('#wlN'); if (n) n.textContent = d;
+    fly();
+    const top = rel && rel.includes('/') ? rel.split('/').slice(-2, -1)[0] : '';
+    if (top && !seen.has(top) && seen.size < 12) { seen.add(top); $('#wlFolds')?.append(el('span', '', top)); }
+  };
+  let r = null;
+  try { r = await standFolderIn(msg); } catch (e) { console.error(e); }
+  clearInterval(idle); globalThis.__brStep = null;
+  if ($('#welcome').hidden) return;
+  WEL.mode = null;
+  const n = last;
+  box.innerHTML = `<div class="wl-bcard">${WEL_RING('good')}<b>${n ? `${n} ${tr(n === 1 ? 'score' : 'scores')}${seen.size ? `, ${seen.size} ${tr(seen.size === 1 ? 'folder' : 'folders')}` : ''}` : tr('Done')}</b><span>${tr('All in, with their names and folders.')}</span></div>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => { box.querySelector('.arc')?.classList.add('full'); box.querySelector('.ck')?.classList.add('on'); }));
 }
 
 // =====================================================================
