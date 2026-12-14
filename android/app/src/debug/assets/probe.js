@@ -26,13 +26,13 @@
     console.error('STANDSHOT turned'); await sleep(2500);
     // the backup, in the Stand folder of the tablet (Files › Documents › Stand)
     document.querySelector('.tour-skip')?.click(); await sleep(500);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(800);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(800);
     $('#backBtn')?.click(); await sleep(1500);
     say('caps', true, JSON.stringify(window.standCaps));
     $('[data-panel="app"]')?.click(); await sleep(800);
     $('[data-panel="backup"]')?.click(); await sleep(1000);
     $('#bkMake')?.click();
-    for (let i = 0; i < 60 && !/Backed up/.test(($('#bkStateTitle') || {}).textContent || ''); i++) await sleep(500);
+    for (let i = 0; i < 180 && !/Backed up/.test(($('#bkStateTitle') || {}).textContent || ''); i++) await sleep(500);
     say('backup made', /Backed up/.test(($('#bkStateTitle') || {}).textContent || ''), ($('#bkStateTitle') || {}).textContent);
     console.error('STANDSHOT backup'); await sleep(2500);
     say('done', !(window.__standErrs || []).length, errs());

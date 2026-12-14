@@ -15,7 +15,7 @@ adb shell dumpsys webviewupdate | grep -i "current webview package" >> "$OUT/dev
 adb logcat -c
 adb shell am start -n app.stand.android/.MainActivity --ez probe true >/dev/null
 seen=""
-for i in $(seq 1 180); do
+for i in $(seq 1 300); do
   sleep 1
   adb logcat -d -s chromium:* Stand:* > "$OUT/log.txt" 2>/dev/null
   for s in $(grep -o "STANDSHOT [a-z]*" "$OUT/log.txt" | awk '{print $2}'); do
