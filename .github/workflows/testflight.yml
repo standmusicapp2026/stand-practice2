@@ -105,18 +105,23 @@ jobs:
                                            headers={'Authorization': 'Bearer ' + tok(), 'Content-Type': 'application/json'})
               with urllib.request.urlopen(req, timeout=60) as r: return json.loads(r.read() or b'{}')
           build = os.environ['BUILD']
-          for i in range(60):
-              d = call('GET', f'/v1/builds?filter[version]={build}&include=buildBetaDetail&limit=5')
+          # (asked every 15 s from the moment the upload ends, the build still being processed
+          # included: the email goes when processing ends, so it must be turned off before that)
+          for i in range(240):
+              try: d = call('GET', f'/v1/builds?filter[version]={build}&filter[processingState]=PROCESSING,FAILED,INVALID,VALID&include=buildBetaDetail&limit=5')
+              except Exception as e: print('asking again:', str(e)[:80]); time.sleep(15); continue
               if d.get('data'):
                   # (the build's beta details: from the build's own link when Apple leaves it out here)
                   rel = (d['data'][0].get('relationships') or {}).get('buildBetaDetail') or {}
                   bid = (rel.get('data') or {}).get('id')
                   if not bid:
                       bid = (call('GET', f"/v1/builds/{d['data'][0]['id']}/buildBetaDetail").get('data') or {}).get('id')
-                  if not bid: time.sleep(30); continue
+                  if not bid: time.sleep(15); continue
+                  state = d['data'][0]['attributes'].get('processingState')
                   call('PATCH', f'/v1/buildBetaDetails/{bid}', {'data': {'type': 'buildBetaDetails', 'id': bid, 'attributes': {'autoNotifyEnabled': False}}})
-                  print(f'Build {build}: testers will not get an email for it.'); break
-              time.sleep(30)
+                  now = (call('GET', f'/v1/buildBetaDetails/{bid}').get('data') or {}).get('attributes', {}).get('autoNotifyEnabled')
+                  print(f'Build {build} ({state}): email off = {now is False}' + (' (already processed: an email may have gone)' if state == 'VALID' else '')); break
+              time.sleep(15)
           else:
               print(f'Build {build} not seen yet: its email could not be turned off.')
           # how the last builds are being tried: installs, sessions, crashes and feedback, counted by
