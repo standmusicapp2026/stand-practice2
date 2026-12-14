@@ -66,7 +66,7 @@ import { Gaze, WinkDetector, WinkLevels, fitCalibration } from './gaze.js';
 import { KeyFollower } from './keyfollow.js';
 import { initNowPlaying } from './nowplaying.js';
 import { startTour } from './tour.js';
-import { makeBackupSet, restoreBackup as restoreFiles, backupSizes, lastChange, makeMirror, restoreMirror, mirrorSig, restoreSources, zipBackupSource } from './backup.js';
+import { makeBackupSet, restoreBackup as restoreFiles, backupSizes, lastChange, makeMirror, restoreMirror, mirrorSig, restoreSources, zipBackupSource, stopRestoring, restoreStopped, restoreStarting } from './backup.js';
 import { loadLang, translatePage, tr, LANG, LANGS, chosenLang, setChosenLang } from './i18n.js';
 import { setupSliders } from './sliders.js';
 setupSliders();
@@ -958,7 +958,10 @@ async function addPdf(data, name, meta, opt = {}) {
   if (opt.dupCheck && (await opt.dupCheck(doc))) { doc.destroy(); return null; }
   const thumb = await makeThumb(doc);
   meta = meta || await imslpMetaFor(name);
-  const info = await readScoreInfo(doc, name, await loadComposers(), meta && meta.title ? {} : { ocr: readTopOfPage });
+  // (brought from another app with a real name: that name is the title, so the page is not read
+  // with the camera's text reader — the slowest step, and many scores come in at once)
+  const named = opt.nameTitle && !(meta && meta.title) ? await nameMeta(name) : null;
+  const info = await readScoreInfo(doc, name, await loadComposers(), (meta && meta.title) || named ? {} : { ocr: readTopOfPage });
   let composer = (meta && meta.composer) || info.composer || '';
   let title = (meta && meta.title) || info.title || titleFromName(name, composer);
   // (a part read from the page, "How to Train Your Dragon 2", whose file says which part it is,
@@ -966,7 +969,7 @@ async function addPdf(data, name, meta, opt = {}) {
   // piece are told apart)
   if (!(meta && meta.title) && info.title) { const pt = partFromName(name, info.title); if (pt) title = info.title + ' (' + pt + ')'; }
   // brought from another app or a folder: the name the person gave the file is the title
-  if (opt.nameTitle && !(meta && meta.title)) { const nm = await nameMeta(name); if (nm) { title = nm.title; composer = nm.composer || composer; } }
+  if (named) { title = named.title; composer = named.composer || composer; }
   const score = { id: uid(), fileId: file.id, title, composer, pages: doc.pages, added: Date.now(), opened: 0, lastPage: 0, seconds: 0, thumb, source: meta ? 'IMSLP' : '' , folder: ('folder' in opt ? opt.folder : FOLD.current) || undefined };
   if (opt.from) { score.importedFrom = opt.from; if (opt.app) score.source = opt.app; }
   doc.destroy();
@@ -1197,10 +1200,19 @@ const looksSame = (a, b) => {
   for (let y0 = 0; y0 < rows; y0 += band) { let s = 0, n = 0; for (let i = y0 * W; i < Math.min(rows, y0 + band) * W; i++) { s += Math.abs(a[i] - b[i]); n++; } if (n && s / n >= 6) return false; }
   return true;
 };
+// While scores come in, a Stop button beside the message: it stops after the score being brought in
+// (never half-way through one), and what came in so far stays
+function brStop(on, fn) {
+  let b = $('#brStop');
+  if (!b) { b = el('button', 'br-stop'); b.id = 'brStop'; b.type = 'button'; document.body.append(b); }
+  b.textContent = tr('Stop'); b.hidden = !on;
+  b.onclick = on ? () => { fn(); b.hidden = true; toast(tr('Stopping after this one…'), 4000); } : null;
+}
 // items: [{ rel, size, read: () => Promise<Blob> }]
 async function bringItems(items, app, opts = {}) {
   if (BR.busy) { toast('Still bringing the last ones in…', 2500); return; }
-  BR.busy = true; hidePanel(); setHomeTab('mine');
+  BR.busy = true; BR.stop = false; hidePanel(); setHomeTab('mine');
+  if (!opts.quiet) brStop(true, () => { BR.stop = true; });
   const have = new Set((await db.all('scores')).map((x) => x.importedFrom).filter(Boolean));
   // (the copies left out before are left out again: never brought in by choosing it a second time)
   const leftOut = new Set(await getSetting('brCopies', []).catch(() => []));
@@ -1241,6 +1253,7 @@ async function bringItems(items, app, opts = {}) {
   const prevFolder = FOLD.current;
   try {
     for (const it of todo) {
+      if (BR.stop) break;
       done++;
       // (a score opened meanwhile comes first: while its pages are being drawn, bringing in waits —
       // each score brought in has its cover and first page drawn too, and the score being read
@@ -1287,11 +1300,12 @@ async function bringItems(items, app, opts = {}) {
       }
       await new Promise((r) => setTimeout(r, 60));
     }
-  } finally { BR.busy = false; FOLD.current = prevFolder; await refreshLibrary(); await setSetting('brCopies', [...leftOut].slice(-5000)).catch(() => {}); }
+  } finally { BR.busy = false; brStop(false); FOLD.current = prevFolder; await refreshLibrary(); await setSetting('brCopies', [...leftOut].slice(-5000)).catch(() => {}); }
   const parts = [];
   parts.push(added ? `${added} score${added === 1 ? '' : 's'} brought in` : 'Nothing new to bring in');
   if (same) parts.push(`${same} already here`);
   if (copies) parts.push(`${copies} older or repeated copies left out`);
+  if (BR.stop) parts.push('stopped: choose it again any time to bring the rest');
   if (full) parts.push('the iPad is full: free some space and choose it again to bring the rest');
   else if (failed.length) parts.push(`${failed.length} could not be opened (${failed.slice(0, 2).join(', ')}${failed.length > 2 ? '…' : ''})`);
   if (!todo.length) parts.splice(0, parts.length, 'There are no PDFs or pictures of scores in there.');
@@ -1320,14 +1334,16 @@ const underAny = (rel, roots) => roots.some((r) => rel.startsWith(r));
 const scoreKey = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\(\d+\)\s*$/, '').replace(/[^a-z0-9]+/g, '');
 async function restoreStandBackups(found, get, zipSrcs = [], oldFiles = []) {
   const out = { scores: 0, takes: 0, lost: 0, missing: [] };
-  window.__restoring = true;
+  window.__restoring = true; restoreStarting(); brStop(true, stopRestoring);
+  try {
   // (backups made by older Stands: one .standbackup file, or several)
   if (oldFiles.length) { try { const r = await restoreFiles(oldFiles); out.scores += r.scores; out.takes += r.takes; out.missing.push(...r.missing.filter((m) => m.lack.length)); } catch (e) { console.warn('restore', e); } }
   for (const m of found.mirrors) {
     try { const r = await restoreMirror((p) => get(m + p)); out.scores += r.scores; out.takes += r.takes; out.lost += r.lost || 0; } catch (e) { console.warn('restore mirror', e); }
   }
   const srcs = [...found.sets.map((t) => ({ get: (p) => get(t + p) })), ...zipSrcs];
-  if (srcs.length) { const r = await restoreSources(srcs); out.scores += r.scores; out.takes += r.takes; out.missing.push(...r.missing.filter((m) => m.lack.length)); }
+  if (srcs.length && !restoreStopped()) { const r = await restoreSources(srcs); out.scores += r.scores; out.takes += r.takes; out.missing.push(...r.missing.filter((m) => m.lack.length)); }
+  } finally { brStop(false); }
   return out;
 }
 // after a backup came back: what else was chosen comes in too (not the copies of the same scores),
@@ -1337,10 +1353,11 @@ async function afterStandRestore(r, rest, app) {
   const all = await db.all('scores');
   const known = new Set(all.flatMap((x) => [scoreKey((x.composer ? x.composer + ' - ' : '') + x.title), scoreKey(x.title)]));
   let b = null;
-  if (rest.length) b = await bringItems(rest, app, { quiet: true, skip: (it) => known.has(scoreKey(it.rel.split('/').pop().replace(/\.(pdf|jpe?g|png|heic|heif|tiff?)$/i, ''))) });
+  if (rest.length && !restoreStopped()) b = await bringItems(rest, app, { quiet: true, skip: (it) => known.has(scoreKey(it.rel.split('/').pop().replace(/\.(pdf|jpe?g|png|heic|heif|tiff?)$/i, ''))) });
   // (each piece in the app's language, then put together)
   const T = (x) => (globalThis.__tr ? globalThis.__tr(x) : x);
   const parts = [T(`Scores brought back from the Stand backup: ${r.scores}`)];
+  if (restoreStopped()) parts.push(T('Stopped before the end: choose the backup again any time to bring the rest'));
   if (r.takes) parts.push(T(`Recordings: ${r.takes}`));
   if (b && b.added) parts.push(T(`More scores brought in: ${b.added}`));
   if (r.lost) parts.push(T(`Files missing from the backup: ${r.lost}`));
@@ -1994,6 +2011,14 @@ window.standMemoryLow = () => {
   } catch {}
   try { if (PH.doc && Date.now() - PH.t > 5000) phoneDocClose(); } catch {}
 };
+function pdfWhole(data) {
+  try {
+    const u = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null;
+    if (!u) return true; if (u.length < 200) return false;
+    const txt = (a, z) => { let t = ''; for (let i = a; i < z; i++) t += String.fromCharCode(u[i]); return t; };
+    return txt(0, Math.min(1024, u.length)).includes('%PDF') && txt(Math.max(0, u.length - 4096), u.length).includes('%%EOF');
+  } catch { return true; }
+}
 async function openScore(id, opts = {}) {
   if (DUO.on && (!V.score || V.score.id !== id)) closeDuo();
   if (LIB.editing) setLibEditing(false);
@@ -2007,6 +2032,8 @@ async function openScore(id, opts = {}) {
   const file = pre ? pre.file : score && await db.get('files', score.fileId);
   if (!file) { toast('This score’s file is missing.'); return; }
   if (!pre) scoreFile(score, file);   // (pages added from other files, pages turned)
+  // (a file cut short — a copy that never finished — is said as it is, never left to open blank)
+  if (!pre && file.kind === 'pdf' && file.data && !pdfWhole(file.data)) toast(tr('This score’s file is incomplete (it did not finish copying). Bring it in again to fix it.'), 7000);
   let base = pre ? pre.base : null;
   if (!base) try { base = await openDocument(file, score.sizes); } catch (e) { console.error(e); toast('The score could not be opened.'); return; }
   if (token !== V.openToken) { base.destroy(); return; }   // the user went back, or opened another score
@@ -15364,14 +15391,21 @@ function ytChapters() {
 // turned Bluetooth headphones to their telephone sound (the video under water), and their own
 // microphone heard the video (the tuner went wild). Paused or closed: they listen again by themselves.
 var VIDMIC = { on: false, tuner: false, ear: false };   // (var: read by the tuner, written above it)
+// (stopped: the microphone opens again only once the video has stayed stopped a moment, so a seek
+// or a short stop never opens and closes it; started: put down at once)
 function videoMic(playing) {
+  clearTimeout(VIDMIC.t);
+  if (!playing && VIDMIC.on) { VIDMIC.t = setTimeout(() => { if (!MP.playing) videoMicNow(false); }, 350); return; }
+  videoMicNow(playing);
+}
+function videoMicNow(playing) {
   if (playing && !VIDMIC.on) {
     VIDMIC.on = true;
     VIDMIC.tuner = tuner.active; if (tuner.active) { tuner.stop(); tuner.onReading(null); }
     VIDMIC.ear = !!keyEar.ear; if (keyEar.ear) keyEar.ear.stop();
     videoHoldsMic(true);
     // (if iOS paused the video as the sound went back to playback, it is played again)
-    if (VIDMIC.tuner || VIDMIC.ear) for (const ms of [500, 1300]) setTimeout(() => { if (VIDMIC.on && MP.on && MP.kind === 'youtube' && !MP.playing) mediaCmd({ cmd: 'play' }); }, ms);
+    if (VIDMIC.tuner || VIDMIC.ear) for (const ms of [250, 700, 1400]) setTimeout(() => { if (VIDMIC.on && MP.on && MP.kind === 'youtube' && !MP.playing) mediaCmd({ cmd: 'play' }); }, ms);
     if (VIDMIC.tuner) toast(tr('The tuner rests while the video plays, and listens again when it stops.'), 4000);
     updateTunerButtons();
   } else if (!playing && VIDMIC.on) {
@@ -17323,8 +17357,71 @@ function toolChips(box, getOn, setOn) {
 document.addEventListener('click', (e) => { if (e.target.closest('[data-panel="app"]')) homeToolsPick($('#appTools')); });
 // Settings › Your home screen: the tools shown, as they look there (a tap takes one away), and the
 // others below (a tap puts it on)
+// ---- The score bar's tools: the same chooser as the home screen's, with the bar shown over a page ----
+const BAR_TOOLS = [['markings', 'Markings', '#inkBtn'], ['metronome', 'Metronome', '[data-panel="metronome"]'], ['tuner', 'Tuner', '[data-panel="tuner"]'], ['scales', 'Scales', '[data-panel="scales"]'], ['takes', 'Recordings', '[data-panel="takes"]'], ['passages', 'Passages', '[data-panel="passages"]'], ['listen', 'Listen', '[data-panel="listen"]'], ['reps', 'Reps', '[data-panel="reps"]'], ['record', 'Record', '#recBtn'], ['perform', 'Perform', '#performBtn'], ['zoom', 'Zoom', '#zoomBtn']];
+function barShown() { return Array.isArray(S.barTools) ? S.barTools.filter((k) => BAR_TOOLS.some(([x]) => x === k)) : BAR_TOOLS.map(([k]) => k); }
+function applyBarTools() {
+  if (PHONE) return;                                        // (the iPad's bar; the iPhone has its own)
+  const on = new Set(barShown());
+  for (const [k, , sel] of BAR_TOOLS) { const b = document.querySelector('#topbar ' + sel); if (b) b.classList.toggle('bar-off', !on.has(k)); }
+  // the tools taken off the bar wait under More, one tap away
+  const body = $('#panel-settings .panel-body'); if (!body) return;
+  let row = $('#barMore'); if (!row) { row = el('div', 'bar-more'); row.id = 'barMore'; body.prepend(row); }
+  row.textContent = '';
+  for (const [k, label, sel] of BAR_TOOLS) {
+    if (on.has(k)) continue;
+    const src = document.querySelector('#topbar ' + sel); if (!src || src.classList.contains('nbbar') && !src.classList.contains('both')) continue;
+    const b = el('button', 'bar-more-btn'); b.type = 'button';
+    if (k === 'record') b.append(el('span', 'rec-dot')); else { const u = src.querySelector('svg use'); b.insertAdjacentHTML('beforeend', `<svg><use href="${u ? u.getAttribute('href') : '#i-more'}"/></svg>`); }
+    b.append(el('span', '', tr(label)));
+    b.onclick = () => { $('#panel-settings [data-close]')?.click(); setTimeout(() => src.click(), 60); };
+    row.append(b);
+  }
+  row.hidden = !row.childElementCount;
+}
+function barToolsPick(box) {
+  const on = barShown();
+  // the bar, as it is, over a page of your music
+  // (a mini iPad: two pages of the first score in your library, the bar on top, all at the real proportions)
+  // the top of a score as it looks: the bar at its real size (back, the title, your tools, More),
+  // scaled to fit, over the first page of a score in your library
+  // (always the same example: a Bach suite, two pages side by side, as a score opens on the iPad)
+  const prev = el('div', 'bt-prev'), page = el('div', 'bt-page'); page.style.backgroundImage = 'url(img/settings/bar-example.jpg)';
+  const bar = $('#topbar').cloneNode(false); bar.removeAttribute('id'); bar.classList.add('bt-bar'); bar.setAttribute('aria-hidden', 'true'); bar.inert = true;
+  const copy = (sel) => { const b = document.querySelector('#topbar ' + sel); if (!b) return null; const c = b.cloneNode(true); c.removeAttribute('id'); c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id')); c.classList.remove('bar-off', 'on'); c.hidden = false; return c; };
+  const back = copy('#backBtn'), title = copy('.tb-title'), tools = $('#topbar .tb-tools').cloneNode(false);
+  if (title) { const t = title.querySelector('strong'), p = title.querySelector('.num');     if (t) t.textContent = 'Suite 1 for Cello Solo, BWV 1007'; if (p) p.textContent = '1–2 / 6'; title.querySelector('.wink-badge')?.remove(); }
+  for (const k of on) { const d = BAR_TOOLS.find(([x]) => x === k); const c = d && copy(d[2]); if (c) tools.append(c); }
+  { const m = copy('[data-panel="settings"]'); if (m) tools.append(m); }
+  bar.append(...[back, title, tools].filter(Boolean));
+  prev.append(page, bar, el('span', 'bt-fade')); box.append(prev, el('p', 'bt-cap', tr('How the top of your score looks')));
+  requestAnimationFrame(() => {
+    const w = prev.clientWidth, bw = Math.max(PHONE ? 390 : 1024, $('#topbar').offsetWidth || innerWidth);
+    bar.style.width = bw + 'px';
+    const s = Math.min(0.62, w / (tools.scrollWidth + 30));
+    bar.style.transform = `scale(${s})`; page.style.top = Math.round(bar.offsetHeight * s) + 'px';
+    page.style.backgroundSize = `max(${Math.round(bw * s)}px, ${Math.round((prev.clientHeight - bar.offsetHeight * s) * 2360 / 434)}px) auto`;
+  });
+  // the same tiles as the home screen's
+  const ico = (k) => { const i = el('span', 'ht-ico'); const d = BAR_TOOLS.find(([x]) => x === k); const b = d && document.querySelector('#topbar ' + d[2]);
+    if (k === 'record') i.append(el('span', 'rec-dot')); else { const u = b && b.querySelector('svg use'); i.innerHTML = `<svg><use href="${u ? u.getAttribute('href') : '#i-more'}"/></svg>`; } return i; };
+  const flip = (k) => { const cur = barShown(); S.barTools = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]; saveSettings(); applyBarTools(); homeToolsPick(box); };
+  const grid = el('div', 'ht-grid'), more = el('div', 'ht-more');
+  for (const k of on) { const d = BAR_TOOLS.find(([x]) => x === k); const b = el('button', 'ht-tool'); b.setAttribute('aria-label', tr('Take away') + ': ' + tr(d[1]));
+    const x = el('i', 'ht-x'); x.setAttribute('aria-hidden', 'true'); x.innerHTML = '<svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+    b.append(ico(k), el('span', 'ht-name', tr(d[1])), x); b.addEventListener('click', () => flip(k)); grid.append(b); }
+  for (const [k, label] of BAR_TOOLS) if (!on.includes(k)) { const b = el('button', 'ht-add'); b.setAttribute('aria-label', tr('Add') + ': ' + tr(label)); b.append(el('b', '', '+'), ico(k), el('span', '', tr(label))); b.addEventListener('click', () => flip(k)); more.append(b); }
+  if (!grid.childElementCount) grid.append(el('p', 'hint ht-none', tr('Nothing on the score bar yet: add a tool below.')));
+  box.append(grid);
+  if (more.childElementCount) box.append(el('div', 'ht-cap', tr('Add to the score bar · the rest stay under More')), more);
+}
 function homeToolsPick(box) {
   box.textContent = ''; box.className = 'ht-pick';
+  // home screen, or the bar above your scores
+  const seg = el('div', 'seg full ht-seg'); seg.id = 'htSeg';
+  if (!PHONE) for (const [v, label] of [['home', 'Home screen'], ['bar', 'Score bar']]) { const b = el('button', box.dataset.view === v || (!box.dataset.view && v === 'home') ? 'on' : '', tr(label)); b.dataset.v = v; b.addEventListener('click', () => { box.dataset.view = v; homeToolsPick(box); }); seg.append(b); }
+  if (!PHONE) box.append(seg);
+  if (!PHONE && box.dataset.view === 'bar') { barToolsPick(box); return; }
   const on = new Set(shownTools()), all = [...TOOLS, ...(PHONE ? [['__ipad', 'iPad practice']] : [])];
   const isOn = (k) => (k === '__ipad' ? S.ipadCard !== false : on.has(k));
   const flip = (k) => {
@@ -17424,7 +17521,7 @@ function buildSettingsPages() {
   langLbl.remove(); instLbl.remove();
   // home screen tools
   const toolsCard = $('#appTools').closest('section'); toolsCard.classList.add('sx-home');
-  const th = toolsCard.querySelector('.sub-head'); if (th) th.innerHTML = '<div><h3>' + tr('Your home screen') + '</h3><p class="hint">' + tr('The tools you use, one tap away.') + '</p></div>';
+  const th = toolsCard.querySelector('.sub-head'); if (th) th.innerHTML = '<div><h3>' + tr(PHONE ? 'Your home screen' : 'Your tools') + '</h3><p class="hint">' + (PHONE ? tr('The tools you use, one tap away.') : tr('On the home screen, and on the bar above your scores.')) + '</p></div>';
   // the sections
   const colourHead = $('#accentSeg').previousElementSibling, themeHead = $('#themeSeg').previousElementSibling;
   const lookBox = el('section', 'sub-card sx-look'); lookBox.append(colourHead, $('#accentSeg'), themeHead, $('#themeSeg'));
@@ -17491,12 +17588,22 @@ function welTicksOn() {
 function welTick() {
   const ac = WEL.ac; if (!ac || !WEL.tickBuf) return;
   if (ac.state === 'suspended') ac.resume().catch(() => {});
-  const now = performance.now(), dt = now - WEL.lastTick; WEL.lastTick = now;
-  if (dt < 35) return;                                       // a fast spin: not every name, or it buzzes
-  const fast = clamp((140 - dt) / 110, 0, 1);
+  const now = performance.now(), dt = now - WEL.lastTick, dm = now - (WEL.lastMark || 0); WEL.lastMark = now;
+  // how fast the wheel turns (names a second, smoothed): a flick ticks quick, light and a little higher,
+  // like a real wheel; a slow turn ticks round and low
+  const v = dm > 400 ? 0 : clamp(1000 / Math.max(dm, 8), 0, 60); WEL.speed = (WEL.speed || 0) * 0.5 + v * 0.5;
+  const fast = clamp((WEL.speed - 8) / 30, 0, 1);
+  clearTimeout(WEL.landT);
+  // when a fast turn comes to rest, one fuller tick
+  if (fast > 0.25) WEL.landT = setTimeout(() => { WEL.speed = 0; welTickPlay(0.9, 0.24); }, 150);
+  if (dt < 18 + 10 * (1 - fast)) return;                  // (never a buzz: at most one tick every ~18 ms)
+  WEL.lastTick = now;
+  welTickPlay(1 + fast * 0.22 + (Math.random() - 0.5) * 0.03, 0.2 - fast * 0.1);
+}
+function welTickPlay(rate, gain) {
+  const ac = WEL.ac; if (!ac || !WEL.tickBuf) return;
   const src = ac.createBufferSource(), g = ac.createGain();
-  src.buffer = WEL.tickBuf; src.playbackRate.value = 1 + fast * 0.08 + (Math.random() - 0.5) * 0.03;
-  g.gain.value = 0.2 - fast * 0.09;
+  src.buffer = WEL.tickBuf; src.playbackRate.value = rate; g.gain.value = gain;
   src.connect(g); g.connect(ac.destination); src.start();
 }
 function welTicksOff() { try { WEL.ac && WEL.ac.close(); } catch (e) {} WEL.ac = null; WEL.tickBuf = null; }
@@ -17535,8 +17642,12 @@ function welLogo(onDone) {
       if (at !== lastA) { lastA = at; lastNow = now; }
       const t = (at + (now - lastNow) / 1000) * 1000;      // smooth between the sound clock's steps
       anims.forEach((x) => { x.currentTime = t; });
-      // (at the end each one is finished, never played again: play() on a finished one starts it over)
-      if (!a.paused && t < 2600) requestAnimationFrame(step); else anims.forEach((x) => { try { x.finish(); } catch (e) {} });
+      if (!a.paused && t < 2600) { requestAnimationFrame(step); return; }
+      // the end: each one finished, never played again (play() on a finished one starts it over).
+      // The sound stopped early (iOS took it, or it never really started): the picture goes on by
+      // itself from where it is, to its end — never a jump to the last frame
+      if (t >= 2600) { anims.forEach((x) => { try { x.finish(); } catch (e) {} }); return; }
+      anims.forEach((x) => { try { if (x.playState !== 'finished') x.play(); } catch (e) {} });
     };
     requestAnimationFrame(step); finish();
   };
@@ -17547,7 +17658,7 @@ function welLogo(onDone) {
     const wait = () => { if (started) return; if (a.currentTime > 0) lock(); else requestAnimationFrame(wait); };
     const p = a.play(); if (p && p.then) p.then(wait, free); else wait();
   } catch (e) { free(); }
-  setTimeout(free, 450);                                    // a sound slow to start: the picture doesn't wait long
+  setTimeout(free, 900);                                    // a sound slow to start: the picture waits a little, then goes by itself
 }
 
 // a quiet wheel: whatever sits in the middle is chosen; a soft tick as each one passes
@@ -17686,11 +17797,24 @@ function welBringCard() {
   $('#wlBring').onclick = () => {
     const h = welPicker();
     if (!h) { $('#welGo').click(); setTimeout(bringNow, 300); return; }
+    // first, a moment: the Files screen drawn, the rest dimmed and Done lit up where it will be,
+    // then Files itself (Stand can't light up Apple's own button, so it shows where it is before)
+    box.innerHTML = `<button class="wl-fx" id="wlFx" aria-label="${esc(tr('Open your app’s folder, then tap Done'))}"><span class="fx-scr">
+      <span class="fx-top"><i class="fx-cancel">${tr('Cancel')}</i><i class="fx-ttl"><svg><use href="#i-folder"/></svg></i><b class="fx-done">${tr('Done')}</b></span>
+      <span class="fx-grid">${'<i><svg><use href="#i-folder"/></svg></i>'.repeat(6)}</span><span class="fx-dim"></span></span>
+      <span class="fx-say">${tr('Open your app’s folder, then tap Done')}</span></button>`;
+    let gone = false;
+    const open = () => { if (gone) return; gone = true; clearTimeout(t); welOpenFiles(h, box); };
+    const t = setTimeout(open, 2600); $('#wlFx').onclick = open;
+  };
+}
+function welOpenFiles(h, box) {
+  {
     WEL.mode = 'lib';
     box.innerHTML = `<div class="wl-bcard">${WEL_RING()}<b>${tr('Choose the other app’s folder')}</b><span>${tr('In Files, open its folder, then tap Open.')}</span><button class="wl-link" id="wlCancel">${tr('Cancel')}</button></div>`;
     box.querySelector('.arc').classList.add('spin'); $('#wlCancel').onclick = welBringCard;
     h.postMessage({ any: true, start: 'ipad' });
-  };
+  }
 }
 function welFolder(msg) {
   if ($('#welcome').hidden || !WEL.mode) return false;
@@ -17804,7 +17928,7 @@ async function welMove(msg, name, total = 0) {
     async addPdfToLibrary(data, name, meta) { const sc = await addPdf(data, name, meta); await refreshLibrary(); return sc; },
   });
   await refreshLibrary();
-  applyTools();
+  applyTools(); applyBarTools();
   // the first time: a short welcome (people who already have scores have been here before)
   // a preview left open when Stand was closed is kept (nothing is ever lost by surprise)
   for (const sc of scores.filter((x) => x.preview)) { delete sc.preview; db.put('scores', sc).catch(() => {}); }

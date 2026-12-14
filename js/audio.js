@@ -444,7 +444,7 @@ export function unlock() {
   const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start();
 }
 
-let micStream = null, micSource = null, micUsers = 0, micPending = null, micAskedAt = -1e9;
+let micStream = null, micSource = null, micUsers = 0, micPending = null, micAskedAt = -1e9, builtInId = null;
 
 export async function acquireMic() {
   const c = getCtx();
@@ -458,9 +458,12 @@ export async function acquireMic() {
   if (micSource) return micSource;
   if (!micPending) {
     setSession('play-and-record'); micAskedAt = performance.now(); micChangedAt = micAskedAt; alog('microphone opening');
-    micPending = navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
-    }).then((stream) => preferBuiltIn(stream)).then((stream) => {
+    // (the iPad's own microphone, found once, is asked for straight away the next times: one
+    // opening instead of two, so the tuner listens again quickly after a video)
+    const plain = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
+    const ask = builtInId ? navigator.mediaDevices.getUserMedia({ audio: { ...plain, deviceId: { exact: builtInId } } }).catch(() => { builtInId = null; return navigator.mediaDevices.getUserMedia({ audio: plain }); })
+      : navigator.mediaDevices.getUserMedia({ audio: plain });
+    micPending = ask.then((stream) => preferBuiltIn(stream)).then((stream) => {
       micStream = stream;
       micSource = c.createMediaStreamSource(stream);
       afterMicChange('opened');
@@ -485,12 +488,13 @@ const BUILT_IN = /iphone|ipad|built[- ]?in|integr|intern|eingebaut/i;
 export async function preferBuiltIn(stream) {
   try {
     const tr = stream.getAudioTracks()[0];
+    if (tr && BUILT_IN.test(tr.label || '')) { try { builtInId = (tr.getSettings && tr.getSettings().deviceId) || builtInId; } catch {} }
     if (!tr || BUILT_IN.test(tr.label || '')) return stream;
     const devs = await navigator.mediaDevices.enumerateDevices();
     const own = devs.find((d) => d.kind === 'audioinput' && BUILT_IN.test(d.label || ''));
     if (!own || (tr.getSettings && tr.getSettings().deviceId === own.deviceId)) return stream;
     const s2 = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: own.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
-    stream.getTracks().forEach((t) => t.stop());
+    stream.getTracks().forEach((t) => t.stop()); builtInId = own.deviceId;
     return s2;
   } catch { return stream; }
 }
