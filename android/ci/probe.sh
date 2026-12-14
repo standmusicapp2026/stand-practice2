@@ -24,6 +24,8 @@ for i in $(seq 1 180); do
   grep -q '"step":"done"\|probe failed' "$OUT/log.txt" && break
 done
 adb exec-out screencap -p > "$OUT/end.png"
+adb shell ls -R /sdcard/Documents/Stand > "$OUT/standfolder.txt" 2>&1 || true
+echo "-- Documents/Stand:"; head -30 "$OUT/standfolder.txt"
 grep -o 'STANDPROBE {.*}' "$OUT/log.txt" | sed 's/STANDPROBE //' > "$OUT/steps.txt"
 echo "== $NAME"; cat "$OUT/device.txt"; cat "$OUT/steps.txt"
 grep -q '"step":"done"' "$OUT/steps.txt" || { echo "the walk did not finish"; exit 1; }

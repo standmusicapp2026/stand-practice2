@@ -67,4 +67,6 @@ tasks.named("preBuild") { dependsOn(copyWeb, copySounds) }
 
 dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
+    implementation("androidx.core:core:1.16.0")
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
 }
