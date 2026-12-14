@@ -1,0 +1,29 @@
+#!/bin/bash
+# Runs on an Android emulator in the build workflow: installs the test build, lets Stand walk
+# through itself (probe.js), takes a picture at each step and says what went well.
+set -u
+NAME="$1"; ROT="$2"            # ROT: 0 upright, 1 sideways
+OUT="shots/$NAME"; mkdir -p "$OUT"
+adb wait-for-device
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk >/dev/null
+adb shell pm grant app.stand.android android.permission.RECORD_AUDIO || true
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation "$ROT"
+adb shell wm size >> "$OUT/device.txt"; adb shell wm density >> "$OUT/device.txt"
+adb shell dumpsys webviewupdate | grep -i "current webview package" >> "$OUT/device.txt" || true
+adb logcat -c
+adb shell am start -n app.stand.android/.MainActivity --ez probe true >/dev/null
+seen=""
+for i in $(seq 1 180); do
+  sleep 1
+  adb logcat -d -s chromium:* Stand:* > "$OUT/log.txt" 2>/dev/null
+  for s in $(grep -o "STANDSHOT [a-z]*" "$OUT/log.txt" | awk '{print $2}'); do
+    case " $seen " in *" $s "*) ;; *) adb exec-out screencap -p > "$OUT/$s.png"; seen="$seen $s";; esac
+  done
+  grep -q '"step":"done"\|probe failed' "$OUT/log.txt" && break
+done
+adb exec-out screencap -p > "$OUT/end.png"
+grep -o 'STANDPROBE {.*}' "$OUT/log.txt" | sed 's/STANDPROBE //' > "$OUT/steps.txt"
+echo "== $NAME"; cat "$OUT/device.txt"; cat "$OUT/steps.txt"
+grep -q '"step":"done"' "$OUT/steps.txt" || { echo "the walk did not finish"; exit 1; }
+! grep -q '"ok":false' "$OUT/steps.txt"

@@ -1,0 +1,29 @@
+// Test builds only: walks through Stand by itself so the build workflow can take pictures and
+// read what happened ("STANDPROBE" lines in the device log). Never in the Google Play build.
+(async () => {
+  const say = (step, ok, more) => console.error('STANDPROBE ' + JSON.stringify({ step, ok: !!ok, more: more || '' }));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const $ = (s) => document.querySelector(s);
+  const errs = () => (window.__standErrs || []).slice(0, 5).join(' | ');
+  try {
+    say('loaded', !!$('#welcome') && !!$('#grid'), 'w=' + innerWidth + ' h=' + innerHeight + ' ua=' + navigator.userAgent.replace(/.*Chrome\//, 'Chrome/').slice(0, 20));
+    await sleep(4000);
+    say('welcome', $('#welcome') && !$('#welcome').hidden, errs());
+    window.__probeShot && 0;
+    await sleep(500); console.error('STANDSHOT welcome'); await sleep(2500);
+    $('#wlSkip') ? $('#wlSkip').click() : $('#welGo') && $('#welGo').click();
+    await sleep(1500); document.querySelector('.tour-skip')?.click(); await sleep(1000);
+    say('library', $('#welcome').hidden, errs());
+    console.error('STANDSHOT library'); await sleep(2500);
+    const sb = $('#sampleBtn'); say('sample button', !!sb);
+    if (sb) { sb.click(); }
+    for (let i = 0; i < 40 && !(document.querySelector('#score canvas') && document.querySelector('#score canvas').width > 300); i++) await sleep(500);
+    const c = document.querySelector('#score canvas');
+    say('score shown', c && c.width > 300, c ? c.width + 'x' + c.height : errs());
+    console.error('STANDSHOT score'); await sleep(2500);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, bubbles: true }));
+    await sleep(1500); say('page turned', true, errs());
+    console.error('STANDSHOT turned'); await sleep(2500);
+    say('done', !(window.__standErrs || []).length, errs());
+  } catch (e) { say('probe failed', false, String(e && e.message || e)); }
+})();
