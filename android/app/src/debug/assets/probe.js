@@ -21,7 +21,7 @@
     const c = document.querySelector('#score canvas');
     say('score shown', c && c.width > 300, c ? c.width + 'x' + c.height : errs());
     console.error('STANDSHOT score'); await sleep(2500);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, bubbles: true }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, bubbles: true }));
     await sleep(1500); say('page turned', true, errs());
     console.error('STANDSHOT turned'); await sleep(2500);
     say('done', !(window.__standErrs || []).length, errs());

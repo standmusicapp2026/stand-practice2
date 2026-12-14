@@ -9,6 +9,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk >/dev/null
 adb shell pm grant app.stand.android android.permission.RECORD_AUDIO || true
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation "$ROT"
+adb shell cmd window user-rotation lock "$ROT" 2>/dev/null || true
 adb shell wm size >> "$OUT/device.txt"; adb shell wm density >> "$OUT/device.txt"
 adb shell dumpsys webviewupdate | grep -i "current webview package" >> "$OUT/device.txt" || true
 adb logcat -c
