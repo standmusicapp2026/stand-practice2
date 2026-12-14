@@ -175,7 +175,9 @@ async function openYouTube(id, start) {
       onReady: () => { const m = $('#msg'); if (m) m.hidden = true; P.rates = ratesOf(P.yt); try { P.yt.setPlaybackRate(P.speed); } catch {} P.ready = true; host('ready'); status(); },
       // (YouTube says which speed it really plays: that is what the button shows)
       onPlaybackRateChange: (e) => { if (typeof e.data === 'number' && e.data > 0) { P.speed = e.data; syncBar(); } },
-      onStateChange: (e) => { P.playing = e.data === 1; syncBar(); host('state', { playing: P.playing }); },
+      // (loading on the way to playing counts as playing: said as not playing, Stand's tuner would
+      // open its microphone for a moment and put it down again at each seek)
+      onStateChange: (e) => { const was = P.playing; P.playing = e.data === 1 || (e.data === 3 && (was || P.asked)); if (e.data === 1 || e.data === 2 || e.data === 0) P.asked = false; if (P.playing !== was) { syncBar(); host('state', { playing: P.playing }); } },
       onError: (e) => { const why = T({ 2: 'This link is not a video YouTube knows.', 5: 'This video cannot play here.', 100: 'This video is no longer on YouTube, or it is private.', 101: 'Whoever put this video on YouTube does not let it play outside YouTube.', 150: 'Whoever put this video on YouTube does not let it play outside YouTube.', 153: 'YouTube did not accept where this player is shown.' }[e.data] || 'This video cannot play here.');
         say(why + ' <a href="#" id="goOut"></a>', true); const go0 = $('#goOut'); if (go0) go0.textContent = T('Open it in YouTube'); const g = $('#goOut'); if (g) g.onclick = (ev) => { ev.preventDefault(); host('openOut', { url: P.url }); }; host('error', { code: e.data }); },
     },
@@ -235,7 +237,9 @@ window.mediaHush = () => { if (!document.body.classList.contains('clean')) retur
 const placeAt = (e, r) => { if (!Array.isArray(r) || r.length !== 4) return; Object.assign(e.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px', right: 'auto', bottom: 'auto' }); };
 window.mediaLayout = (o) => { if (!o) return; placeAt($('#stage'), o.pic); placeAt($('#bar'), o.bar); requestAnimationFrame(() => { try { sendKeep(); } catch {} }); };
 document.getElementById('bar').addEventListener('pointerdown', () => { if (document.body.classList.contains('clean')) showBar(); }, true);
-const doToggle = () => { if (!P.yt || !P.yt.getPlayerState) return; const st = P.yt.getPlayerState(); if (st === 1 || st === 3) P.yt.pauseVideo(); else P.yt.playVideo(); };
+// (play asked: said at once, so Stand puts its microphone down before the video's sound starts)
+const askPlay = () => { P.asked = true; if (!P.playing) { P.playing = true; syncBar(); } P.yt.playVideo(); };
+const doToggle = () => { if (!P.yt || !P.yt.getPlayerState) return; const st = P.yt.getPlayerState(); if (st === 1 || st === 3) P.yt.pauseVideo(); else askPlay(); };
 const doBack = () => { if (P.yt && P.yt.seekTo) { P.yt.seekTo(Math.max(0, P.yt.getCurrentTime() - 5), true); setTimeout(status, 60); } };
 const doFwd = () => { if (P.yt && P.yt.seekTo) { const d = P.yt.getDuration ? P.yt.getDuration() : 0; P.yt.seekTo(d ? Math.min(d - 0.5, P.yt.getCurrentTime() + 5) : P.yt.getCurrentTime() + 5, true); setTimeout(status, 60); } };
 // 10 seconds back or on (two taps on a side of the picture), shown as YouTube does
@@ -268,7 +272,7 @@ const doLoop = () => {
 // Stand asks (its own buttons at the bottom of the page, or the player put away at the side)
 window.mediaCmd = (c) => {
   if (P.kind !== 'youtube' || !P.yt || !P.yt.pauseVideo) return;
-  if (c.cmd === 'pause') P.yt.pauseVideo(); else if (c.cmd === 'play') P.yt.playVideo();
+  if (c.cmd === 'pause') P.yt.pauseVideo(); else if (c.cmd === 'play') askPlay();
   else if (c.cmd === 'toggle') doToggle();
   else if (c.cmd === 'back') doBack(); else if (c.cmd === 'fwd') doFwd();
   else if (c.cmd === 'loop') doLoop();

@@ -318,6 +318,24 @@ export async function zipBackupSource(file) {
 }
 // Backups as sources of files: a zip, or a backup someone unzipped (Files opens a zip into a folder
 // when it is tapped), or one zipped again. get(path) gives a Blob, or null when it is not there.
+// A score's file from a backup is checked before it is put in: a PDF cut short (a copy still
+// downloading from iCloud, a backup stopped half-way) is never put over a good one, and is
+// counted as missing instead of opening blank.
+function wholeFile(r) {
+  try {
+    if (!r || r.kind !== 'pdf' || !r.data) return true;
+    const u = r.data instanceof ArrayBuffer ? new Uint8Array(r.data) : ArrayBuffer.isView(r.data) ? new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength) : null;
+    if (!u) return true;
+    if (u.length < 200) return false;
+    const txt = (a, z) => { let s = ''; for (let i = a; i < z; i++) s += String.fromCharCode(u[i]); return s; };
+    return txt(0, Math.min(1024, u.length)).includes('%PDF') && txt(Math.max(0, u.length - 4096), u.length).includes('%%EOF');
+  } catch { return true; }
+}
+let stopAsked = false;
+export function stopRestoring() { stopAsked = true; }
+export function restoreStopped() { return stopAsked; }
+export function restoreStarting() { stopAsked = false; }
+
 export async function restoreSources(srcs) {
   let scores = 0, takes = 0; const missing = [];
   const sets = new Map();
@@ -355,6 +373,8 @@ export async function restoreSources(srcs) {
       const r = await unpack(f);
       if (r.data === undefined && f.data !== undefined) continue;
       if (Array.isArray(r.data) && r.data.some((x) => x === undefined)) continue;
+      if (stopAsked) break;
+      if (!wholeFile(r)) { if (await db.get('files', r.id).catch(() => null)) okFiles.add(r.id); else if (typeof lost !== 'undefined') lost.push(r.id); continue; }
       await db.put('files', r); okFiles.add(r.id);
     }
     for (const s of lib.scores) if (!s.fileId || okFiles.has(s.fileId) || await db.get('files', s.fileId)) { if (plan.fromBackup.has(s.id)) await db.put('scores', await unpack(s)); scores++; }
@@ -426,6 +446,8 @@ export async function restoreBackup(fileList) {
       if (!(await plan.fileFromBackup(f.id))) { okFiles.add(f.id); continue; }   // (kept as it is here)
       const r = await unpack(f);
       if (r.data === undefined && f.data !== undefined) continue;
+      if (stopAsked) break;
+      if (!wholeFile(r)) { if (await db.get('files', r.id).catch(() => null)) okFiles.add(r.id); else if (typeof lost !== 'undefined') lost.push(r.id); continue; }
       await db.put('files', r); okFiles.add(r.id);
     }
     for (const s of lib.scores) if (!s.fileId || okFiles.has(s.fileId) || await db.get('files', s.fileId)) { if (plan.fromBackup.has(s.id)) await db.put('scores', await unpack(s)); scores++; }
@@ -577,6 +599,8 @@ export async function restoreMirror(get) {
     if (!(await plan.fileFromBackup(f.id))) { okFiles.add(f.id); continue; }   // (kept as it is here)
     const r = await unpack(f);
     if ((r.data === undefined && f.data !== undefined) || (Array.isArray(r.data) && r.data.some((x) => x === undefined))) { lost.push(f.id); continue; }
+    if (stopAsked) break;
+    if (!wholeFile(r)) { if (await db.get('files', r.id).catch(() => null)) okFiles.add(r.id); else if (typeof lost !== 'undefined') lost.push(r.id); continue; }
     await db.put('files', r); okFiles.add(r.id);
   }
   for (const s of lib.scores) if (!s.fileId || okFiles.has(s.fileId) || await db.get('files', s.fileId)) { if (plan.fromBackup.has(s.id)) await db.put('scores', await unpack(s)); scores++; }
