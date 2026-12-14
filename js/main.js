@@ -1,6 +1,6 @@
 import { pixDropFile } from './pixcache.js';
 import { db, getSetting, setSetting, uid } from './db.js';
-import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock, closeMicNow, videoHoldsMic } from './audio.js';
+import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock, closeMicNow, videoHoldsMic, videoMoved, soundsMade } from './audio.js';
 import { Metronome, makeTapper, tempoMarking, meterInfo } from './metronome.js';
 import { Tuner, Drone, DRONE_VOICES, DRONE_CHORDS, naturalHarmonics, playHarmonics, stopHarmonics, playRefTone } from './tuner.js';
 import { NOTE_NAMES, SYSTEMS, INSTRUMENTS, INSTRUMENT_GROUPS, stringTargets, etFreq, midiName } from './temperament.js';
@@ -15386,6 +15386,8 @@ function mediaStatus(s) {
   if (!MP.on) mediaPillShow(true);
   MP.kind = s.kind;
   // (where it is now, and which video or recording: for its moments)
+  // (played, paused or moved: the sound is given a moment, never replaced meanwhile)
+  if (MP.playing !== !!s.playing || Math.abs((s.t || 0) - ((MP.t || 0) + (MP.playing ? (performance.now() - (MP.at || 0)) / 1000 * (MP.speed || 1) : 0))) > 1.5) videoMoved();
   MP.t = s.t || 0; MP.key = s.id ? (s.kind === 'music' ? 'am:' : 'yt:') + s.id : '';
   MP.d = s.d || 0; MP.playing = !!s.playing; MP.speed = s.speed || 1; MP.at = performance.now();
   videoMic(MP.playing);
@@ -16085,7 +16087,7 @@ window.addEventListener('stand-audio-callmode', () => { if (callModeSaid) return
 // the sound, as it is now, and what happened to it (to tell what went wrong)
 function syncSoundState() {
   const c = getCtx();
-  $('#soundState').textContent = `Sound system: ${c.state === 'running' ? 'on' : c.state}, ${Math.round(c.sampleRate / 100) / 10} kHz.`;
+  $('#soundState').textContent = `Sound system: ${c.state === 'running' ? 'on' : c.state}, ${Math.round(c.sampleRate / 100) / 10} kHz · made ${soundsMade()}×.`;
   const ol = $('#soundLog'); ol.textContent = '';
   for (const e of audioLog.slice(-14).reverse()) ol.append(el('li', '', `${new Date(e.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · ${e.what} · ${e.state}, ${Math.round(e.sr / 100) / 10} kHz`));
   if (!audioLog.length) ol.append(el('li', '', 'Nothing yet.'));
@@ -17533,7 +17535,8 @@ function welLogo(onDone) {
       if (at !== lastA) { lastA = at; lastNow = now; }
       const t = (at + (now - lastNow) / 1000) * 1000;      // smooth between the sound clock's steps
       anims.forEach((x) => { x.currentTime = t; });
-      if (!a.paused && t < 2600) requestAnimationFrame(step); else anims.forEach((x) => x.play());
+      // (at the end each one is finished, never played again: play() on a finished one starts it over)
+      if (!a.paused && t < 2600) requestAnimationFrame(step); else anims.forEach((x) => { try { x.finish(); } catch (e) {} });
     };
     requestAnimationFrame(step); finish();
   };
@@ -17547,6 +17550,24 @@ function welLogo(onDone) {
   setTimeout(free, 450);                                    // a sound slow to start: the picture doesn't wait long
 }
 
+// a quiet wheel: whatever sits in the middle is chosen; a soft tick as each one passes
+function welWheel(ul, list, onPick) {
+  ul.textContent = '';
+  for (const [k, name] of list) { const li = el('li', '', name); li.dataset.k = k; ul.append(li); }
+  const items = [...ul.children];
+  let lastIdx = -1, raf = 0;
+  const centred = () => { const mid = ul.scrollTop + ul.clientHeight / 2; let best = 0, d = 1e9; items.forEach((li, i) => { const c = li.offsetTop + li.offsetHeight / 2, dd = Math.abs(c - mid); if (dd < d) { d = dd; best = i; } }); return best; };
+  const mark = (sound = true) => {
+    const i = centred(); if (i === lastIdx) return;
+    if (lastIdx >= 0 && sound) welTick();
+    lastIdx = i; items.forEach((li, k) => li.classList.toggle('on', k === i)); onPick(items[i].dataset.k);
+  };
+  const scrollTo = (k, smooth) => { const li = items.find((x) => x.dataset.k === k) || items[0]; ul.scrollTo({ top: li.offsetTop - ul.clientHeight / 2 + li.offsetHeight / 2, behavior: smooth ? 'smooth' : 'auto' }); };
+  ul.onscroll = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => mark()); };
+  items.forEach((li) => li.onclick = () => scrollTo(li.dataset.k, true));
+  return { mark, scrollTo, reset: (k) => { scrollTo(k, false); lastIdx = -1; mark(false); } };
+}
+
 function showWelcome() {
   const w = $('#welcome'); w.hidden = false; w.classList.toggle('phone', PHONE);
   const again = !!S.welcomed;
@@ -17554,7 +17575,16 @@ function showWelcome() {
   const keys = Object.keys(INSTRUMENTS);
   const sel = $('#welInst'); sel.textContent = ''; fillInstrumentOptions(sel);
   let inst = again && S.instrument && INSTRUMENTS[S.instrument] ? S.instrument : keys[0];
-  let chosen = again && Array.isArray(S.tools) ? [...S.tools] : TOOLS.map(([k]) => k);
+  let chosen = TOOLS.map(([k]) => k);   // (all of them, every time: what is not wanted is tapped away)
+  // the language first: Stand starts again in the one chosen, and the welcome goes on where it was
+  let lang = LANG;
+  const lw = welWheel($('#wlLangWheel'), LANGS, (k) => { lang = k; });
+  const resume = (() => { try { const r = sessionStorage.getItem('welResume'); sessionStorage.removeItem('welResume'); return r; } catch (e) { return null; } })();
+  const newLang = () => {
+    if (lang === LANG) return false;
+    setChosenLang(lang); try { sessionStorage.setItem('welResume', '1'); } catch (e) {}
+    w.classList.add('wl-leaving'); setTimeout(() => location.reload(), 180); return true;
+  };
   const ul = $('#wlWheel'); ul.textContent = '';
   for (const k of keys) { const li = el('li', '', tr(INSTRUMENTS[k].label)); li.dataset.k = k; ul.append(li); }
   const items = [...ul.children];
@@ -17588,21 +17618,23 @@ function showWelcome() {
     }
     count();
   };
-  const count = () => { const off = TOOLS.length - TOOLS.filter(([k]) => chosen.includes(k)).length; $('#wlCount').textContent = off ? `${off} ${tr('under More · tap again to bring back')}` : tr('Tap a tool to move it under More'); };
+  const count = () => {};
   drawTools();
   // pages: what you play, your tools, and (on the iPad) your scores
   const pages = $$('#welcome .wl-page').filter((p) => !(PHONE && p.classList.contains('wl-bring')));
   $$('#welcome .wl-page').forEach((p) => { p.hidden = !pages.includes(p); });
   $('#wlDots').innerHTML = pages.map(() => '<i></i>').join('');
-  let step = 0;
+  let step = -1;
   const go = (n) => {
+    if (pages[step] && pages[step].classList.contains('wl-lang') && n > step && newLang()) return;
     step = clamp(n, 0, pages.length - 1); w.dataset.step = step;
     pages.forEach((p, i) => p.classList.toggle('on', i === step));
     $$('#wlDots i').forEach((d, i) => d.classList.toggle('on', i === step));
     $('#welNext').textContent = tr(step === pages.length - 1 ? 'Start' : 'Continue');
     { const p = tr('Previous'); $('#welBack').textContent = p === 'Previous' ? 'Back' : p; }   // ("Back" alone is the camera's, in the translations)
     $('#wlSkip').style.visibility = step === pages.length - 1 ? 'hidden' : 'visible';
-    if (step === 0) requestAnimationFrame(() => mark(false));
+    if (pages[step].classList.contains('wl-inst')) requestAnimationFrame(() => mark(false));
+    if (pages[step].classList.contains('wl-lang')) requestAnimationFrame(() => lw.mark(false));
   };
   const done = () => {
     setInstrument(inst); if (inst === 'other') setOtherName($('#wlOtherIn').value || '');
@@ -17617,7 +17649,7 @@ function showWelcome() {
   };
   $('#welNext').onclick = () => (step < pages.length - 1 ? go(step + 1) : finish());
   $('#welBack').onclick = () => go(step - 1);
-  $('#wlSkip').onclick = finish;
+  $('#wlSkip').onclick = () => { if (lang !== LANG) setChosenLang(lang); finish(); if (lang !== LANG) setTimeout(() => location.reload(), 200); };
   $('#welGo').onclick = finish;
   $('#welRestore').onclick = () => { done(); if (!restoreNow()) { showPanel('backup'); $('#bkFiles').hidden = true; renderBackup(); } };
   w.onkeydown = (e) => { if (e.target.closest('input')) return; if (e.key === 'Escape' && step) { e.preventDefault(); go(step - 1); } if (e.key === 'ArrowRight') go(step + 1); if (e.key === 'ArrowLeft') go(step - 1); };
@@ -17630,9 +17662,14 @@ function showWelcome() {
   const open = $('#wlOpen'), main = $('#wlMain');
   open.classList.remove('off'); main.classList.remove('on');
   welTicksOn();
-  go(0);
-  welLogo(() => { open.classList.add('off'); main.classList.add('on'); go(0); requestAnimationFrame(() => { scrollTo(inst, false); lastIdx = -1; mark(false); }); });
-  w.__skipIntro = () => { open.classList.add('off'); main.classList.add('on'); scrollTo(inst, false); lastIdx = -1; mark(false); };   // (tests)
+  if (resume) {
+    open.classList.add('off'); main.classList.add('on'); step = 0; go(1);
+    requestAnimationFrame(() => { lw.reset(LANG); scrollTo(inst, false); lastIdx = -1; mark(false); });
+    return;
+  }
+  step = 0; go(0);
+  welLogo(() => { open.classList.add('off'); main.classList.add('on'); go(0); requestAnimationFrame(() => { lw.reset(LANG); scrollTo(inst, false); lastIdx = -1; mark(false); }); });
+  w.__skipIntro = () => { open.classList.add('off'); main.classList.add('on'); lw.reset(LANG); scrollTo(inst, false); lastIdx = -1; mark(false); };   // (tests)
 }
 
 // ---- Bringing your scores, from the welcome ----

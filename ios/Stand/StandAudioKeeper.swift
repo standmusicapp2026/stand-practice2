@@ -52,6 +52,11 @@ final class StandAudioKeeper: NSObject {
             }
         }
     }
+    // The page asks for its sound again (a video in the little player took the iPad's sound for a
+    // moment: played, paused or moved): the session is switched on again, as Stand's.
+    func keep() {
+        DispatchQueue.main.async { [weak self] in self?.letGo = false; self?.activate() }
+    }
     func wake() {
         DispatchQueue.main.async { [weak self] in
             guard let self = self, self.letGo else { return }

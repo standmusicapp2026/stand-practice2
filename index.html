@@ -2004,6 +2004,12 @@
   <div class="wl-main" id="wlMain">
     <header class="wl-top"><span class="wl-brand"><img src="icons/icon-512.png" alt="">Stand</span><button class="wl-skip" id="wlSkip">Skip</button></header>
     <div class="wl-pages">
+      <!-- 0 · the language, on the same quiet wheel (each in its own name) -->
+      <div class="wl-page wl-lang">
+        <h2 class="wl-h">Which language?</h2>
+        <div class="wl-wheel"><div class="wl-band"></div><ul id="wlLangWheel" aria-label="Language" translate="no"></ul></div>
+        <p class="wl-p">You can change it later in Settings.</p>
+      </div>
       <!-- 1 · the instrument: a quiet wheel; whatever sits in the middle is chosen -->
       <div class="wl-page wl-inst" data-p="0">
         <h2 class="wl-h">What do you play?</h2>
@@ -2015,9 +2021,8 @@
       <!-- 2 · the home screen's tools, all there to begin with; a tap moves one under More -->
       <div class="wl-page wl-tools" data-p="1">
         <h2 class="wl-h">Your home screen.</h2>
-        <p class="wl-p">All your tools are here. Tap any you don’t need, and it moves under More.</p>
+        <p class="wl-p">All your tools are here. Tap any you don’t need.</p>
         <div class="wl-hs" id="wlHs"></div>
-        <div class="wl-count" id="wlCount"></div>
       </div>
       <!-- 3 · bring the scores in from another app (iPad) -->
       <div class="wl-page wl-bring" data-p="2">
