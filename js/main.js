@@ -974,6 +974,7 @@ async function addPdf(data, name, meta, opt = {}) {
   if (opt.from) { score.importedFrom = opt.from; if (opt.app) score.source = opt.app; }
   doc.destroy();
   await db.put('files', file); await db.put('scores', score);
+  prepLater([score.id], true);   // (made ready in the background: its first opening as quick as the next)
   if (!info.title && !(meta && meta.title) && !opt.nameTitle) retitleLater(score.id, name, title);
   return score;
 }
@@ -1292,7 +1293,7 @@ async function bringItems(items, app, opts = {}) {
           }
           else await addImages([blob.type ? blob : new Blob([blob], { type: 'image/jpeg' })], name, { folder, from: sig, nameTitle: true });
         }
-        added++; have.add(sig);
+        added++; have.add(sig); BR.newIds = BR.newIds || [];
         if (added % 5 === 1) await refreshLibrary();
       } catch (e) {
         console.warn('bring', it.rel, e); failed.push(name);
@@ -1365,6 +1366,7 @@ async function afterStandRestore(r, rest, app) {
   if (r.missing.length) msg += T(`Parts of the backup not chosen: ${r.missing.map((m) => `${m.lack.join(', ')} / ${m.count}`).join('; ')}. Choose all its files to bring the rest.`) + ' ';
   msg += T('Starting again…');
   await setSetting('backupAt', Date.now());
+  try { localStorage.setItem('standPrepAll', '1'); } catch {}
   toast(msg, r.missing.length ? 9000 : 3500);
   setTimeout(() => location.reload(), r.missing.length ? 9000 : 3000);
 }
@@ -2011,6 +2013,57 @@ window.standMemoryLow = () => {
   } catch {}
   try { if (PH.doc && Date.now() - PH.t > 5000) phoneDocClose(); } catch {}
 };
+// ---- Scores made ready after they come in ----
+// A score brought in (from another app, a backup, Files) is made ready quietly while the library is
+// looked at: its page sizes kept and, a scan, every page's light copy made. Its first opening is
+// then as quick as a score already played. Never while a score is being read (stopped at once and
+// picked up again later), never with Stand in the background. The newest scores first.
+const PREP = { q: [], busy: false };
+function prepLater(ids, front = false) {
+  const add = ids.filter((id) => id && !PREP.q.includes(id));
+  PREP.q = front ? [...add, ...PREP.q] : [...PREP.q, ...add];
+  setTimeout(prepRun, 1500);
+}
+const prepReading = () => document.hidden || (!!V.doc && !$('#score').hidden) || BR.busy || !!window.__restoring;
+async function prepRun() {
+  if (PREP.busy) return; PREP.busy = true;
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    while (PREP.q.length) {
+      while (prepReading()) await nap(2000);
+      const id = PREP.q.shift();
+      const sc = await db.get('scores', id).catch(() => null); if (!sc || sc.ready || sc.kind === 'comp') continue;
+      const file = await db.get('files', sc.fileId).catch(() => null); if (!file || file.kind !== 'pdf') continue;
+      let doc = null, stopped = false;
+      const watch = setInterval(() => { if (prepReading() && doc) { stopped = true; try { doc.destroy(); } catch {} } }, 300);
+      try {
+        doc = await openDocument(file, sc.sizes);
+        const ok = doc.prepare ? await doc.prepare() : true;
+        if (stopped) { PREP.q.unshift(id); continue; }
+        const s2 = await db.get('scores', id).catch(() => null);
+        if (s2) {
+          if (doc.sizes && !doc.paper) { const k = sizesKey(file); if (!s2.sizes || s2.sizes.k !== k) s2.sizes = { k, v: (doc.rawSizes || doc.sizes).map((x) => [Math.round(x[0] * 100) / 100, Math.round(x[1] * 100) / 100]) }; }
+          if (ok) s2.ready = 1;
+          await db.put('scores', s2);
+          const live = scores.find((x) => x.id === id); if (live) { live.ready = s2.ready; live.sizes = s2.sizes; }
+        }
+      } catch (e) { if (stopped) PREP.q.unshift(id); }
+      finally { clearInterval(watch); if (!stopped) try { doc && doc.destroy(); } catch {} }
+      await nap(stopped ? 2000 : 150);
+    }
+  } finally { PREP.busy = false; }
+}
+// (at the start: the scores brought in lately and not made ready yet — a scan's light copies take
+// room, so only the newest)
+setTimeout(async () => {
+  try {
+    // (just after a backup came back: all of them, whatever their age)
+    let after = false; try { after = localStorage.getItem('standPrepAll') === '1'; localStorage.removeItem('standPrepAll'); } catch {}
+    const all = (await db.all('scores')).filter((x) => !x.ready && x.kind !== 'comp' && (after || Date.now() - (x.added || 0) < 30 * 864e5));
+    all.sort((a, b) => (b.added || 0) - (a.added || 0));
+    prepLater(all.slice(0, after ? 400 : 200).map((x) => x.id));
+  } catch {}
+}, 20000);
 function pdfWhole(data) {
   try {
     const u = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null;
