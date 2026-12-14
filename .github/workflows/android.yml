@@ -35,11 +35,12 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
+      # (rot turns from the device's own way: tablets are sideways by nature, phones upright)
       matrix:
         include:
-          - { name: tablet-a36-landscape, api: 36, profile: pixel_tablet, rot: 1 }
-          - { name: tablet-a34-portrait,  api: 34, profile: pixel_tablet, rot: 0 }
-          - { name: tablet10-a33-landscape, api: 33, profile: pixel_c, rot: 1 }
+          - { name: tablet-a36-landscape, api: 36, profile: pixel_tablet, rot: 0 }
+          - { name: tablet-a34-portrait,  api: 34, profile: pixel_tablet, rot: 1 }
+          - { name: tablet10-a33-landscape, api: 33, profile: pixel_c, rot: 0 }
           - { name: phone-a35-portrait,   api: 35, profile: pixel_7, rot: 0 }
           - { name: phone-a33-landscape,  api: 33, profile: pixel_4, rot: 1 }
     steps:

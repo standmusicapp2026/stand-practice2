@@ -174,8 +174,9 @@ class MainActivity : Activity() {
             }
         }
 
-        if (savedInstanceState != null) web.restoreState(savedInstanceState)
-        else web.loadUrl(START)
+        // (always the page itself: Stand keeps everything in IndexedDB and opens where it was. A saved
+        // WebView state brought back after Android closed the screen could come back blank)
+        web.loadUrl(START)
     }
 
     // What the page sees before anything else runs: what this device can do, and the bridges
@@ -277,11 +278,6 @@ class MainActivity : Activity() {
         web.evaluateJavascript("(function(){var e=new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true});(document.activeElement||document).dispatchEvent(e);return 1})()", null)
     }
 
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        web.saveState(outState)
-    }
 
     override fun onDestroy() {
         web.destroy()
