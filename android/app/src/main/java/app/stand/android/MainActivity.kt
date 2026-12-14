@@ -56,10 +56,14 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         web = WebView(this)
-        setContentView(web)
+        // (in a frame: a WebView does not move its page for its own padding, the frame does)
+        val frame = android.widget.FrameLayout(this)
+        frame.setBackgroundColor(0xFFF3F4F7.toInt())
+        frame.addView(web, android.widget.FrameLayout.LayoutParams(-1, -1))
+        setContentView(frame)
 
         // the system bars never cover Stand's own bars: the page sits between them
-        web.setOnApplyWindowInsetsListener { v, insets ->
+        frame.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val b = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
                 v.setPadding(b.left, b.top, b.right, b.bottom)

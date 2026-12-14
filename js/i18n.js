@@ -68,8 +68,38 @@ export async function loadLang() {
   } catch (err) { console.warn('language', err); }
 }
 
-// One piece of English in the language (or as it is, when it has no translation).
+// On Android the app says "tablet" and "phone" where the iPad's says "iPad" and "iPhone", in every
+// language (the words, and the few articles that change with them)
+const ANDROID = typeof window !== 'undefined' && !!(window.standCaps && window.standCaps.android);
+const DEVW = {
+  en: [[/\ban iPad\b/g, 'a tablet'], [/\bAn iPad\b/g, 'A tablet'], [/iPads/g, 'tablets'], [/iPad/g, 'tablet'], [/iPhones/g, 'phones'], [/iPhone/g, 'phone']],
+  pt: [[/iPads/g, 'tablets'], [/iPad/g, 'tablet'], [/iPhones/g, 'telemóveis'], [/iPhone/g, 'telemóvel']],
+  'pt-BR': [[/iPads/g, 'tablets'], [/iPad/g, 'tablet'], [/iPhones/g, 'celulares'], [/iPhone/g, 'celular']],
+  es: [[/\bel iPad/g, 'la tableta'], [/\bEl iPad/g, 'La tableta'], [/\bdel iPad/g, 'de la tableta'], [/\bun iPad/g, 'una tableta'], [/\beste iPad/g, 'esta tableta'], [/iPads/g, 'tabletas'], [/iPad/g, 'tableta'], [/iPhone/g, 'móvil']],
+  fr: [[/\b([nN])ouvel iPad/g, (m, n) => n + 'ouvelle tablette'], [/\b([nN])ouveau iPad/g, (m, n) => n + 'ouvelle tablette'], [/\b([aA])ncien iPad/g, (m, a) => a + 'ncienne tablette'], [/\bcet iPad/g, 'cette tablette'], [/\bCet iPad/g, 'Cette tablette'], [/\b([lL])[’']iPad/g, (m, l) => (l === 'L' ? 'La' : 'la') + ' tablette'], [/\bun iPad/g, 'une tablette'], [/\bvotre iPad/g, 'votre tablette'], [/iPads/g, 'tablettes'], [/iPad/g, 'tablette'], [/\b([lL])[’']iPhone/g, (m, l) => (l === 'L' ? 'Le' : 'le') + ' téléphone'], [/iPhone/g, 'téléphone']],
+  de: [[/iPads/g, 'Tablets'], [/iPad/g, 'Tablet'], [/iPhones/g, 'Handys'], [/iPhone/g, 'Handy']],
+  it: [[/\b([lL])[’']iPad/g, (m, l) => (l === 'L' ? 'Il' : 'il') + ' tablet'], [/\bdell[’']iPad/g, 'del tablet'], [/\bsull[’']iPad/g, 'sul tablet'], [/\bnell[’']iPad/g, 'nel tablet'], [/iPad/g, 'tablet'], [/\b([lL])[’']iPhone/g, (m, l) => (l === 'L' ? 'Il' : 'il') + ' telefono'], [/iPhone/g, 'telefono']],
+  nl: [[/iPads/g, 'tablets'], [/iPad/g, 'tablet'], [/iPhone/g, 'telefoon']],
+  pl: [[/iPadzie/g, 'tablecie'], [/iPada/g, 'tabletu'], [/iPadem/g, 'tabletem'], [/iPadów/g, 'tabletów'], [/iPady/g, 'tablety'], [/iPad/g, 'tablet'], [/iPhonie/g, 'telefonie'], [/iPhone[’']?a/g, 'telefonu'], [/iPhone/g, 'telefon']],
+  ru: [[/iPad/g, 'планшет'], [/iPhone/g, 'телефон']],
+  ja: [[/iPad/g, 'タブレット'], [/iPhone/g, 'スマートフォン']],
+  ko: [[/iPad/g, '태블릿'], [/iPhone/g, '휴대폰']],
+  zh: [[/iPad/g, '平板'], [/iPhone/g, '手机']],
+};
+function devWords(s) {
+  const L = String(LANG || 'en'); const rules = DEVW[L] || DEVW[L.split('-')[0]] || DEVW.en;
+  let out = s; for (const [re, to] of rules) out = out.replace(re, to);
+  // (a sentence that began with the word: still begins with a capital)
+  if (/^\s*iP(ad|hone)/.test(s)) out = out.replace(/^(\s*)(\p{Ll})/u, (m, sp, c) => sp + c.toUpperCase());
+  return out;
+}
 export function tr(s) {
+  const r = trLang(s);
+  return ANDROID && typeof r === 'string' && /iP(ad|hone)/.test(r) ? devWords(r) : r;
+}
+
+// One piece of English in the language (or as it is, when it has no translation).
+function trLang(s) {
   if (!DICT || s == null) return s;
   const str = String(s);
   const t = str.trim(); if (!t) return s;
@@ -125,7 +155,7 @@ function doText(n) {
   const v = n.nodeValue; if (!v || !/[A-Za-z]/.test(v)) return;
   // (a word that means something else in one place: "Bass" as a clef, not the voice — data-tr-ctx)
   const cx = p.closest('[data-tr-ctx]');
-  const inCtx = cx && DICT.get(cx.dataset.trCtx + '|' + v.trim());
+  const inCtx = cx && DICT && DICT.get(cx.dataset.trCtx + '|' + v.trim());
   const out = inCtx != null ? v.replace(v.trim(), inCtx) : tr(v);
   if (out !== v) {
     KEEP.add(n); n.nodeValue = out;
@@ -140,7 +170,7 @@ function doAttrs(el) {
   for (const a of ATTRS) {
     const v = el.getAttribute && el.getAttribute(a);
     if (!v || !/[A-Za-z]/.test(v)) continue;
-    const inCtx = cx && DICT.get(cx.dataset.trCtx + '|' + v.trim());
+    const inCtx = cx && DICT && DICT.get(cx.dataset.trCtx + '|' + v.trim());
     const out = inCtx != null ? inCtx : tr(v); if (out !== v) el.setAttribute(a, out);
   }
   // buttons that are inputs ("Done"), and option labels
@@ -158,7 +188,7 @@ function walk(root) {
   let n; while ((n = it.nextNode())) { if (n.nodeType === 3) doText(n); else doAttrs(n); }
 }
 export function translatePage() {
-  if (!DICT || typeof document === 'undefined') return;
+  if ((!DICT && !ANDROID) || typeof document === 'undefined') return;
   walk(document.body);
   document.title = tr(document.title);
   const mo = new MutationObserver((list) => {
