@@ -17323,8 +17323,71 @@ function toolChips(box, getOn, setOn) {
 document.addEventListener('click', (e) => { if (e.target.closest('[data-panel="app"]')) homeToolsPick($('#appTools')); });
 // Settings › Your home screen: the tools shown, as they look there (a tap takes one away), and the
 // others below (a tap puts it on)
+// ---- The score bar's tools: the same chooser as the home screen's, with the bar shown over a page ----
+const BAR_TOOLS = [['markings', 'Markings', '#inkBtn'], ['metronome', 'Metronome', '[data-panel="metronome"]'], ['tuner', 'Tuner', '[data-panel="tuner"]'], ['scales', 'Scales', '[data-panel="scales"]'], ['takes', 'Recordings', '[data-panel="takes"]'], ['passages', 'Passages', '[data-panel="passages"]'], ['listen', 'Listen', '[data-panel="listen"]'], ['reps', 'Reps', '[data-panel="reps"]'], ['record', 'Record', '#recBtn'], ['perform', 'Perform', '#performBtn'], ['zoom', 'Zoom', '#zoomBtn']];
+function barShown() { return Array.isArray(S.barTools) ? S.barTools.filter((k) => BAR_TOOLS.some(([x]) => x === k)) : BAR_TOOLS.map(([k]) => k); }
+function applyBarTools() {
+  if (PHONE) return;                                        // (the iPad's bar; the iPhone has its own)
+  const on = new Set(barShown());
+  for (const [k, , sel] of BAR_TOOLS) { const b = document.querySelector('#topbar ' + sel); if (b) b.classList.toggle('bar-off', !on.has(k)); }
+  // the tools taken off the bar wait under More, one tap away
+  const body = $('#panel-settings .panel-body'); if (!body) return;
+  let row = $('#barMore'); if (!row) { row = el('div', 'bar-more'); row.id = 'barMore'; body.prepend(row); }
+  row.textContent = '';
+  for (const [k, label, sel] of BAR_TOOLS) {
+    if (on.has(k)) continue;
+    const src = document.querySelector('#topbar ' + sel); if (!src || src.classList.contains('nbbar') && !src.classList.contains('both')) continue;
+    const b = el('button', 'bar-more-btn'); b.type = 'button';
+    if (k === 'record') b.append(el('span', 'rec-dot')); else { const u = src.querySelector('svg use'); b.insertAdjacentHTML('beforeend', `<svg><use href="${u ? u.getAttribute('href') : '#i-more'}"/></svg>`); }
+    b.append(el('span', '', tr(label)));
+    b.onclick = () => { $('#panel-settings [data-close]')?.click(); setTimeout(() => src.click(), 60); };
+    row.append(b);
+  }
+  row.hidden = !row.childElementCount;
+}
+function barToolsPick(box) {
+  const on = barShown();
+  // the bar, as it is, over a page of your music
+  // (a mini iPad: two pages of the first score in your library, the bar on top, all at the real proportions)
+  // the top of a score as it looks: the bar at its real size (back, the title, your tools, More),
+  // scaled to fit, over the first page of a score in your library
+  const prev = el('div', 'bt-prev'), page = el('div', 'bt-page'), shot = document.querySelector('#grid .card .thumb.has-pic');
+  const bg = shot ? getComputedStyle(shot).backgroundImage : 'none'; if (bg !== 'none') page.style.backgroundImage = bg;
+  const bar = $('#topbar').cloneNode(false); bar.removeAttribute('id'); bar.classList.add('bt-bar'); bar.setAttribute('aria-hidden', 'true'); bar.inert = true;
+  const copy = (sel) => { const b = document.querySelector('#topbar ' + sel); if (!b) return null; const c = b.cloneNode(true); c.removeAttribute('id'); c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id')); c.classList.remove('bar-off', 'on'); c.hidden = false; return c; };
+  const back = copy('#backBtn'), title = copy('.tb-title'), tools = $('#topbar .tb-tools').cloneNode(false);
+  if (title) { const t = title.querySelector('strong'), p = title.querySelector('.num'); const card = document.querySelector('#grid .card .title, #grid .card strong');
+    if (t) t.textContent = (card && card.textContent.trim()) || t.textContent || 'Suite No. 1 in G major'; if (p) p.textContent = '1 / 6'; title.querySelector('.wink-badge')?.remove(); }
+  for (const k of on) { const d = BAR_TOOLS.find(([x]) => x === k); const c = d && copy(d[2]); if (c) tools.append(c); }
+  { const m = copy('[data-panel="settings"]'); if (m) tools.append(m); }
+  bar.append(...[back, title, tools].filter(Boolean));
+  prev.append(page, bar, el('span', 'bt-fade')); box.append(prev, el('p', 'bt-cap', tr('How the top of your score looks')));
+  requestAnimationFrame(() => {
+    const w = prev.clientWidth, bw = Math.max(PHONE ? 390 : 1024, $('#topbar').offsetWidth || innerWidth);
+    bar.style.width = bw + 'px';
+    const s = Math.min(0.62, w / (tools.scrollWidth + 30));
+    bar.style.transform = `scale(${s})`; page.style.top = Math.round(bar.offsetHeight * s) + 'px';
+  });
+  // the same tiles as the home screen's
+  const ico = (k) => { const i = el('span', 'ht-ico'); const d = BAR_TOOLS.find(([x]) => x === k); const b = d && document.querySelector('#topbar ' + d[2]);
+    if (k === 'record') i.append(el('span', 'rec-dot')); else { const u = b && b.querySelector('svg use'); i.innerHTML = `<svg><use href="${u ? u.getAttribute('href') : '#i-more'}"/></svg>`; } return i; };
+  const flip = (k) => { const cur = barShown(); S.barTools = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]; saveSettings(); applyBarTools(); homeToolsPick(box); };
+  const grid = el('div', 'ht-grid'), more = el('div', 'ht-more');
+  for (const k of on) { const d = BAR_TOOLS.find(([x]) => x === k); const b = el('button', 'ht-tool'); b.setAttribute('aria-label', tr('Take away') + ': ' + tr(d[1]));
+    const x = el('i', 'ht-x'); x.setAttribute('aria-hidden', 'true'); x.innerHTML = '<svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+    b.append(ico(k), el('span', 'ht-name', tr(d[1])), x); b.addEventListener('click', () => flip(k)); grid.append(b); }
+  for (const [k, label] of BAR_TOOLS) if (!on.includes(k)) { const b = el('button', 'ht-add'); b.setAttribute('aria-label', tr('Add') + ': ' + tr(label)); b.append(el('b', '', '+'), ico(k), el('span', '', tr(label))); b.addEventListener('click', () => flip(k)); more.append(b); }
+  if (!grid.childElementCount) grid.append(el('p', 'hint ht-none', tr('Nothing on the score bar yet: add a tool below.')));
+  box.append(grid);
+  if (more.childElementCount) box.append(el('div', 'ht-cap', tr('Add to the score bar · the rest stay under More')), more);
+}
 function homeToolsPick(box) {
   box.textContent = ''; box.className = 'ht-pick';
+  // home screen, or the bar above your scores
+  const seg = el('div', 'seg full ht-seg'); seg.id = 'htSeg';
+  if (!PHONE) for (const [v, label] of [['home', 'Home screen'], ['bar', 'Score bar']]) { const b = el('button', box.dataset.view === v || (!box.dataset.view && v === 'home') ? 'on' : '', tr(label)); b.dataset.v = v; b.addEventListener('click', () => { box.dataset.view = v; homeToolsPick(box); }); seg.append(b); }
+  if (!PHONE) box.append(seg);
+  if (!PHONE && box.dataset.view === 'bar') { barToolsPick(box); return; }
   const on = new Set(shownTools()), all = [...TOOLS, ...(PHONE ? [['__ipad', 'iPad practice']] : [])];
   const isOn = (k) => (k === '__ipad' ? S.ipadCard !== false : on.has(k));
   const flip = (k) => {
@@ -17424,7 +17487,7 @@ function buildSettingsPages() {
   langLbl.remove(); instLbl.remove();
   // home screen tools
   const toolsCard = $('#appTools').closest('section'); toolsCard.classList.add('sx-home');
-  const th = toolsCard.querySelector('.sub-head'); if (th) th.innerHTML = '<div><h3>' + tr('Your home screen') + '</h3><p class="hint">' + tr('The tools you use, one tap away.') + '</p></div>';
+  const th = toolsCard.querySelector('.sub-head'); if (th) th.innerHTML = '<div><h3>' + tr(PHONE ? 'Your home screen' : 'Your tools') + '</h3><p class="hint">' + (PHONE ? tr('The tools you use, one tap away.') : tr('On the home screen, and on the bar above your scores.')) + '</p></div>';
   // the sections
   const colourHead = $('#accentSeg').previousElementSibling, themeHead = $('#themeSeg').previousElementSibling;
   const lookBox = el('section', 'sub-card sx-look'); lookBox.append(colourHead, $('#accentSeg'), themeHead, $('#themeSeg'));
@@ -17491,12 +17554,22 @@ function welTicksOn() {
 function welTick() {
   const ac = WEL.ac; if (!ac || !WEL.tickBuf) return;
   if (ac.state === 'suspended') ac.resume().catch(() => {});
-  const now = performance.now(), dt = now - WEL.lastTick; WEL.lastTick = now;
-  if (dt < 35) return;                                       // a fast spin: not every name, or it buzzes
-  const fast = clamp((140 - dt) / 110, 0, 1);
+  const now = performance.now(), dt = now - WEL.lastTick, dm = now - (WEL.lastMark || 0); WEL.lastMark = now;
+  // how fast the wheel turns (names a second, smoothed): a flick ticks quick, light and a little higher,
+  // like a real wheel; a slow turn ticks round and low
+  const v = dm > 400 ? 0 : clamp(1000 / Math.max(dm, 8), 0, 60); WEL.speed = (WEL.speed || 0) * 0.5 + v * 0.5;
+  const fast = clamp((WEL.speed - 8) / 30, 0, 1);
+  clearTimeout(WEL.landT);
+  // when a fast turn comes to rest, one fuller tick
+  if (fast > 0.25) WEL.landT = setTimeout(() => { WEL.speed = 0; welTickPlay(0.9, 0.24); }, 150);
+  if (dt < 18 + 10 * (1 - fast)) return;                  // (never a buzz: at most one tick every ~18 ms)
+  WEL.lastTick = now;
+  welTickPlay(1 + fast * 0.22 + (Math.random() - 0.5) * 0.03, 0.2 - fast * 0.1);
+}
+function welTickPlay(rate, gain) {
+  const ac = WEL.ac; if (!ac || !WEL.tickBuf) return;
   const src = ac.createBufferSource(), g = ac.createGain();
-  src.buffer = WEL.tickBuf; src.playbackRate.value = 1 + fast * 0.08 + (Math.random() - 0.5) * 0.03;
-  g.gain.value = 0.2 - fast * 0.09;
+  src.buffer = WEL.tickBuf; src.playbackRate.value = rate; g.gain.value = gain;
   src.connect(g); g.connect(ac.destination); src.start();
 }
 function welTicksOff() { try { WEL.ac && WEL.ac.close(); } catch (e) {} WEL.ac = null; WEL.tickBuf = null; }
@@ -17686,11 +17759,24 @@ function welBringCard() {
   $('#wlBring').onclick = () => {
     const h = welPicker();
     if (!h) { $('#welGo').click(); setTimeout(bringNow, 300); return; }
+    // first, a moment: the Files screen drawn, the rest dimmed and Done lit up where it will be,
+    // then Files itself (Stand can't light up Apple's own button, so it shows where it is before)
+    box.innerHTML = `<button class="wl-fx" id="wlFx" aria-label="${esc(tr('Open your app’s folder, then tap Done'))}"><span class="fx-scr">
+      <span class="fx-top"><i class="fx-cancel">${tr('Cancel')}</i><i class="fx-ttl"><svg><use href="#i-folder"/></svg></i><b class="fx-done">${tr('Done')}</b></span>
+      <span class="fx-grid">${'<i><svg><use href="#i-folder"/></svg></i>'.repeat(6)}</span><span class="fx-dim"></span></span>
+      <span class="fx-say">${tr('Open your app’s folder, then tap Done')}</span></button>`;
+    let gone = false;
+    const open = () => { if (gone) return; gone = true; clearTimeout(t); welOpenFiles(h, box); };
+    const t = setTimeout(open, 2600); $('#wlFx').onclick = open;
+  };
+}
+function welOpenFiles(h, box) {
+  {
     WEL.mode = 'lib';
     box.innerHTML = `<div class="wl-bcard">${WEL_RING()}<b>${tr('Choose the other app’s folder')}</b><span>${tr('In Files, open its folder, then tap Open.')}</span><button class="wl-link" id="wlCancel">${tr('Cancel')}</button></div>`;
     box.querySelector('.arc').classList.add('spin'); $('#wlCancel').onclick = welBringCard;
     h.postMessage({ any: true, start: 'ipad' });
-  };
+  }
 }
 function welFolder(msg) {
   if ($('#welcome').hidden || !WEL.mode) return false;
@@ -17804,7 +17890,7 @@ async function welMove(msg, name, total = 0) {
     async addPdfToLibrary(data, name, meta) { const sc = await addPdf(data, name, meta); await refreshLibrary(); return sc; },
   });
   await refreshLibrary();
-  applyTools();
+  applyTools(); applyBarTools();
   // the first time: a short welcome (people who already have scores have been here before)
   // a preview left open when Stand was closed is kept (nothing is ever lost by surprise)
   for (const sc of scores.filter((x) => x.preview)) { delete sc.preview; db.put('scores', sc).catch(() => {}); }
