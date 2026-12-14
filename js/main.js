@@ -17550,6 +17550,24 @@ function welLogo(onDone) {
   setTimeout(free, 450);                                    // a sound slow to start: the picture doesn't wait long
 }
 
+// a quiet wheel: whatever sits in the middle is chosen; a soft tick as each one passes
+function welWheel(ul, list, onPick) {
+  ul.textContent = '';
+  for (const [k, name] of list) { const li = el('li', '', name); li.dataset.k = k; ul.append(li); }
+  const items = [...ul.children];
+  let lastIdx = -1, raf = 0;
+  const centred = () => { const mid = ul.scrollTop + ul.clientHeight / 2; let best = 0, d = 1e9; items.forEach((li, i) => { const c = li.offsetTop + li.offsetHeight / 2, dd = Math.abs(c - mid); if (dd < d) { d = dd; best = i; } }); return best; };
+  const mark = (sound = true) => {
+    const i = centred(); if (i === lastIdx) return;
+    if (lastIdx >= 0 && sound) welTick();
+    lastIdx = i; items.forEach((li, k) => li.classList.toggle('on', k === i)); onPick(items[i].dataset.k);
+  };
+  const scrollTo = (k, smooth) => { const li = items.find((x) => x.dataset.k === k) || items[0]; ul.scrollTo({ top: li.offsetTop - ul.clientHeight / 2 + li.offsetHeight / 2, behavior: smooth ? 'smooth' : 'auto' }); };
+  ul.onscroll = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => mark()); };
+  items.forEach((li) => li.onclick = () => scrollTo(li.dataset.k, true));
+  return { mark, scrollTo, reset: (k) => { scrollTo(k, false); lastIdx = -1; mark(false); } };
+}
+
 function showWelcome() {
   const w = $('#welcome'); w.hidden = false; w.classList.toggle('phone', PHONE);
   const again = !!S.welcomed;
@@ -17558,6 +17576,15 @@ function showWelcome() {
   const sel = $('#welInst'); sel.textContent = ''; fillInstrumentOptions(sel);
   let inst = again && S.instrument && INSTRUMENTS[S.instrument] ? S.instrument : keys[0];
   let chosen = TOOLS.map(([k]) => k);   // (all of them, every time: what is not wanted is tapped away)
+  // the language first: Stand starts again in the one chosen, and the welcome goes on where it was
+  let lang = LANG;
+  const lw = welWheel($('#wlLangWheel'), LANGS, (k) => { lang = k; });
+  const resume = (() => { try { const r = sessionStorage.getItem('welResume'); sessionStorage.removeItem('welResume'); return r; } catch (e) { return null; } })();
+  const newLang = () => {
+    if (lang === LANG) return false;
+    setChosenLang(lang); try { sessionStorage.setItem('welResume', '1'); } catch (e) {}
+    w.classList.add('wl-leaving'); setTimeout(() => location.reload(), 180); return true;
+  };
   const ul = $('#wlWheel'); ul.textContent = '';
   for (const k of keys) { const li = el('li', '', tr(INSTRUMENTS[k].label)); li.dataset.k = k; ul.append(li); }
   const items = [...ul.children];
@@ -17597,15 +17624,17 @@ function showWelcome() {
   const pages = $$('#welcome .wl-page').filter((p) => !(PHONE && p.classList.contains('wl-bring')));
   $$('#welcome .wl-page').forEach((p) => { p.hidden = !pages.includes(p); });
   $('#wlDots').innerHTML = pages.map(() => '<i></i>').join('');
-  let step = 0;
+  let step = -1;
   const go = (n) => {
+    if (pages[step] && pages[step].classList.contains('wl-lang') && n > step && newLang()) return;
     step = clamp(n, 0, pages.length - 1); w.dataset.step = step;
     pages.forEach((p, i) => p.classList.toggle('on', i === step));
     $$('#wlDots i').forEach((d, i) => d.classList.toggle('on', i === step));
     $('#welNext').textContent = tr(step === pages.length - 1 ? 'Start' : 'Continue');
     { const p = tr('Previous'); $('#welBack').textContent = p === 'Previous' ? 'Back' : p; }   // ("Back" alone is the camera's, in the translations)
     $('#wlSkip').style.visibility = step === pages.length - 1 ? 'hidden' : 'visible';
-    if (step === 0) requestAnimationFrame(() => mark(false));
+    if (pages[step].classList.contains('wl-inst')) requestAnimationFrame(() => mark(false));
+    if (pages[step].classList.contains('wl-lang')) requestAnimationFrame(() => lw.mark(false));
   };
   const done = () => {
     setInstrument(inst); if (inst === 'other') setOtherName($('#wlOtherIn').value || '');
@@ -17620,7 +17649,7 @@ function showWelcome() {
   };
   $('#welNext').onclick = () => (step < pages.length - 1 ? go(step + 1) : finish());
   $('#welBack').onclick = () => go(step - 1);
-  $('#wlSkip').onclick = finish;
+  $('#wlSkip').onclick = () => { if (lang !== LANG) setChosenLang(lang); finish(); if (lang !== LANG) setTimeout(() => location.reload(), 200); };
   $('#welGo').onclick = finish;
   $('#welRestore').onclick = () => { done(); if (!restoreNow()) { showPanel('backup'); $('#bkFiles').hidden = true; renderBackup(); } };
   w.onkeydown = (e) => { if (e.target.closest('input')) return; if (e.key === 'Escape' && step) { e.preventDefault(); go(step - 1); } if (e.key === 'ArrowRight') go(step + 1); if (e.key === 'ArrowLeft') go(step - 1); };
@@ -17633,9 +17662,14 @@ function showWelcome() {
   const open = $('#wlOpen'), main = $('#wlMain');
   open.classList.remove('off'); main.classList.remove('on');
   welTicksOn();
-  go(0);
-  welLogo(() => { open.classList.add('off'); main.classList.add('on'); go(0); requestAnimationFrame(() => { scrollTo(inst, false); lastIdx = -1; mark(false); }); });
-  w.__skipIntro = () => { open.classList.add('off'); main.classList.add('on'); scrollTo(inst, false); lastIdx = -1; mark(false); };   // (tests)
+  if (resume) {
+    open.classList.add('off'); main.classList.add('on'); step = 0; go(1);
+    requestAnimationFrame(() => { lw.reset(LANG); scrollTo(inst, false); lastIdx = -1; mark(false); });
+    return;
+  }
+  step = 0; go(0);
+  welLogo(() => { open.classList.add('off'); main.classList.add('on'); go(0); requestAnimationFrame(() => { lw.reset(LANG); scrollTo(inst, false); lastIdx = -1; mark(false); }); });
+  w.__skipIntro = () => { open.classList.add('off'); main.classList.add('on'); lw.reset(LANG); scrollTo(inst, false); lastIdx = -1; mark(false); };   // (tests)
 }
 
 // ---- Bringing your scores, from the welcome ----
@@ -17652,24 +17686,11 @@ function welBringCard() {
   $('#wlBring').onclick = () => {
     const h = welPicker();
     if (!h) { $('#welGo').click(); setTimeout(bringNow, 300); return; }
-    // (iOS lets Stand into another app's folder only once the person opens it in Files: so first
-    // where to tap there, in three short steps, then Files)
-    box.innerHTML = `<div class="wl-bcard wl-guide"><b>${tr('In Files')}</b><ol>
-      <li><span>1</span>${tr(PHONE ? 'Tap On My iPhone' : 'Tap On My iPad')}</li>
-      <li><span>2</span>${tr('Tap the folder with your app’s logo')}</li>
-      <li><span>3</span>${tr('Tap Open')}</li></ol>
-      <button class="btn primary wl-go" id="wlGoFiles">${tr('Open Files')}</button><button class="wl-link" id="wlCancel">${tr('Cancel')}</button></div>`;
-    $('#wlCancel').onclick = welBringCard;
-    $('#wlGoFiles').onclick = () => welOpenFiles(h, box);
-  };
-}
-function welOpenFiles(h, box) {
-  {
     WEL.mode = 'lib';
     box.innerHTML = `<div class="wl-bcard">${WEL_RING()}<b>${tr('Choose the other app’s folder')}</b><span>${tr('In Files, open its folder, then tap Open.')}</span><button class="wl-link" id="wlCancel">${tr('Cancel')}</button></div>`;
     box.querySelector('.arc').classList.add('spin'); $('#wlCancel').onclick = welBringCard;
     h.postMessage({ any: true, start: 'ipad' });
-  }
+  };
 }
 function welFolder(msg) {
   if ($('#welcome').hidden || !WEL.mode) return false;

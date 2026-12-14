@@ -3636,8 +3636,5 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .wl .wl-hs button .rec-dot { flex: none; border-radius: 50%; background: var(--rec); box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 3.5px var(--rec); }
 .wl .wl-hs button.off .rec-dot { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--rec); }
 
-.wl .wl-guide { gap: 10px; }
-.wl .wl-guide ol { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 10px; text-align: left; width: 100%; }
-.wl .wl-guide li { display: flex; align-items: center; gap: 12px; font-size: 15px; color: var(--ink); }
-.wl .wl-guide li span { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 700; font-size: 13px; display: grid; place-items: center; }
-.wl .wl-guide .wl-go { width: 100%; min-height: 48px; border-radius: 14px; font-size: 16px; }
+
+.wl.wl-leaving .wl-main { opacity: 0; transition: opacity .18s; }
