@@ -17535,7 +17535,8 @@ function welLogo(onDone) {
       if (at !== lastA) { lastA = at; lastNow = now; }
       const t = (at + (now - lastNow) / 1000) * 1000;      // smooth between the sound clock's steps
       anims.forEach((x) => { x.currentTime = t; });
-      if (!a.paused && t < 2600) requestAnimationFrame(step); else anims.forEach((x) => x.play());
+      // (at the end each one is finished, never played again: play() on a finished one starts it over)
+      if (!a.paused && t < 2600) requestAnimationFrame(step); else anims.forEach((x) => { try { x.finish(); } catch (e) {} });
     };
     requestAnimationFrame(step); finish();
   };
@@ -17556,7 +17557,7 @@ function showWelcome() {
   const keys = Object.keys(INSTRUMENTS);
   const sel = $('#welInst'); sel.textContent = ''; fillInstrumentOptions(sel);
   let inst = again && S.instrument && INSTRUMENTS[S.instrument] ? S.instrument : keys[0];
-  let chosen = again && Array.isArray(S.tools) ? [...S.tools] : TOOLS.map(([k]) => k);
+  let chosen = TOOLS.map(([k]) => k);   // (all of them, every time: what is not wanted is tapped away)
   const ul = $('#wlWheel'); ul.textContent = '';
   for (const k of keys) { const li = el('li', '', tr(INSTRUMENTS[k].label)); li.dataset.k = k; ul.append(li); }
   const items = [...ul.children];
@@ -17590,7 +17591,7 @@ function showWelcome() {
     }
     count();
   };
-  const count = () => { const off = TOOLS.length - TOOLS.filter(([k]) => chosen.includes(k)).length; $('#wlCount').textContent = off ? `${off} ${tr('under More · tap again to bring back')}` : tr('Tap a tool to move it under More'); };
+  const count = () => {};
   drawTools();
   // pages: what you play, your tools, and (on the iPad) your scores
   const pages = $$('#welcome .wl-page').filter((p) => !(PHONE && p.classList.contains('wl-bring')));
@@ -17651,11 +17652,24 @@ function welBringCard() {
   $('#wlBring').onclick = () => {
     const h = welPicker();
     if (!h) { $('#welGo').click(); setTimeout(bringNow, 300); return; }
+    // (iOS lets Stand into another app's folder only once the person opens it in Files: so first
+    // where to tap there, in three short steps, then Files)
+    box.innerHTML = `<div class="wl-bcard wl-guide"><b>${tr('In Files')}</b><ol>
+      <li><span>1</span>${tr('Tap On My iPad')}</li>
+      <li><span>2</span>${tr('Tap the folder with your app’s logo')}</li>
+      <li><span>3</span>${tr('Tap Open')}</li></ol>
+      <button class="btn primary wl-go" id="wlGoFiles">${tr('Open Files')}</button><button class="wl-link" id="wlCancel">${tr('Cancel')}</button></div>`;
+    $('#wlCancel').onclick = welBringCard;
+    $('#wlGoFiles').onclick = () => welOpenFiles(h, box);
+  };
+}
+function welOpenFiles(h, box) {
+  {
     WEL.mode = 'lib';
     box.innerHTML = `<div class="wl-bcard">${WEL_RING()}<b>${tr('Choose the other app’s folder')}</b><span>${tr('In Files, open its folder, then tap Open.')}</span><button class="wl-link" id="wlCancel">${tr('Cancel')}</button></div>`;
     box.querySelector('.arc').classList.add('spin'); $('#wlCancel').onclick = welBringCard;
     h.postMessage({ any: true, start: 'ipad' });
-  };
+  }
 }
 function welFolder(msg) {
   if ($('#welcome').hidden || !WEL.mode) return false;
