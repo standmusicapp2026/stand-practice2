@@ -86,16 +86,22 @@ const DEVW = {
   ko: [[/iPad/g, '태블릿'], [/iPhone/g, '휴대폰']],
   zh: [[/iPad/g, '平板'], [/iPhone/g, '手机']],
 };
+// (the pen and the cloud are Android's own too: any pen, Google Drive)
+const PEN = { en: 'pen', pt: 'caneta', es: 'lápiz', fr: 'stylet', de: 'Stift', it: 'penna', nl: 'pen', pl: 'rysik', ru: 'стилус', ja: 'ペン', ko: '펜', zh: '手写笔' };
 function devWords(s) {
   const L = String(LANG || 'en'); const rules = DEVW[L] || DEVW[L.split('-')[0]] || DEVW.en;
-  let out = s; for (const [re, to] of rules) out = out.replace(re, to);
+  const pen = PEN[L.split('-')[0]] || PEN.en;
+  // ("Files › On My iPad › Stand": on Android the Stand folder is in Documents)
+  const DOCS = { en: [/On My iPad/g, 'Documents'], pt: [/No [mM]eu iPad|No iPad(?= ›)/g, 'Documentos'], es: [/En mi iPad/g, 'Documentos'], fr: [/Sur mon iPad/g, 'Documents'], de: [/Auf meinem iPad/g, 'Dokumente'], it: [/Sul mio iPad/g, 'Documenti'], nl: [/Op mijn iPad/g, 'Documenten'], pl: [/Na moim iPadzie/g, 'Dokumenty'], ru: [/На iPad(?= ›)/g, 'Документы'], ja: [/このiPad内/g, 'ドキュメント'], ko: [/나의 iPad/g, '문서'], zh: [/我的 iPad/g, '文档'] };
+  const dk = DOCS[L.split('-')[0]]; if (dk) s = s.replace(dk[0], dk[1]);
+  let out = s.replace(/\bthe Apple Pencil\b/g, 'a ' + PEN.en).replace(/Apple Pencil/g, pen).replace(/iCloud Drive/g, 'Google Drive').replace(/\biCloud\b/g, 'Google Drive'); for (const [re, to] of rules) out = out.replace(re, to);
   // (a sentence that began with the word: still begins with a capital)
   if (/^\s*iP(ad|hone)/.test(s)) out = out.replace(/^(\s*)(\p{Ll})/u, (m, sp, c) => sp + c.toUpperCase());
   return out;
 }
 export function tr(s) {
   const r = trLang(s);
-  return ANDROID && typeof r === 'string' && /iP(ad|hone)/.test(r) ? devWords(r) : r;
+  return ANDROID && typeof r === 'string' && /iP(ad|hone)|Apple Pencil|iCloud/.test(r) ? devWords(r) : r;
 }
 
 // One piece of English in the language (or as it is, when it has no translation).
