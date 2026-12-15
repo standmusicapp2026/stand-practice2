@@ -12939,10 +12939,13 @@ function tunerTimers() {
 }
 
 tuner.onReading = (r) => {
+  // (in tune below 3 cents, and it stays so up to 4 cents: the words no longer flicker between
+  // "In tune" and "+3 cents" on a note right at the edge; the same for every tuner display)
+  if (r && !r.held) TU.inTune = Math.abs(r.cents) < 3 || (!!TU.inTune && Math.abs(r.cents) < 4); else if (!r) TU.inTune = false;
   lastReading = r; if (!TT.t) tunerTimers();
   if (currentTunerTab === 'tune') feedIntonation(r);
   const face = $('#tunerFace');
-  $$('#stringRow button').forEach((b) => { const near = r && !r.held && r.string === b.dataset.label; b.classList.toggle('near', near); b.classList.toggle('ok', near && Math.abs(r.cents) < 3); });
+  $$('#stringRow button').forEach((b) => { const near = r && !r.held && r.string === b.dataset.label; b.classList.toggle('near', near); b.classList.toggle('ok', near && TU.inTune); });
   if (H.follow) followHarmonics(r);
   miniReading(r);
   if (!r) {
@@ -12964,13 +12967,14 @@ tuner.onReading = (r) => {
   const c = r.cents;
   $('#tNote').textContent = r.name; $('#tOct').textContent = r.octave;
   if (!r.held) {
-    $('#tCents').textContent = Math.abs(c) < 3 ? '✓ In tune' : (c > 0 ? '+' : '−') + Math.abs(c).toFixed(0) + ' cents ' + (c > 0 ? 'sharp' : 'flat');
+    const inTune = TU.inTune;
+    $('#tCents').textContent = inTune ? '✓ In tune' : (c > 0 ? '+' : '−') + Math.abs(c).toFixed(0) + ' cents ' + (c > 0 ? 'sharp' : 'flat');
     let sub = r.freq.toFixed(1) + ' Hz';
     if (r.string) sub += ` · ${r.string} string${S.pureFifths && INSTRUMENTS[S.instrument].fifths ? ', pure fifths' : ''}`;
     else if (S.system !== 'equal' && Math.abs(r.offset) > 0.5) sub += ` · ${SYSTEMS[S.system].label} ${r.offset > 0 ? '+' : '−'}${Math.abs(r.offset).toFixed(0)}¢ in ${NOTE_NAMES[S.key]}`;
     $('#tHz').textContent = sub;
     needle.target = (clamp(c, -50, 50) / 50) * 55; animateNeedle();
-    face.classList.toggle('intune', Math.abs(c) < 3);
+    face.classList.toggle('intune', inTune);
   }
 };
 // A small bar under the trace: are your notes mostly high or low over the last 10 seconds?
@@ -13075,8 +13079,8 @@ function dockReading(r) {
   $('#tdNote').textContent = r.name; $('#tdOct').textContent = r.octave;
   if (r.held) return;
   $('#tdNeedle').style.left = (50 + clamp(r.cents, -50, 50)) + '%';
-  $('#tdCents').textContent = Math.abs(r.cents) < 3 ? '✓' : (r.cents > 0 ? '+' : '−') + Math.abs(r.cents).toFixed(0);
-  $('#tuneDock').classList.toggle('intune', Math.abs(r.cents) < 3);
+  $('#tdCents').textContent = TU.inTune ? '✓' : (r.cents > 0 ? '+' : '−') + Math.abs(r.cents).toFixed(0);
+  $('#tuneDock').classList.toggle('intune', TU.inTune);
 }
 // (no small tuner that stays at the top when the dial scrolls away: a bar that always stays was not wanted)
 function miniReading(r) {
@@ -13090,8 +13094,8 @@ function miniReading(r) {
   if (r.held) return;
   const c = clamp(r.cents, -50, 50);
   $('#mtNeedle').style.left = (50 + c) + '%';
-  $('#mtCents').textContent = Math.abs(r.cents) < 3 ? 'In tune' : (r.cents > 0 ? '+' : '−') + Math.abs(r.cents).toFixed(0) + ' cents';
-  box.classList.toggle('intune', Math.abs(r.cents) < 3); box.classList.toggle('off', Math.abs(r.cents) >= 15);
+  $('#mtCents').textContent = TU.inTune ? 'In tune' : (r.cents > 0 ? '+' : '−') + Math.abs(r.cents).toFixed(0) + ' cents';
+  box.classList.toggle('intune', TU.inTune); box.classList.toggle('off', Math.abs(r.cents) >= 15);
 }
 async function showMiniTuner(on) {
   TU.mini = on; $('#miniTuner').hidden = !on;
