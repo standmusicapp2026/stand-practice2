@@ -99,14 +99,14 @@ function devWords(s) {
   const AP = { en: ['Apps', 'Permissions'], pt: ['Aplicações', 'Permissões'], 'pt-BR': ['Apps', 'Permissões'], es: ['Aplicaciones', 'Permisos'], fr: ['Applications', 'Autorisations'], de: ['Apps', 'Berechtigungen'], it: ['App', 'Autorizzazioni'], nl: ['Apps', 'Rechten'], pl: ['Aplikacje', 'Uprawnienia'], ru: ['Приложения', 'Разрешения'], ja: ['アプリ', '権限'], ko: ['애플리케이션', '권한'], zh: ['应用', '权限'] };
   const ap = AP[L] || AP[L.split('-')[0]] || AP.en;
   if (!/Backup|Scores|Document|Dokument|Документ|ドキュメント|문서|文档/.test(s)) s = s.replace(/› Stand › /g, `› ${ap[0]} › Stand › ${ap[1]} › `);
-  let out = s.replace(/\bthe Apple Pencil\b/g, 'a ' + PEN.en).replace(/Apple Pencil/g, pen).replace(/iCloud Drive/g, 'Google Drive').replace(/\biCloud\b/g, 'Google Drive'); for (const [re, to] of rules) out = out.replace(re, to);
+  let out = s.replace(/\bthe Apple Pencil\b/g, 'a ' + PEN.en).replace(/Apple Pencil/g, pen).replace(/iCloud Drive/g, 'Google Drive').replace(/\biCloud\b/g, 'Google Drive').replace(/AirDrop/g, 'Quick Share'); for (const [re, to] of rules) out = out.replace(re, to);
   // (a sentence that began with the word: still begins with a capital)
   if (/^\s*iP(ad|hone)/.test(s)) out = out.replace(/^(\s*)(\p{Ll})/u, (m, sp, c) => sp + c.toUpperCase());
   return out;
 }
 export function tr(s) {
   const r = trLang(s);
-  return ANDROID && typeof r === 'string' && /iP(ad|hone)|Apple Pencil|iCloud/.test(r) ? devWords(r) : r;
+  return ANDROID && typeof r === 'string' && /iP(ad|hone)|Apple Pencil|iCloud|AirDrop/.test(r) ? devWords(r) : r;
 }
 
 // One piece of English in the language (or as it is, when it has no translation).
