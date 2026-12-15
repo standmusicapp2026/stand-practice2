@@ -94,7 +94,10 @@ function devWords(s) {
   // ("Files › On My iPad › Stand": on Android the Stand folder is in Documents)
   const DOCS = { en: [/On My iPad/g, 'Documents'], pt: [/No [mM]eu iPad|No iPad(?= ›)/g, 'Documentos'], es: [/En mi iPad/g, 'Documentos'], fr: [/Sur mon iPad/g, 'Documents'], de: [/Auf meinem iPad/g, 'Dokumente'], it: [/Sul mio iPad/g, 'Documenti'], nl: [/Op mijn iPad/g, 'Documenten'], pl: [/Na moim iPadzie/g, 'Dokumenty'], ru: [/На iPad(?= ›)/g, 'Документы'], ja: [/このiPad内/g, 'ドキュメント'], ko: [/나의 iPad/g, '문서'], zh: [/我的 iPad/g, '文档'] };
   const dk = DOCS[L.split('-')[0]]; if (dk) s = s.replace(dk[0], dk[1]);
-  if (/^en/.test(L)) s = s.replace(/Files › Stand\b/g, 'Files › Documents › Stand');
+  // ("Files › Stand": on Android the folder is Files › Documents › Stand, in every language)
+  const FS = { en: ['Files › ', 'Documents › '], de: ['Dateien › ', 'Dokumente › '], es: ['Archivos › ', 'Documentos › '], fr: ['Fichiers › ', 'Documents › '], it: ['File › ', 'Documenti › '], nl: ['Bestanden › ', 'Documenten › '], pl: ['Pliki › ', 'Dokumenty › '], 'pt-BR': ['Arquivos › ', 'Documentos › '], pt: ['Ficheiros › ', 'Documentos › '], ru: ['Файлы › ', 'Документы › '], ja: ['ファイル」›「', 'ドキュメント」›「'], ko: ['파일 › ', '문서 › '], zh: ['文件 › ', '文档 › '] };
+  const fs = FS[L] || FS[L.split('-')[0]];
+  if (fs) s = s.split(fs[0] + 'Stand').join(fs[0] + fs[1] + 'Stand');
   // ("Settings › Stand › Microphone": on Android the switch is in Settings › Apps › Stand › Permissions)
   const AP = { en: ['Apps', 'Permissions'], pt: ['Aplicações', 'Permissões'], 'pt-BR': ['Apps', 'Permissões'], es: ['Aplicaciones', 'Permisos'], fr: ['Applications', 'Autorisations'], de: ['Apps', 'Berechtigungen'], it: ['App', 'Autorizzazioni'], nl: ['Apps', 'Rechten'], pl: ['Aplikacje', 'Uprawnienia'], ru: ['Приложения', 'Разрешения'], ja: ['アプリ', '権限'], ko: ['애플리케이션', '권한'], zh: ['应用', '权限'] };
   const ap = AP[L] || AP[L.split('-')[0]] || AP.en;
@@ -106,7 +109,7 @@ function devWords(s) {
 }
 export function tr(s) {
   const r = trLang(s);
-  return ANDROID && typeof r === 'string' && /iP(ad|hone)|Apple Pencil|iCloud|AirDrop/.test(r) ? devWords(r) : r;
+  return ANDROID && typeof r === 'string' && /iP(ad|hone)|Apple Pencil|iCloud|AirDrop|›「?Stand/.test(r) ? devWords(r) : r;
 }
 
 // One piece of English in the language (or as it is, when it has no translation).
