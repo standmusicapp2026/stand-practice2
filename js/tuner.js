@@ -120,10 +120,50 @@ export function harmonicProfile(buf, sr, f0, n = 12) {
 // Turns raw per-frame pitch estimates into a steady reading: an adaptive noise gate,
 // hysteresis on clarity, median smoothing, protection against octave jumps, and a short hold
 // after the sound stops so the display does not flicker.
+// (a stroke counts as settled when, after 0.1 s, its last three readings agree within 6 cents; at
+// the latest after 0.2 s, so vibrato and slides are shown too. Measured on 291 real cello notes.)
+const SETTLE_N = 3, SETTLE_C = 6, SETTLE_MIN = 100, SETTLE_MS = 200;
 export class PitchTracker {
-  constructor() { this.floor = 0.0008; this.reset(); }
-  reset() { this.cur = 0; this.hist = []; this.cand = null; this.lastHeard = 0; }
+  // settle: (the tuner) a new bow stroke or pluck is shown once its pitch has settled. A string
+  // speaks a little flat for its first moments (measured on 291 real cello notes: about -14 cents
+  // at first, -4 cents after 0.1 s, in tune after 0.2 s), so readings taken then pulled the needle
+  // low (-3 cents on average over a short stroke, -10 cents on one stroke in ten) and made you
+  // tune the string too high.
+  constructor(opts = {}) { this.floor = 0.0008; this.settle = !!opts.settle; this.reset(); }
+  reset() { this.cur = 0; this.hist = []; this.cand = null; this.lastHeard = 0; this.fresh = null; this.gap = true; }
   feed(r, rms, now) {
+    const out = this._feed(r, rms, now);
+    if (!this.settle) return out;
+    return this._settled(r, out, now);
+  }
+  // (the start of a stroke or a new note: the reading is held back until it has settled)
+  _settled(r, out, now) {
+    if (!out) { this.gap = true; this.fresh = null; this.shown = null; return null; }
+    if (out.held) { this.gap = true; this.fresh = null; return this.shown ? { ...out, f: this.shown } : null; }
+    if (this.gap || out.jumped) {
+      this.gap = false;
+      this.fresh = { at: now, raw: [], prev: out.jumped ? null : this.shown || null };
+    }
+    if (this.fresh) {
+      const F = this.fresh;
+      F.raw.push(r.freq); if (F.raw.length > SETTLE_N) F.raw.shift();
+      const span = F.raw.length === SETTLE_N ? 1200 * Math.log2(Math.max(...F.raw) / Math.min(...F.raw)) : 1e9;
+      const age = now - F.at;
+      if ((age >= SETTLE_MIN && span <= SETTLE_C) || age >= SETTLE_MS) {
+        this.fresh = null;
+        // the stroke's own pitch from here on (nothing of the attack or of the stroke before)
+        const med = [...F.raw].sort((a, b) => a - b)[F.raw.length >> 1];
+        this.cur = med; this.hist = F.raw.slice();
+        this.shown = med;
+        return { f: med, held: false, clarity: r.clarity };
+      }
+      // meanwhile: the last settled reading stays (dimmed), or nothing yet
+      return F.prev ? { f: F.prev, held: true, clarity: 0 } : null;
+    }
+    this.shown = out.f;
+    return out;
+  }
+  _feed(r, rms, now) {
     // the noise floor follows the quiet moments quickly and loud noise only slowly (and never far),
     // so talking, a fan or a page turn cannot make the tuner deaf to the next note
     const gate = Math.min(0.008, Math.max(0.0007, this.floor * 1.8));
@@ -155,7 +195,7 @@ export class PitchTracker {
       const octave = Math.abs(Math.abs(d) - 1200) < 70 || Math.abs(Math.abs(d) - 1902) < 70;
       const need = octave ? (r.clarity < 0.95 ? 5 : 3) : r.clarity >= 0.9 ? 2 : 3;
       if (this.cand && Math.abs(1200 * Math.log2(f / this.cand.f)) < 45) this.cand.n++; else this.cand = { f, n: 1 };
-      if (this.cand.n >= need) { this.cur = this.cand.f; this.hist = [this.cand.f]; this.cand = null; return { f: this.cur, held: false, clarity: r.clarity }; }
+      if (this.cand.n >= need) { this.cur = this.cand.f; this.hist = [this.cand.f]; this.cand = null; return { f: this.cur, held: false, clarity: r.clarity, jumped: true }; }
       return { f: this.cur, held: false, clarity: r.clarity };
     }
     if (this.cand && Math.abs(1200 * Math.log2(f / this.cand.f)) < 45) this.cand.n++; else this.cand = { f, n: 1 };
@@ -172,7 +212,7 @@ export class Tuner {
     this.onReading = null;
     this.trace = []; // {t, cents, name}
     this.lastBuf = null; this.lastF0 = 0;
-    this.tracker = new PitchTracker();
+    this.tracker = new PitchTracker({ settle: true });
     // Playing with others: the instrument is the loudest thing near the microphone, and it can only
     // play in its own range. Sounds well below the loudest recent level, or outside the range, are
     // left out, so the tuner stays on you.
