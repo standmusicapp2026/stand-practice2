@@ -3321,6 +3321,8 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .sx-chev { flex: none; width: 8px; height: 8px; border-right: 2px solid var(--switch-off); border-top: 2px solid var(--switch-off); transform: rotate(45deg); margin: 0 4px 0 2px; }
 .sx-tag { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 6px 7px; }
 .sx-pickrow { cursor: default; }
+.sx-name input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 15px; font-weight: 500; text-align: right; outline: none; padding: 0 4px 0 12px; -webkit-appearance: none; appearance: none; }
+.sx-name input::placeholder { color: var(--muted); font-weight: 400; }
 .sx-select { flex: none; position: relative; max-width: 62%; }
 .sx-select select { -webkit-appearance: none; appearance: none; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 15px; font-weight: 500; text-align: right; text-align-last: right; padding: 8px 22px 8px 4px; max-width: 100%; cursor: pointer; }
 .sx-select::after { content: ""; position: absolute; right: 5px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--accent-text); border-bottom: 2px solid var(--accent-text); transform: rotate(45deg); pointer-events: none; }
@@ -3546,6 +3548,8 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .wl .wl-wheel li { height: 50px; display: flex; align-items: center; justify-content: center; scroll-snap-align: center; font: 500 20px var(--font-serif); color: var(--muted); opacity: .7; cursor: pointer; transition: color .2s, font-size .2s, opacity .2s; }
 .wl .wl-wheel li.on { color: var(--accent-text); opacity: 1; font-size: 27px; font-weight: 600; }
 .wl .wl-band { position: absolute; left: 22px; right: 22px; top: 125px; height: 50px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); pointer-events: none; }
+.wl .wl-namecard input { position: absolute; left: 22px; right: 22px; top: 125px; height: 50px; box-sizing: border-box; border: 0; outline: none; background: transparent; text-align: center; font: 600 27px var(--font-serif); color: var(--accent-text); padding: 0 8px; -webkit-appearance: none; appearance: none; border-radius: 0; }
+.wl .wl-namecard input::placeholder { color: var(--muted); opacity: .55; font-weight: 500; }
 .wl .wl-other { height: 0; overflow: hidden; opacity: 0; transition: height .4s ease, opacity .4s; }
 .wl .wl-other.show { height: 56px; opacity: 1; }
 .wl .wl-other input { display: block; box-sizing: border-box; width: min(340px, 86vw); height: 48px; margin: 4px auto 0; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); padding: 0 16px; font: 400 16px var(--font, inherit); text-align: center; outline: none; box-shadow: none; -webkit-appearance: none; appearance: none; transition: border-color .2s, box-shadow .2s; }
@@ -3622,13 +3626,13 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 }
 @media (max-aspect-ratio: 1/1) and (min-width: 700px) {
   .wl .wl-h { font-size: 46px; } .wl .wl-p { font-size: 19px; }
-  .wl .wl-wheel { width: 400px; height: 340px; } .wl .wl-wheel ul { padding: 145px 0; } .wl .wl-band { top: 145px; }
+  .wl .wl-wheel { width: 400px; height: 340px; } .wl .wl-wheel ul { padding: 145px 0; } .wl .wl-band { top: 145px; } .wl .wl-namecard input { top: 145px; font-size: 30px; }
   .wl .wl-wheel li { font-size: 23px; } .wl .wl-wheel li.on { font-size: 30px; }
   .wl .wl-hs { max-width: 600px; gap: 14px; } .wl .wl-hs button { width: 128px; height: 118px; font-size: 15px; } .wl .wl-hs button svg { width: 32px; height: 32px; }
 }
 @media (max-width: 600px) {
   .wl .wl-h { font-size: clamp(26px, 7vw, 36px); }
-  .wl .wl-wheel { height: 250px; } .wl .wl-wheel ul { padding: 100px 0; } .wl .wl-band { top: 100px; }
+  .wl .wl-wheel { height: 250px; } .wl .wl-wheel ul { padding: 100px 0; } .wl .wl-band { top: 100px; } .wl .wl-namecard input { top: 100px; }
   .wl .wl-hs { gap: 10px; max-width: 340px; } .wl .wl-hs button { width: 100px; height: 92px; font-size: 12.5px; border-radius: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { .wl * { transition: none !important; animation: none !important; } }
