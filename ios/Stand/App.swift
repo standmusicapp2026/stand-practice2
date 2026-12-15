@@ -244,6 +244,8 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         StandNativeExtras.shared.install(on: webView)
         // sending scores and videos to someone else's Stand nearby, when they accept (StandNearbyShare.swift)
         StandNearbyShare.shared.install(on: webView)
+        // playing together: iPads near each other on the same score, markings and pages shared (StandTogether.swift)
+        StandTogether.shared.install(on: webView)
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.allowsBackForwardNavigationGestures = false
