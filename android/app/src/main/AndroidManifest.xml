@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- recording yourself on video, the phone as a camera for the tablet -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- (not needed to run: a tablet without a microphone or camera still gets Stand) -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
