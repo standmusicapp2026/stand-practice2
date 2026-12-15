@@ -51,11 +51,14 @@ class MainActivity : Activity() {
     private var pendingMic: PermissionRequest? = null
     private var pendingRes: Array<String> = emptyArray()
     private var lastBack = 0L
+    private var fullView: View? = null
+    private var fullCallback: WebChromeClient.CustomViewCallback? = null
     private var probed = false
     private lateinit var standFiles: StandFiles
     private val saveQueue = java.util.concurrent.Executors.newSingleThreadExecutor()
     // the folder chosen to bring scores from (its files by their path inside it)
-    private val picked = HashMap<String, Uri>()
+    // (read by the WebView's threads while a new folder may be listed on another: a map safe for both)
+    private val picked = java.util.concurrent.ConcurrentHashMap<String, Uri>()
     private val incoming: File get() = File(cacheDir, "incoming").apply { mkdirs() }
     private val scanOk: Boolean by lazy { GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS }
 
@@ -67,8 +70,18 @@ class MainActivity : Activity() {
         const val PICK_TREE = 43
         const val PICK_DOCS = 44
         const val SCAN = 45
+        // Back = Escape in the page; if nothing on screen changed, the page says so (standBackIdle)
+        val BACK_JS = """
+            (function(){
+              var sig = function(){ var n = 0; document.querySelectorAll('[role=dialog],.ask-back,.panel,.sheet,.overlay,#reader,[aria-modal]').forEach(function(e){ if (e.offsetParent || e.getClientRects().length) n++; }); return document.body.className + '|' + n + '|' + location.hash; };
+              var a = sig();
+              var e = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true });
+              (document.activeElement || document).dispatchEvent(e);
+              setTimeout(function(){ if (sig() === a) window.webkit.messageHandlers.standBackIdle.postMessage({ say: (window.__tr || String)('Press Back again to leave Stand') }); }, 120);
+            })()
+        """.trimIndent()
         // only the bridges this version has: the page checks for each one before using it
-        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone")
+        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -87,7 +100,10 @@ class MainActivity : Activity() {
         frame.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val b = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
-                v.setPadding(b.left, b.top, b.right, b.bottom)
+                // (the keyboard too: from Android 15 it no longer pushes the page up by itself, and it
+                // would cover the box being typed in — a score's name, the search)
+                val kb = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, kb))
             } else {
                 @Suppress("DEPRECATION")
                 v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
@@ -188,6 +204,14 @@ class MainActivity : Activity() {
                 catch (_: ActivityNotFoundException) { fileCallback = null; false }
             }
 
+            // a video's full-screen button (YouTube, a recording): the video over everything, until back
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                fullView?.let { onHideCustomView() }
+                fullView = view; fullCallback = callback
+                (window.decorView as android.widget.FrameLayout).addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
+            }
+            override fun onHideCustomView() { onHideFull(); val cb = fullCallback; fullCallback = null; cb?.onCustomViewHidden() }
+
             override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
                 if (BuildConfig.DEBUG || m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) Log.d("Stand", "${m.message()} (${m.sourceId()}:${m.lineNumber()})")
                 return true
@@ -196,6 +220,8 @@ class MainActivity : Activity() {
 
         // (always the page itself: Stand keeps everything in IndexedDB and opens where it was. A saved
         // WebView state brought back after Android closed the screen could come back blank)
+        // (copies made for sharing are only needed while sharing: the old ones go)
+        Thread { shareDir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 3600_000) it.delete() } }.start()
         web.loadUrl(START)
     }
 
@@ -209,10 +235,24 @@ class MainActivity : Activity() {
             (function(){
               if (window.__standAndroid) return; window.__standAndroid = true;
               window.webkit = { messageHandlers: { $handlers } };
-              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 3, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk };
+              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 4, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk };
               window.__standErrs = [];
               window.addEventListener('error', function(e){ try { window.__standErrs.push(String(e.message) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); } catch (x) {} });
               window.addEventListener('unhandledrejection', function(e){ try { window.__standErrs.push('promise: ' + String(e.reason && e.reason.message || e.reason)); } catch (x) {} });
+              // the page's background, light or dark, for the strips behind Android's bars
+              var theme = function(){ try {
+                var pick = function(el){ var c = el && getComputedStyle(el).backgroundColor; var m = c && c.match(/[\d.]+/g); return m && (m.length < 4 || +m[3] > 0) ? m : null; };
+                var m = pick(document.body) || pick(document.documentElement); if (!m) return;
+                var hex = '#' + m.slice(0, 3).map(function(x){ return ('0' + Math.round(+x).toString(16)).slice(-2); }).join('');
+                if (hex === window.__standBg) return; window.__standBg = hex;
+                window.webkit.messageHandlers.standTheme.postMessage({ bg: hex, dark: (+m[0] * 0.299 + +m[1] * 0.587 + +m[2] * 0.114) < 128 });
+              } catch (x) {} };
+              document.addEventListener('DOMContentLoaded', function(){
+                theme();
+                var o = new MutationObserver(function(){ setTimeout(theme, 50); });
+                o.observe(document.documentElement, { attributes: true }); o.observe(document.body, { attributes: true });
+                try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(){ setTimeout(theme, 50); }); } catch (x) {}
+              });
             })();
         """.trimIndent()
     }
@@ -259,6 +299,23 @@ class MainActivity : Activity() {
     private fun send(fn: String, payload: JSONObject) {
         val js = "window.$fn && window.$fn(" + payload.toString() + ")"
         runOnUiThread { web.evaluateJavascript(js, null) }
+    }
+
+    private fun onHideFull() { fullView?.let { (window.decorView as android.widget.FrameLayout).removeView(it) }; fullView = null }
+    private val shareDir: File get() = File(cacheDir, "share").apply { mkdirs() }
+    private fun clean(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), " ").trim().ifEmpty { "Stand" }
+
+    // The strips behind the system bars take the page's background, and their icons stay readable
+    private fun applyTheme(bg: String, dark: Boolean) {
+        val c = try { android.graphics.Color.parseColor(bg) } catch (_: Exception) { return }
+        (web.parent as? View)?.setBackgroundColor(c)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (dark) 0 else (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+        }
     }
 
     private fun shareFiles(uris: List<Uri>) {
@@ -353,9 +410,26 @@ class MainActivity : Activity() {
                     // the newest backup, to Google Drive (Android's sheet; Drive is chosen in it)
                     "standDrive" -> Thread {
                         val list = standFiles.listUnder(body.optString("folder", "Backup"))
-                        runOnUiThread { if (list.isEmpty()) android.widget.Toast.makeText(this@MainActivity, "There is no backup yet.", android.widget.Toast.LENGTH_LONG).show() else shareFiles(list) }
+                        runOnUiThread { if (list.isEmpty()) android.widget.Toast.makeText(this@MainActivity, body.optString("none", "There is no backup yet."), android.widget.Toast.LENGTH_LONG).show() else shareFiles(list) }
                     }.start()
                     "standScan" -> if (scanOk) startScan()
+                    // a recording, a PDF, a score sent to another app: Android's share sheet (the iPad's share)
+                    "standShare" -> {
+                        val name = clean(body.optString("name", "Stand")); val data = body.optString("data")
+                        Thread {
+                            try {
+                                val f = File(shareDir, name); f.outputStream().use { it.write(android.util.Base64.decode(data, android.util.Base64.DEFAULT)) }
+                                runOnUiThread { shareFiles(listOf(FileProvider.getUriForFile(this@MainActivity, "$packageName.files", f))) }
+                            } catch (e: Exception) { Log.w("Stand", "share: " + e.message) }
+                        }.start()
+                    }
+                    // the page's own colours, for the strips behind the status and navigation bars
+                    "standTheme" -> applyTheme(body.optString("bg"), body.optBoolean("dark"))
+                    // Back found nothing open to close: one more Back leaves Stand
+                    "standBackIdle" -> {
+                        lastBack = SystemClock.elapsedRealtime()
+                        android.widget.Toast.makeText(this@MainActivity, body.optString("say", "Press Back again to leave Stand"), android.widget.Toast.LENGTH_SHORT).show()
+                    }
                     "standDone" -> body.optString("path").removePrefix("/__incoming/").let { n -> if (n.isNotEmpty() && !n.contains("/")) File(incoming, Uri.decode(n)).delete() }
                 }
             }
@@ -414,14 +488,30 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
-    // Back: closes what is open in Stand (as Esc does); twice in a row at the library leaves Stand
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    // Back: closes what is open in Stand (as Esc does); twice in a row leaves Stand.
+    // (Android 13 and later take Back through this callback: from Android 16 the old onBackPressed
+    // is no longer called at all, and Back would close Stand at once)
+    private fun goBack() {
+        if (fullView != null) { val cb = fullCallback; fullCallback = null; onHideFull(); cb?.onCustomViewHidden(); return }
         val now = SystemClock.elapsedRealtime()
-        if (now - lastBack < 600) { moveTaskToBack(true); return }
-        lastBack = now
-        web.evaluateJavascript("(function(){var e=new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true});(document.activeElement||document).dispatchEvent(e);return 1})()", null)
+        // (leaves only when the Back before found nothing to close, a moment ago)
+        if (lastBack > 0 && now - lastBack < 2000) { lastBack = 0; moveTaskToBack(true); return }
+        lastBack = 0
+        web.evaluateJavascript(BACK_JS, null)
     }
+    private val backCb: Any? by lazy {
+        if (Build.VERSION.SDK_INT >= 33) android.window.OnBackInvokedCallback { goBack() } else null
+    }
+    override fun onStart() {
+        super.onStart()
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCb as android.window.OnBackInvokedCallback)
+    }
+    override fun onStop() {
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCb as android.window.OnBackInvokedCallback)
+        super.onStop()
+    }
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { goBack() }
 
 
     override fun onDestroy() {

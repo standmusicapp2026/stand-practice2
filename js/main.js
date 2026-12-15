@@ -16260,7 +16260,7 @@ async function backupState() {
 function driveCopy() {
   const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standDrive;
   if (!h) { toast('Open the Files app, then Documents › Stand, and share the Backup folder to Google Drive.', 8000); return; }
-  h.postMessage({ folder: 'Backup' });
+  h.postMessage({ folder: 'Backup', none: tr('There is no backup yet.') });
 }
 async function renderBackup() {
   const st = await backupState(), sz = await backupSizes();

@@ -50,6 +50,16 @@
       say('video', !!fr, fr ? fr.src.slice(0, 60) : 'no player');
       console.error('STANDSHOT video'); await sleep(2500);
     } catch (e) { say('video', false, String(e && e.message)); }
+    // the strips behind Android's bars take the page's colour
+    say('bar colour', !!window.__standBg, window.__standBg || 'not sent');
+    // sharing a file (a recording, a PDF): Android's share sheet opens (the test closes it with Back)
+    try { window.webkit.messageHandlers.standShare.postMessage({ name: 'Stand test.txt', data: btoa('Stand') }); } catch (e) { say('share', false, String(e.message)); }
+    await sleep(3000); console.error('STANDSHOT share'); await sleep(4000);
+    say('share closed by Back, Stand still open', document.visibilityState === 'visible');
+    // Back at the library with nothing open: Stand stays (a hint says Back again leaves)
+    document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(1500);
+    console.error('STANDSHOT backidle'); await sleep(5000);
+    say('one Back at the library keeps Stand open', document.visibilityState === 'visible', document.visibilityState);
     say('done', !(window.__standErrs || []).length, errs());
   } catch (e) { say('probe failed', false, String(e && e.message || e)); }
 })();

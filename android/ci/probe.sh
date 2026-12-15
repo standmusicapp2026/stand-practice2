@@ -20,7 +20,9 @@ for i in $(seq 1 300); do
   sleep 1
   adb logcat -d -s chromium:* Stand:* > "$OUT/log.txt" 2>/dev/null
   for s in $(grep -o "STANDSHOT [a-z]*" "$OUT/log.txt" | awk '{print $2}'); do
-    case " $seen " in *" $s "*) ;; *) adb exec-out screencap -p > "$OUT/$s.png"; seen="$seen $s";; esac
+    case " $seen " in *" $s "*) ;; *) adb exec-out screencap -p > "$OUT/$s.png"; seen="$seen $s"
+      # (the share sheet is closed with Back; at the library one Back must not leave Stand)
+      if [ "$s" = share ] || [ "$s" = backidle ]; then sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2; adb exec-out screencap -p > "$OUT/$s-after.png"; fi;; esac
   done
   grep -q '"step":"done"\|probe failed' "$OUT/log.txt" && break
 done
