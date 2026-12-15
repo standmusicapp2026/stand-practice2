@@ -4,7 +4,8 @@
 set -u
 NAME="$1"; ROT="$2"            # ROT: 0 upright, 1 sideways
 # (every adb call has a time limit, and each stage says so in the log: a stuck emulator shows where)
-adb() { timeout 120 command adb "$@"; }
+ADB="$(command -v adb)"
+adb() { timeout 120 "$ADB" "$@"; }
 say() { echo "[probe $(date +%H:%M:%S)] $*"; }
 OUT="shots/$NAME"; mkdir -p "$OUT"
 say waiting; adb wait-for-device
