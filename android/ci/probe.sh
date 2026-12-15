@@ -3,9 +3,12 @@
 # through itself (probe.js), takes a picture at each step and says what went well.
 set -u
 NAME="$1"; ROT="$2"            # ROT: 0 upright, 1 sideways
+# (every adb call has a time limit, and each stage says so in the log: a stuck emulator shows where)
+adb() { timeout 120 command adb "$@"; }
+say() { echo "[probe $(date +%H:%M:%S)] $*"; }
 OUT="shots/$NAME"; mkdir -p "$OUT"
-adb wait-for-device
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk >/dev/null
+say waiting; adb wait-for-device
+say installing; adb install -r android/app/build/outputs/apk/debug/app-debug.apk >/dev/null; say "installed ($?)"
 adb shell pm grant app.stand.android android.permission.RECORD_AUDIO || true
 adb shell pm grant app.stand.android android.permission.CAMERA || true
 adb shell settings put system accelerometer_rotation 0
@@ -14,6 +17,7 @@ adb shell cmd window user-rotation lock "$ROT" 2>/dev/null || true
 adb shell wm size >> "$OUT/device.txt"; adb shell wm density >> "$OUT/device.txt"
 adb shell dumpsys webviewupdate | grep -i "current webview package" >> "$OUT/device.txt" || true
 adb logcat -c
+say starting Stand
 adb shell am start -n app.stand.android/.MainActivity --ez probe true >/dev/null
 seen=""
 for i in $(seq 1 300); do
@@ -26,6 +30,7 @@ for i in $(seq 1 300); do
   done
   grep -q '"step":"done"\|probe failed' "$OUT/log.txt" && break
 done
+say "walk ended after ${i}s"
 adb exec-out screencap -p > "$OUT/end.png"
 adb shell ls -R /sdcard/Documents/Stand > "$OUT/standfolder.txt" 2>&1 || true
 echo "-- Documents/Stand:"; head -30 "$OUT/standfolder.txt"
