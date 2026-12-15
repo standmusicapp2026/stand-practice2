@@ -102,7 +102,7 @@ targets:
               public.filename-extension: [standbackup]
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
-        NSLocalNetworkUsageDescription: "Stand connects your iPad and iPhone once you have linked them with a code, so the iPhone can film for the iPad and show your practice and scores. It also lets you send scores and videos to someone with Stand nearby, when they accept."
+        NSLocalNetworkUsageDescription: "Stand connects your iPad and iPhone once you have linked them with a code, so the iPhone can film for the iPad and show your practice and scores. It also lets you send scores and videos to someone with Stand nearby, and play together on the same score, when they accept."
         NSPhotoLibraryAddUsageDescription: "Stand saves the videos and pictures you choose to export to your photo library."
         NSBonjourServices:
           - _stand-link._tcp
@@ -110,6 +110,8 @@ targets:
           - _stand-fast._tcp
           - _stand-share._tcp
           - _stand-share._udp
+          - _stand-play._tcp
+          - _stand-play._udp
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false

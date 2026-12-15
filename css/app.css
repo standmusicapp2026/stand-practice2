@@ -3673,3 +3673,61 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .wl .fx-say { font-size: 15px; color: var(--muted); text-align: center; }
 .br-stop { position: fixed; z-index: 61; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 128px); min-height: 42px; padding: 0 18px; border-radius: 21px; background: var(--surface-solid); color: var(--rec); font-weight: 700; font-size: 15px; box-shadow: 0 6px 24px rgba(14,20,45,.18), 0 0 0 1px var(--line); }
 .br-stop[hidden] { display: none; }
+
+/* ---- Playing together (js/together.js) ---- */
+.tg-rows { margin-top: 12px; }
+.tg-row { text-align: left; width: 100%; border: 0; background: none; color: inherit; font: inherit; }
+.tg-row > span:nth-child(2) { display: flex; flex-direction: column; flex: 1; }
+.tg-row small, #panel-together .set-row small { color: var(--muted); font-size: 13px; line-height: 1.35; }
+.tg-ic { width: 32px; height: 32px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); display: grid; place-items: center; flex: none; }
+.tg-ic svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.tg-row .chev, #panel-together .tg-back svg { width: 16px; height: 16px; }
+.tg-row .chev { transform: rotate(180deg); color: var(--muted); flex: none; }
+#panel-together .panel-head h2 { flex: 1; }
+#panel-together .tg-intro { margin: 0 0 12px; }
+#panel-together .tg-me, #panel-together .tg-peer, #panel-together .tg-wait { cursor: default; justify-content: flex-start; }
+#panel-together .tg-me > span:nth-child(2), #panel-together .tg-peer > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; }
+#panel-together .ctl-head { margin-top: 18px; }
+#panel-together .tg-foot { margin-top: 10px; }
+#panel-together .tg-on { margin-top: 16px; }
+#panel-together .tg-on .btn { width: 100%; }
+#panel-together .btn.tg-in { background: color-mix(in srgb, #2F9E44 14%, transparent); color: #2B8A3E; }
+.tg-wait { color: var(--muted); font-size: 14px; gap: 10px; }
+.tg-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: tgspin .8s linear infinite; flex: none; }
+@keyframes tgspin { to { transform: rotate(360deg); } }
+.tg-face { width: 30px; height: 30px; border-radius: 50%; color: #fff; display: grid; place-items: center; font: 700 12px/1 var(--font); flex: none; position: relative; border: 0; padding: 0; }
+/* the pill over the score: you apart on the left, then the others, then ⋯ */
+.tg-pill { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 999px; background: color-mix(in srgb, var(--surface-solid) 96%, transparent); box-shadow: 0 2px 12px rgba(15, 20, 40, .14); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.tg-pill[hidden] { display: none; }
+.tg-pill button { border: 0; background: none; padding: 0; cursor: pointer; color: inherit; font: inherit; position: relative; }
+.tg-pill button::before { content: ""; position: absolute; inset: -8px -4px; }
+.tg-mine { display: flex; align-items: center; gap: 7px; border-radius: 999px; }
+.tg-mine.here .tg-face { box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 3.5px var(--c); }
+.tg-mine.away { background: var(--accent-soft); padding-right: 12px; }
+.tg-mine.away b { color: var(--accent-text); font-weight: 600; font-size: 14px; }
+.tg-sep { width: 1px; height: 20px; background: var(--line); margin: 0 3px; }
+.tg-faces { display: flex; gap: 4px; }
+.tg-faces .tg-face.away { opacity: .4; }
+.tg-faces .tg-face.looking::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--ink); }
+.tg-lock { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface-solid); box-shadow: 0 0 0 1px var(--line); }
+.tg-lock::after { content: ""; position: absolute; left: 3.5px; top: 4.5px; width: 5px; height: 4px; border-radius: 1px; background: var(--muted); }
+.tg-more { width: 30px; height: 30px; display: grid; place-items: center; color: var(--muted); }
+.tg-more svg { width: 20px; height: 20px; fill: currentColor; }
+/* someone else's part on screen: a thin line in their colour under the bar */
+.tg-line { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px)); height: 3px; z-index: 39; pointer-events: none; }
+.tg-line[hidden] { display: none; }
+/* who is writing, beside the pen, for a moment */
+.tg-pen { position: fixed; z-index: 60; pointer-events: none; padding: 3px 9px; border-radius: 999px; color: #fff; font: 700 13px/1.3 var(--font); transform: translate(8px, -24px); transition: opacity .5s; opacity: 0; }
+/* ⋯ */
+.tg-sheet { width: min(420px, 100%); }
+.tg-who { display: flex; flex-direction: column; }
+.tg-person { display: flex; align-items: center; gap: 12px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.tg-person:last-child { border-bottom: 0; }
+.tg-person > span:nth-child(2) { flex: 1; }
+.tg-person em { font-style: normal; color: var(--muted); font-size: 13px; }
+.tg-sheet .set-row { cursor: default; }
+.tg-acts { justify-content: stretch; }
+.tg-acts .btn { flex: 1; }
+.tg-acts .btn[hidden] { display: none; }
+#panel-together .set-row > .tg-face { display: grid; }
+.tg-pill .tg-face { color: #fff; }

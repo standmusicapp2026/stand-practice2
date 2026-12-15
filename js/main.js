@@ -356,7 +356,8 @@ function setHomeTab(t) {
 $$('#homeTabs button').forEach((b) => b.addEventListener('click', () => setHomeTab(b.dataset.hometab)));
 
 let scores = [];
-let NEAR = null;   // (js/nearshare.js, once loaded: sending to someone's Stand nearby)
+let NEAR = null;
+let TOGETHER = null;   // (js/together.js, once loaded: playing together on the iPads near you)   // (js/nearshare.js, once loaded: sending to someone's Stand nearby)
 const thumbURLs = new Map();
 // Where each score is (a folder or the library) is what you last chose. Any other copy of a score
 // that is saved later (the score open on the stand keeping its page, a cover drawn again in the
@@ -1655,6 +1656,7 @@ function setMyName(name) {
   const i = $('#appName'); if (i && document.activeElement !== i) i.value = v;
   const nb = $('#nrName'); if (nb) nb.textContent = v || ('Stand ' + (PHONE ? 'iPhone' : 'iPad'));
   try { if (NEAR) NEAR.nearStart(); } catch {}
+  try { if (TOGETHER) TOGETHER.start(); } catch {}
 }
 function setOtherName(name) {
   S.otherName = name.trim().slice(0, 30);
@@ -12225,7 +12227,7 @@ function syncNearSet() {
   if (on) $('#pairCard').hidden = false;
   $('#nearVisible').checked = S.nearVisible !== false;
 }
-$('#nearVisible').addEventListener('change', (e) => { S.nearVisible = e.target.checked; saveSettings(); if (NEAR) NEAR.nearStart(); });
+$('#nearVisible').addEventListener('change', (e) => { S.nearVisible = e.target.checked; saveSettings(); if (NEAR) NEAR.nearStart(); try { if (TOGETHER) TOGETHER.start(); } catch {} });
 $('#nearOpen').addEventListener('click', () => { if (NEAR) NEAR.openNearShare({}); });
 if (window.standCaps && window.standCaps.near) import('./nearshare.js').then((m) => {
   NEAR = m;
@@ -12238,6 +12240,22 @@ if (window.standCaps && window.standCaps.near) import('./nearshare.js').then((m)
     } });
   syncLibActions(); syncNearSet();
 }).catch((e) => nlog('near: ' + e.message));
+// Playing together (iPad; js/together.js, the app's StandTogether.swift). Loaded only where the app has
+// it; nothing in it runs until someone starts or accepts playing together, and a failure there stays there.
+// (PHONE is read later, when the module has come: here it is not set yet)
+if (window.standCaps && window.standCaps.together) import('./together.js').then((m) => {
+  try {
+    if (PHONE) return;
+    m.initTogether({
+      S: () => S, saveSettings, toast, scores: () => scores, refreshLibrary, showPanel, hidePanel,
+      now: () => ({ sc: !$('#score').hidden && V.score ? V.score.id : '', page: V.page || 0, title: V.score ? V.score.title || '' : '' }),
+      goTo: (p) => { if (V.doc) goTo(p); },
+      openScore: (id, o) => openScore(id, o || {}),
+      openSettings: () => showPanel('app'),
+    });
+    TOGETHER = m;
+  } catch (e) { nlog('together: ' + e.message); }
+}).catch((e) => nlog('together: ' + e.message));
 // (an offer that came while something was being done: shown once back at home)
 setInterval(() => { if (LINKQ.pending && linkQuiet()) { const p = LINKQ.pending; LINKQ.pending = null; offerLink(p.d, p.kind); } }, 2000);
 // the iPhone's first start, never linked: once
