@@ -175,10 +175,12 @@ function onSaid(native, m) {
   switch (m.t) {
     case 'hello':
       if (!T.host) return;
-      { const used = new Set([...T.members.values()].map((x) => x.color)); const color = COLORS.find((c) => !used.has(c)) || COLORS[T.members.size % COLORS.length];
+      { const old = T.members.get(native); const used = new Set([...T.members.values()].filter((x) => x !== old).map((x) => x.color));
+        const color = old ? old.color : COLORS.find((c) => !used.has(c)) || COLORS[T.members.size % COLORS.length];
         T.members.set(native, { id: native, name: String(m.name || 'Stand').slice(0, 40), color, sc: m.sc || '', mine: m.sc || '', title: String(m.title || '').slice(0, 200), page: +m.page || 0, allow: m.allow !== false, away: false }); }
       sendRoster(); drawAll();
-      C.toast(tr(`${T.members.get(native).name} joined`), 2200);
+      if (!T.welcomed) T.welcomed = new Set();
+      if (!T.welcomed.has(native)) { T.welcomed.add(native); C.toast(tr(`${T.members.get(native).name} joined`), 2200); }
       break;
     case 'roster':
       if (T.host) return;
@@ -269,7 +271,7 @@ function onJoined(d) {
     const mb = T.members.get(d.id); if (mb) { mb.away = false; sendRoster(); drawAll(); }
     // (a new one says hello first; one coming back is sent the list again)
   } else {
-    T.hostId = d.id; watch(true);
+    T.hostId = d.id; T.hostAway = 0; watch(true);
     const n = C.now();
     say({ t: 'hello', name: myName(), sc: n.sc, title: n.title, page: n.page, allow: T.allow !== false });
   }
