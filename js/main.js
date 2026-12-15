@@ -1647,6 +1647,15 @@ function syncOtherInputs(focus) {
   }
   if (show && focus && first && !S.otherName) setTimeout(() => first.focus(), 60);
 }
+// Your name for the iPads near you (Send nearby shows it; the welcome and Settings › My name set it)
+function setMyName(name) {
+  const v = String(name || '').trim().slice(0, 40);
+  if (v === (S.nearName || '')) return;
+  S.nearName = v; saveSettings();
+  const i = $('#appName'); if (i && document.activeElement !== i) i.value = v;
+  const nb = $('#nrName'); if (nb) nb.textContent = v || ('Stand ' + (PHONE ? 'iPhone' : 'iPad'));
+  try { if (NEAR) NEAR.nearStart(); } catch {}
+}
 function setOtherName(name) {
   S.otherName = name.trim().slice(0, 30);
   saveSettings();
@@ -16613,7 +16622,7 @@ $('#bkFromFolder').addEventListener('click', async () => {
 });
 // ask the system to keep our storage (it is never cleared to make room)
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch {}
-document.addEventListener('click', (e) => { if (e.target.closest('[data-panel="app"]')) { syncWinkUI(); syncTapUI(); syncSoundState(); $('#appInst').value = S.instrument; applyAppearance(); } });
+document.addEventListener('click', (e) => { if (e.target.closest('[data-panel="app"]')) { syncWinkUI(); syncTapUI(); syncSoundState(); $('#appInst').value = S.instrument; { const n = $('#appName'); if (n) n.value = S.nearName || ''; } applyAppearance(); } });
 
 // =====================================================================
 // Repetitions
@@ -17512,6 +17521,7 @@ function homeToolsPick(box) {
 // (the controls are the same ones, with their own behaviour: only moved into their sections)
 const SETP = { built: false, pages: {}, rows: [] };
 const SET_ICONS = {
+  person: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.8 20c.6-3.7 3.6-6 7.2-6s6.6 2.3 7.2 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
   globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5s1.1-6 3.5-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
   // (a string instrument: its body with the waist, the f-holes, the neck and the scroll)
   inst: '<svg viewBox="0 0 24 24"><g transform="rotate(-30 12 12.5)"><path fill="currentColor" fill-rule="evenodd" d="M12 9C14 9 15.6 9.8 15.6 11.3C15.6 12.3 15.2 12.8 15.25 13.25C14.65 13.55 14.45 14.05 14.45 14.7C14.45 15.35 14.7 15.8 15.4 16.1C16.2 16.6 16.6 17.6 16.6 18.8C16.6 20.9 14.6 22 12 22C9.4 22 7.4 20.9 7.4 18.8C7.4 17.6 7.8 16.6 8.6 16.1C9.3 15.8 9.55 15.35 9.55 14.7C9.55 14.05 9.35 13.55 8.75 13.25C8.8 12.8 8.4 12.3 8.4 11.3C8.4 9.8 10 9 12 9ZM11.4 9.4h1.2v7.4a.6.6 0 0 1-1.2 0zM10.2 18.1h3.6v.75h-3.6z"/><rect x="11.25" y="3.6" width="1.5" height="5.8" fill="currentColor"/><circle cx="12" cy="2.9" r="1.45" fill="currentColor"/><path d="M10.4 5h1M12.6 5h1M10.4 6.6h1M12.6 6.6h1M12 22v1.4" stroke="currentColor" stroke-width=".9" stroke-linecap="round"/></g></svg>',
@@ -17574,6 +17584,13 @@ function buildSettingsPages() {
   const langLbl = langSel.closest('label'), instLbl = instSel.closest('label');
   const first = el('div', 'sx-card sx-first');
   first.append(pick('globe', '#3D6FD8', 'Language', langSel), pick('inst', '#A65A2A', 'My instrument', instSel));
+  // my name: what the iPads near you show (the same as Send nearby's)
+  { const r = el('label', 'sx-row sx-pickrow sx-name'); r.append(icon('person', '#2F9E58'), el('span', 'sx-lbl', tr('My name')));
+    const inp = el('input'); inp.id = 'appName'; inp.maxLength = 40; inp.placeholder = tr('Add'); inp.autocomplete = 'given-name'; inp.setAttribute('autocapitalize', 'words'); inp.spellcheck = false; inp.setAttribute('aria-label', tr('My name'));
+    inp.value = S.nearName || '';
+    inp.addEventListener('change', () => setMyName(inp.value));
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+    r.append(inp); first.append(r); }
   const otherRow = el('div', 'sx-other'); otherRow.append(instOther); first.append(otherRow);
   langLbl.remove(); instLbl.remove();
   // home screen tools
@@ -17772,6 +17789,9 @@ function showWelcome() {
   items.forEach((li) => li.onclick = () => scrollTo(li.dataset.k, true));
   sel.onchange = () => { if (sel.value) scrollTo(sel.value, false); };   // (tests, and keyboards)
   $('#wlOtherIn').value = S.otherName || '';
+  // your name (the same one Send nearby shows others)
+  $('#wlName').value = S.nearName || '';
+  $('#wlName').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } };
   // the home screen's tools, each as the home screen shows it, all one size
   const hs = $('#wlHs');
   const drawTools = () => {
@@ -17798,6 +17818,7 @@ function showWelcome() {
   const go = (n) => {
     if (pages[step] && pages[step].classList.contains('wl-lang') && n > step && newLang()) return;
     step = clamp(n, 0, pages.length - 1); w.dataset.step = step;
+    if (document.activeElement && document.activeElement.id === 'wlName') document.activeElement.blur();
     pages.forEach((p, i) => p.classList.toggle('on', i === step));
     $$('#wlDots i').forEach((d, i) => d.classList.toggle('on', i === step));
     $('#welNext').textContent = tr(step === pages.length - 1 ? 'Start' : 'Continue');
@@ -17808,6 +17829,7 @@ function showWelcome() {
   };
   const done = () => {
     setInstrument(inst); if (inst === 'other') setOtherName($('#wlOtherIn').value || '');
+    setMyName($('#wlName').value);
     S.tools = chosen; S.toolsSeen = TOOLS.map(([k]) => k); S.toolsStudy = true; S.welcomed = true; saveSettings(); applyTools();
     w.hidden = true; document.documentElement.style.colorScheme = ''; applyAppearance(); welTicksOff(); WEL.mode = null; globalThis.__welFolder = null; globalThis.__brStep = null;
     try { WEL.audio && WEL.audio.pause(); } catch (e) {}
