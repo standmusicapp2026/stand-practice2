@@ -44,7 +44,7 @@
     document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(800);
     // a YouTube video, in Stand's own floating player
     try {
-      const o = window.__mediaOf('https://www.youtube.com/watch?v=jNQXAC9IVRw'); window.__openMedia(o);
+      window.__openMedia('https://www.youtube.com/watch?v=jNQXAC9IVRw', 'Test video');
       await sleep(12000);
       const fr = document.querySelector('.media-float iframe');
       say('video', !!fr, fr ? fr.src.slice(0, 60) : 'no player');

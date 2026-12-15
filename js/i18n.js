@@ -94,6 +94,7 @@ function devWords(s) {
   // ("Files › On My iPad › Stand": on Android the Stand folder is in Documents)
   const DOCS = { en: [/On My iPad/g, 'Documents'], pt: [/No [mM]eu iPad|No iPad(?= ›)/g, 'Documentos'], es: [/En mi iPad/g, 'Documentos'], fr: [/Sur mon iPad/g, 'Documents'], de: [/Auf meinem iPad/g, 'Dokumente'], it: [/Sul mio iPad/g, 'Documenti'], nl: [/Op mijn iPad/g, 'Documenten'], pl: [/Na moim iPadzie/g, 'Dokumenty'], ru: [/На iPad(?= ›)/g, 'Документы'], ja: [/このiPad内/g, 'ドキュメント'], ko: [/나의 iPad/g, '문서'], zh: [/我的 iPad/g, '文档'] };
   const dk = DOCS[L.split('-')[0]]; if (dk) s = s.replace(dk[0], dk[1]);
+  if (/^en/.test(L)) s = s.replace(/Files › Stand\b/g, 'Files › Documents › Stand');
   // ("Settings › Stand › Microphone": on Android the switch is in Settings › Apps › Stand › Permissions)
   const AP = { en: ['Apps', 'Permissions'], pt: ['Aplicações', 'Permissões'], 'pt-BR': ['Apps', 'Permissões'], es: ['Aplicaciones', 'Permisos'], fr: ['Applications', 'Autorisations'], de: ['Apps', 'Berechtigungen'], it: ['App', 'Autorizzazioni'], nl: ['Apps', 'Rechten'], pl: ['Aplikacje', 'Uprawnienia'], ru: ['Приложения', 'Разрешения'], ja: ['アプリ', '権限'], ko: ['애플리케이션', '권한'], zh: ['应用', '权限'] };
   const ap = AP[L] || AP[L.split('-')[0]] || AP.en;
