@@ -35,6 +35,21 @@
     for (let i = 0; i < 180 && !/Backed up/.test(($('#bkStateTitle') || {}).textContent || ''); i++) await sleep(500);
     say('backup made', /Backed up/.test(($('#bkStateTitle') || {}).textContent || ''), ($('#bkStateTitle') || {}).textContent);
     console.error('STANDSHOT backup'); await sleep(2500);
+    // the tuner (the microphone: allowed beforehand by the test)
+    document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(800);
+    $('[data-tile="tuner"]')?.click(); await sleep(4000);
+    const toastT = (($('#toast') || {}).textContent || '').trim();
+    say('tuner', !/microphone/i.test(toastT), toastT);
+    console.error('STANDSHOT tuner'); await sleep(2500);
+    document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(800);
+    // a YouTube video, in Stand's own floating player
+    try {
+      const o = window.__mediaOf('https://www.youtube.com/watch?v=jNQXAC9IVRw'); window.__openMedia(o);
+      await sleep(12000);
+      const fr = document.querySelector('.media-float iframe');
+      say('video', !!fr, fr ? fr.src.slice(0, 60) : 'no player');
+      console.error('STANDSHOT video'); await sleep(2500);
+    } catch (e) { say('video', false, String(e && e.message)); }
     say('done', !(window.__standErrs || []).length, errs());
   } catch (e) { say('probe failed', false, String(e && e.message || e)); }
 })();

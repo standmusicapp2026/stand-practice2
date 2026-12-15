@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingMic: PermissionRequest? = null
+    private var pendingRes: Array<String> = emptyArray()
     private var lastBack = 0L
     private var probed = false
     private lateinit var standFiles: StandFiles
@@ -158,16 +159,15 @@ class MainActivity : Activity() {
 
         web.webChromeClient = object : WebChromeClient() {
             // the tuner and recording ask for the microphone: Android asks the person once
+            // (the camera too: recording yourself on video, the phone as a camera for the tablet)
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
-                    val wantsMic = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                    if (!wantsMic) { request.deny(); return@runOnUiThread }
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-                    } else {
-                        pendingMic = request
-                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MIC)
-                    }
+                    val res = request.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE || it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+                    if (res.isEmpty()) { request.deny(); return@runOnUiThread }
+                    val need = res.map { if (it == PermissionRequest.RESOURCE_AUDIO_CAPTURE) Manifest.permission.RECORD_AUDIO else Manifest.permission.CAMERA }
+                        .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                    if (need.isEmpty()) request.grant(res.toTypedArray())
+                    else { pendingMic = request; pendingRes = res.toTypedArray(); requestPermissions(need.toTypedArray(), ASK_MIC) }
                 }
             }
 
@@ -406,8 +406,9 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (requestCode == ASK_MIC) {
             val req = pendingMic; pendingMic = null
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) req?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-            else req?.deny()
+            // (what was allowed is given; the page is told plainly about what was not)
+            val ok = pendingRes.filter { r -> checkSelfPermission(if (r == PermissionRequest.RESOURCE_AUDIO_CAPTURE) Manifest.permission.RECORD_AUDIO else Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
+            if (ok.size == pendingRes.size) req?.grant(pendingRes) else req?.deny()
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

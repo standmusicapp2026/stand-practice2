@@ -7,6 +7,7 @@ OUT="shots/$NAME"; mkdir -p "$OUT"
 adb wait-for-device
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk >/dev/null
 adb shell pm grant app.stand.android android.permission.RECORD_AUDIO || true
+adb shell pm grant app.stand.android android.permission.CAMERA || true
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation "$ROT"
 adb shell cmd window user-rotation lock "$ROT" 2>/dev/null || true
