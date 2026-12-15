@@ -58,6 +58,10 @@ jobs:
           arch: x86_64
           profile: ${{ matrix.profile }}
           disable-animations: true
+          # (Android 16's tablet image needs more room than the default: with less it froze after Stand opened)
+          ram-size: 4096M
+          heap-size: 576M
+          disk-size: 6000M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash android/ci/probe.sh ${{ matrix.name }} ${{ matrix.rot }}
       - uses: actions/upload-artifact@v4
