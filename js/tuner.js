@@ -139,7 +139,14 @@ export class PitchTracker {
   // (the start of a stroke or a new note: the reading is held back until it has settled)
   _settled(r, out, now) {
     if (!out) { this.gap = true; this.fresh = null; this.shown = null; return null; }
-    if (out.held) { this.gap = true; this.fresh = null; return this.shown ? { ...out, f: this.shown } : null; }
+    if (out.held) {
+      // (a soft or distant note drops out for a frame now and then: only a real break, longer than
+      // 0.15 s, starts a new stroke; a short drop-out keeps the stroke and its settling going)
+      if (now - (this.validAt || -1e9) > 150) { this.gap = true; this.fresh = null; }
+      const keep = this.fresh ? this.fresh.prev : this.shown;
+      return keep ? { ...out, f: keep } : null;
+    }
+    this.validAt = now;
     if (this.gap || out.jumped) {
       this.gap = false;
       this.fresh = { at: now, raw: [], prev: out.jumped ? null : this.shown || null };
