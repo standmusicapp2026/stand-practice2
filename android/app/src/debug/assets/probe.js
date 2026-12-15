@@ -50,6 +50,16 @@
       say('video', !!fr, fr ? fr.src.slice(0, 60) : 'no player');
       console.error('STANDSHOT video'); await sleep(2500);
     } catch (e) { say('video', false, String(e && e.message)); }
+    // Find a score: a Mutopia PDF comes straight onto the stand (the page over Stand, the file brought in)
+    try {
+      const before = document.querySelectorAll('#grid .card:not(.folder)').length;
+      window.webkit.messageHandlers.standOpen.postMessage({ url: 'https://www.mutopiaproject.org/ftp/BachJS/BWV1087/bwv-1087-01/bwv-1087-01-a4.pdf', title: '14 Canons - 1', composer: 'Johann Sebastian Bach' });
+      let ok = false;
+      for (let i = 0; i < 90 && !ok; i++) { await sleep(1000); ok = document.querySelectorAll('#grid .card:not(.folder)').length > before || !$('#score').hidden; }
+      say('score from Mutopia', ok, (($('#toast') || {}).textContent || '').slice(0, 80));
+      console.error('STANDSHOT mutopia'); await sleep(2500);
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(800); $('#backBtn')?.click(); await sleep(1500);
+    } catch (e) { say('score from Mutopia', false, String(e && e.message)); }
     // the strips behind Android's bars take the page's colour
     say('bar colour', !!window.__standBg, window.__standBg || 'not sent');
     // sharing a file (a recording, a PDF): Android's share sheet opens (the test closes it with Back)

@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private var pendingRes: Array<String> = emptyArray()
     private var lastBack = 0L
     private var fullView: View? = null
+    private var scoreBrowser: ScoreBrowser? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
     private var probed = false
     private lateinit var standFiles: StandFiles
@@ -81,7 +82,7 @@ class MainActivity : Activity() {
             })()
         """.trimIndent()
         // only the bridges this version has: the page checks for each one before using it
-        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle")
+        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle", "standOpen")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -222,6 +223,7 @@ class MainActivity : Activity() {
         // WebView state brought back after Android closed the screen could come back blank)
         // (copies made for sharing are only needed while sharing: the old ones go)
         Thread { shareDir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 3600_000) it.delete() } }.start()
+        smallScreen = resources.configuration.smallestScreenWidthDp < 500
         web.loadUrl(START)
     }
 
@@ -425,6 +427,18 @@ class MainActivity : Activity() {
                     }
                     // the page's own colours, for the strips behind the status and navigation bars
                     "standTheme" -> applyTheme(body.optString("bg"), body.optBoolean("dark"))
+                    // Find a score: the score's page (IMSLP, Mutopia) over Stand; its PDF comes straight in
+                    "standOpen" -> {
+                        val url = body.optString("url"); if (!url.startsWith("https://")) return@runOnUiThread
+                        val meta = JSONObject().put("title", body.optString("title")).put("composer", body.optString("composer"))
+                        web.evaluateJavascript("(window.__tr||String)('The score could not be brought in. Try again.')") { failText ->
+                            val fail = try { org.json.JSONTokener(failText).nextValue() as? String } catch (_: Exception) { null }
+                            scoreBrowser = ScoreBrowser(this@MainActivity, window.decorView as android.widget.FrameLayout, incoming, fail ?: "The score could not be brought in. Try again.") { file, name ->
+                                scoreBrowser = null
+                                if (file != null) send("standIncoming", JSONObject().put("path", "/__incoming/" + Uri.encode(file.name)).put("name", name).put("meta", meta))
+                            }.also { it.open(url, body.optString("title")) }
+                        }
+                    }
                     // Back found nothing open to close: one more Back leaves Stand
                     "standBackIdle" -> {
                         lastBack = SystemClock.elapsedRealtime()
@@ -492,6 +506,7 @@ class MainActivity : Activity() {
     // (Android 13 and later take Back through this callback: from Android 16 the old onBackPressed
     // is no longer called at all, and Back would close Stand at once)
     private fun goBack() {
+        if (scoreBrowser?.back() == true) return
         if (fullView != null) { val cb = fullCallback; fullCallback = null; onHideFull(); cb?.onCustomViewHidden(); return }
         val now = SystemClock.elapsedRealtime()
         // (leaves only when the Back before found nothing to close, a moment ago)
@@ -513,6 +528,17 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { goBack() }
 
+
+    // A foldable opened or closed: Stand is the phone version folded and the tablet version open
+    // (the page decides once, by the screen's size), so the page opens again in the right one.
+    // Everything is kept: it is all in IndexedDB.
+    private var smallScreen: Boolean? = null
+    override fun onConfigurationChanged(c: android.content.res.Configuration) {
+        super.onConfigurationChanged(c)
+        val small = c.smallestScreenWidthDp < 500
+        if (smallScreen != null && smallScreen != small) web.reload()
+        smallScreen = small
+    }
 
     override fun onDestroy() {
         web.destroy()
