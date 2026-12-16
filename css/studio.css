@@ -280,3 +280,18 @@ body.st-opening .st-busy { background: var(--bg, #f6f6f8); }
 /* looking over a new line: the switch between its bars and its cleaning in the top bar, and a word on what to do */
 .st-er-top .seg { flex: 0 1 auto; min-width: 0; }
 .st-review-lead { font-weight: 600; color: var(--ink); }
+
+/* the Score tab: each group in its own grey box (as This score); switches and the line's tools as rows */
+.st-box { background: var(--sunk); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.st-box .seg { background: var(--sunk-2); }
+.st-box .seg.st-four { margin: 0 -6px; }
+.st-box .seg.st-four button { flex: 1 1 auto; font-size: 13px; padding: 0 6px; white-space: nowrap; min-width: 0; letter-spacing: -.1px; }
+.st-box .st-looks button { background: var(--surface-solid); }
+.st-box .st-looks button.on { background: var(--accent-soft); }
+.st-box .hint { margin: 0; }
+.st-box > .set-rows { background: transparent; margin: 0 -14px -12px; border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; }
+.st-box > .set-rows:first-child { margin-top: -12px; border-top: 0; border-radius: 14px; }
+.st-box .set-row b { font-size: 15px; }
+.st-box .st-go { justify-content: space-between; font-weight: 600; font-size: 15px; }
+.st-box .st-go > span { flex: 1; }
+.st-box .st-rowhint { padding: 0 14px 10px; margin-top: -6px; border: 0; }

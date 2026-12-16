@@ -433,7 +433,7 @@ function renderGrid() {
   // inside a folder the library shows only its scores; a search looks through every score
   if (FOLD.current && !folderOf(FOLD.current)) FOLD.current = null;
   const inFolder = !q && FOLD.current ? FOLD.current : null;
-  const list = scores.filter((s) => !s.preview && (!q || (s.title + ' ' + (s.composer || '')).toLowerCase().includes(q))
+  const list = scores.filter((s) => !s.preview && !s.tgTemp && (!q || (s.title + ' ' + (s.composer || '')).toLowerCase().includes(q))
     && (q || (inFolder ? folderShown(s) === inFolder : !folderShown(s))));
   const by = S.sort;
   list.sort((a, b) => by === 'title' ? a.title.localeCompare(b.title)
@@ -1656,7 +1656,7 @@ function setMyName(name) {
   const i = $('#appName'); if (i && document.activeElement !== i) i.value = v;
   const nb = $('#nrName'); if (nb) nb.textContent = v || ('Stand ' + (PHONE ? 'iPhone' : 'iPad'));
   try { if (NEAR) NEAR.nearStart(); } catch {}
-  try { if (TOGETHER) TOGETHER.start(); } catch {}
+  try { if (TOGETHER) { TOGETHER.start(); if (TOGETHER.renamed) TOGETHER.renamed(); } } catch {}
 }
 function setOtherName(name) {
   S.otherName = name.trim().slice(0, 30);
@@ -2131,9 +2131,16 @@ async function openScore(id, opts = {}) {
   follow.sync();
   practice.scoreOpened(score.id);
   loadRef(score);
+  const wasNb = $('#score').classList.contains('nbmode');
   $('#score').classList.toggle('nbmode', !!base.paper);
   if (base.paper) setInking(true);
-  else chromeTimer = setTimeout(() => showChrome(false), 2500);
+  else {
+    // (from a notebook straight to a score — playing together, a tap on someone's ball: the
+    // notebook's writing tools do not come along)
+    if (wasNb && V.inking) setInking(false);
+    try { syncRail(); } catch {}
+    chromeTimer = setTimeout(() => showChrome(false), 2500);
+  }
 }
 // (the version the app itself says, when it says it)
 // (the version and the build, as TestFlight names them, so a problem can be matched to what was sent)
@@ -3259,7 +3266,7 @@ function turn(dir) {
 }
 window.standTurn = turn;
 // (for the tests: which pages are drawn and kept, and what is being drawn)
-window.__pagesNow = () => ({ page: V.page, spread: V.spread, cache: [...V.cache.entries()].map(([k, v]) => k + (v instanceof Promise ? '…' : '')), running: [...RQ.running].map((j) => j.prio), queued: RQ.q.map((j) => j.prio) });
+window.__pagesNow = () => ({ page: V.page, pages: V.doc ? V.doc.pages : 0, spread: V.spread, cache: [...V.cache.entries()].map(([k, v]) => k + (v instanceof Promise ? '…' : '')), running: [...RQ.running].map((j) => j.prio), queued: RQ.q.map((j) => j.prio) });
 // The iPad moves the whole window up for the keyboard, and does not always put it back: with nothing
 // being typed, the window is put back in its place (the score never shows under an empty strip).
 function windowHome() {
@@ -10318,6 +10325,24 @@ async function addPaperPage(tpl, opt = {}) {
   hidePanel(); goTo(V.doc.pages - sets.length); if (!opt.quiet) toast('Page added', 1400);
 }
 $('#paperAdd').addEventListener('click', () => addPaperPage());
+// Playing together: someone added, moved or deleted pages of a notebook (or a score) you both have
+// open: the pages here, made again as theirs are, on the page you were on
+async function reloadTogether(id) {
+  if (!V.score || V.score.id !== id || $('#score').hidden || !V.base) return;
+  const sc = await db.get('scores', id).catch(() => null), f = sc && sc.fileId ? await db.get('files', sc.fileId).catch(() => null) : null;
+  if (!sc || !f) return;
+  for (const k of ['pageMap', 'cuts', 'rot', 'glue']) { if (sc[k] == null) delete V.score[k]; else V.score[k] = sc[k]; }
+  if (PAGES_SET.has(id)) { if (sc.pageMap) PAGES_SET.set(id, sc.pageMap.slice()); else PAGES_SET.delete(id); }
+  const page = V.page;
+  V.file = f;
+  try { V.base.destroy(); } catch {}
+  V.base = await openDocument(f);
+  await reopenDoc();
+  PG.thumbs.clear();
+  goTo(Math.max(0, Math.min(page, V.doc.pages - 1)));
+  syncPaperPlus();
+  if (openPanel === 'pages') renderPagesPanel();
+}
 // Pages from another file, after the page on show: a PDF's pages (copied as they are into a PDF
 // score), photos or pictures. In a notebook each comes as a page with the picture on it.
 // Turn the page on show (the left one of two) a quarter round: a photo taken sideways stands
@@ -10440,14 +10465,59 @@ async function addPagesFromFiles(files) {
   } catch (err) { console.error(err); if (gone()) await undoMade(); else toast('Those pages could not be added: ' + (err.message || err)); }
   finally { addPagesFromFiles.busy = false; }
 }
-// In a notebook, a + under the last page adds the next one.
+// In a notebook (and a design), the last page pulled up adds the next one: a blue + comes up and
+// fills as the finger goes; held there a moment, or let go once it is full, a new page. (The + button
+// of before stays only for a mouse, which cannot pull.)
 const paperPlus = el('button', 'paper-plus'); paperPlus.innerHTML = '<svg><use href="#i-plus"/></svg><span>New page</span>';
 paperPlus.hidden = true; $('#score').append(paperPlus);
 paperPlus.addEventListener('click', (e) => { e.stopPropagation(); addPaperPage(); });
 paperPlus.addEventListener('pointerdown', (e) => e.stopPropagation());
+const pullAdd = el('div', 'pull-add'); pullAdd.hidden = true;
+pullAdd.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle class="pa-bg" cx="24" cy="24" r="21"/><circle class="pa-ring" cx="24" cy="24" r="21" pathLength="100"/><path class="pa-plus" d="M24 15v18M15 24h18"/></svg><span class="pa-txt"></span>';
+$('#score').append(pullAdd);
+const PULL = { id: null, y0: 0, p: 0, hold: 0, done: false };
+const paperLast = () => !!(V.doc && V.file && V.file.kind === 'paper' && V.page + (V.spread === 2 ? 1 : 0) >= V.doc.pages - 1 && !V.half);
+const atBottom = () => !SCROLL() || !nscOn() || NSC.sc.scrollTop >= NSC.sc.scrollHeight - NSC.sc.clientHeight - 2;
+function pullShow(p) {
+  PULL.p = p;
+  pullAdd.hidden = p <= 0;
+  pullAdd.style.setProperty('--p', String(Math.min(1, p)));
+  pullAdd.querySelector('.pa-ring').style.strokeDasharray = `${Math.min(1, p) * 100} 100`;
+  pullAdd.classList.toggle('full', p >= 1);
+  pullAdd.querySelector('.pa-txt').textContent = tr(p >= 1 ? 'Let go for a new page' : 'Pull up for a new page');
+}
+function pullEnd(make) {
+  clearTimeout(PULL.hold); PULL.hold = 0; PULL.id = null;
+  if (make && !PULL.done) {
+    PULL.done = true; pullAdd.classList.add('go');
+    setTimeout(() => { pullAdd.classList.remove('go'); pullShow(0); }, 380);
+    addPaperPage().catch((e) => console.warn(e));
+  } else pullShow(0);
+}
+stage.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 1 || PULL.id !== null) { if (PULL.id !== null) pullEnd(false); return; }
+  const t = e.touches[0];
+  if (t.touchType === 'stylus' || !paperLast() || (V.inking && INK.finger) || Z.s > 1.02 && !SCROLL()) return;
+  PULL.id = t.identifier; PULL.y0 = t.clientY; PULL.done = false; PULL.base = atBottom() ? 0 : null;
+}, { passive: true });
+stage.addEventListener('touchmove', (e) => {
+  if (PULL.id === null) return;
+  const t = [...e.touches].find((x) => x.identifier === PULL.id); if (!t) return;
+  if (e.touches.length > 1) { pullEnd(false); return; }
+  // (the column scrolled to its end first: pulled from there on)
+  if (PULL.base === null) { if (atBottom()) { PULL.base = 0; PULL.y0 = t.clientY; } else return; }
+  const up = PULL.y0 - t.clientY;
+  const p = up <= 24 ? 0 : (up - 24) / 120;
+  pullShow(p);
+  if (p >= 1 && !PULL.hold && !PULL.done) PULL.hold = setTimeout(() => pullEnd(true), 900);
+  if (p < 1 && PULL.hold) { clearTimeout(PULL.hold); PULL.hold = 0; }
+}, { passive: true });
+stage.addEventListener('touchend', () => { if (PULL.id !== null) pullEnd(PULL.p >= 1); }, { passive: true });
+stage.addEventListener('touchcancel', () => { if (PULL.id !== null) pullEnd(false); }, { passive: true });
 function syncPaperPlus() {
-  const last = V.doc && V.page + (V.spread === 2 ? 1 : 0) >= V.doc.pages - 1;
-  paperPlus.hidden = !(V.file && V.file.kind === 'paper' && last && !V.half);
+  // (on a touch screen the page is pulled; the button is for a mouse)
+  const touch = (navigator.maxTouchPoints || 0) > 0;
+  paperPlus.hidden = touch || !paperLast();
 }
 
 // ---------- pages: delete and restore ----------
@@ -11032,7 +11102,7 @@ function fillScoreSettings() {
   if (!V.score) return;
   $('#metaTitle').value = V.score.title; $('#metaComposer').value = V.score.composer || ''; META_FOR.id = V.score.id;
   $('#twoUp').checked = S.twoUp; $('#onePage').checked = S.onePage; $('#landscapeLock').checked = !!S.landscapeLock; $('#turnScore').checked = !!S.turnScore; $('#halfTurn').checked = S.halfTurn; $('#trimMargins').checked = !!V.score.trim;
-  renderBookmarks(); renderJumps(); $('#paperTools').hidden = !(V.file && V.file.kind === 'paper');
+  renderBookmarks(); renderJumps(); $('#paperAdd').hidden = !(V.file && V.file.kind === 'paper');
   // a notebook: the same panel, with what belongs to a notebook (the printed-score things left out)
   { const nb = NBK();
     $('#setTitle').textContent = tr(nb ? 'This notebook' : 'This score');
@@ -11041,7 +11111,9 @@ function fillScoreSettings() {
     $('#delScoreAsk').textContent = tr(nb ? 'Delete this notebook with everything in it?' : 'Delete this score with its markings and recordings?');
     for (const id of ['#halfTurn', '#duoBtn', '#trimMargins']) { const r = $(id) && $(id).closest('.set-row'); if (r) r.hidden = nb; }
     const jd = $('#jumpList') && $('#jumpList').closest('details'); if (jd) jd.hidden = nb;
-    const pb = $('#pagesBtn'); if (pb) pb.closest('.row-even').hidden = nb;   // (Pages and Export are on the notebook's own bar)
+    // (Pages and Export are on the notebook's own bar)
+    $('#pagesBtn').hidden = nb; $('#exportPdfBtn').hidden = nb;
+    $('#fileSec').hidden = nb && $('#paperAdd').hidden;
   }
   syncViewSeg();
   $('#bmCount').textContent = (V.score.bookmarks || []).length || '';
@@ -12252,6 +12324,10 @@ if (window.standCaps && window.standCaps.together) import('./together.js').then(
       goTo: (p) => { if (V.doc) goTo(p); },
       openScore: (id, o) => openScore(id, o || {}),
       openSettings: () => showPanel('app'),
+      setName: (n) => setMyName(n),
+      reloadScore: (id) => reloadTogether(id),
+      closeScore: () => closeScore(),
+      deleteScore: (sc) => deleteScoreData(sc),
     });
     TOGETHER = m;
   } catch (e) { nlog('together: ' + e.message); }
@@ -14459,7 +14535,24 @@ function syncPlayerControls() {
   $('#revAmt').value = Math.round(player.wet * 100); $('#revAmt').disabled = player.room === 'dry';
   $('#revVal').textContent = player.room === 'dry' ? 'Off' : ROOMS[player.room].label + ' · ' + Math.round(player.wet * 100) + '%';
   $('#autoLevel').checked = player.autoLevel;
+  syncTakeTabs();
 }
+// Speed · Room · Trim, one at a time (the value of each on its tab)
+let TAKE_TAB = 'speed';
+function syncTakeTabs() {
+  const tr0 = $('#tabRoom'); if (!tr0) return;
+  tr0.textContent = tr(player.room === 'dry' ? 'Off' : ROOMS[player.room].label);
+  const noTrim = $('#cutBox').hidden;
+  $('#tabTrim').hidden = noTrim;
+  if (noTrim && TAKE_TAB === 'trim') TAKE_TAB = 'speed';
+  $$('#takeTabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === TAKE_TAB); b.setAttribute('aria-selected', b.dataset.tab === TAKE_TAB ? 'true' : 'false'); });
+  $$('#player .tk-pane').forEach((p) => { p.hidden = p.dataset.pane !== TAKE_TAB; });
+}
+$$('#takeTabs button').forEach((b) => b.addEventListener('click', () => {
+  TAKE_TAB = b.dataset.tab; syncTakeTabs();
+  // (the trimmer measures itself when it comes into view)
+  if (TAKE_TAB === 'trim') requestAnimationFrame(() => { try { if (TRIM && TRIM.resize) TRIM.resize(); else window.dispatchEvent(new Event('resize')); } catch {} });
+}));
 // ---------- cutting a recording ----------
 // the trimmer (as in Photos): the part kept, between its two handles
 let TRIM = null;
@@ -14467,6 +14560,7 @@ function makeTrimmer(t) {
   if (TRIM) { TRIM.destroy(); TRIM = null; }
   const dur = player.duration || t.dur || 0;
   $('#cutBox').hidden = !(dur > 0.5) || nativeVideo;
+  syncTakeTabs();
   if (!(dur > 0.5) || nativeVideo) return;
   TRIM = createTrimmer($('#trimHost'), {
     dur, videoUrl: t.kind === 'video' ? videoURL : null, peaks: t.peaks || null,
@@ -17448,20 +17542,20 @@ function applyBarTools() {
   if (PHONE) return;                                        // (the iPad's bar; the iPhone has its own)
   const on = new Set(barShown());
   for (const [k, , sel] of BAR_TOOLS) { const b = document.querySelector('#topbar ' + sel); if (b) b.classList.toggle('bar-off', !on.has(k)); }
-  // the tools taken off the bar wait under More, one tap away
-  const body = $('#panel-settings .panel-body'); if (!body) return;
-  let row = $('#barMore'); if (!row) { row = el('div', 'bar-more'); row.id = 'barMore'; body.prepend(row); }
+  // the tools taken off the bar wait in This score, at the end: "Not on your toolbar", one tap away
+  const row = $('#barMore'), sec = $('#barMoreSec'); if (!row) return;
   row.textContent = '';
   for (const [k, label, sel] of BAR_TOOLS) {
     if (on.has(k)) continue;
     const src = document.querySelector('#topbar ' + sel); if (!src || src.classList.contains('nbbar') && !src.classList.contains('both')) continue;
-    const b = el('button', 'bar-more-btn'); b.type = 'button';
-    if (k === 'record') b.append(el('span', 'rec-dot')); else { const u = src.querySelector('svg use'); b.insertAdjacentHTML('beforeend', `<svg><use href="${u ? u.getAttribute('href') : '#i-more'}"/></svg>`); }
+    const b = el('button', 'set-row set-go bar-more-btn'); b.type = 'button';
+    if (k === 'record') b.append(el('span', 'rec-dot')); else { const u = src.querySelector('svg use'); b.insertAdjacentHTML('beforeend', `<svg class="set-sic"><use href="${u ? u.getAttribute('href') : '#i-more'}"/></svg>`); }
     b.append(el('span', '', tr(label)));
+    b.insertAdjacentHTML('beforeend', '<svg class="chev"><use href="#i-back"/></svg>');
     b.onclick = () => { $('#panel-settings [data-close]')?.click(); setTimeout(() => src.click(), 60); };
     row.append(b);
   }
-  row.hidden = !row.childElementCount;
+  if (sec) sec.hidden = !row.childElementCount;
 }
 function barToolsPick(box) {
   const on = barShown();

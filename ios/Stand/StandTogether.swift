@@ -28,7 +28,9 @@ final class StandTogether: NSObject, WKScriptMessageHandler {
     private let kind = UIDevice.current.userInterfaceIdiom == .phone ? "iPhone" : "iPad"
     // (a new one each time Stand starts: nobody can follow a device from one day to the next)
     private let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10))
-    private var name = "Stand"
+    private var name = "Stand"          // (the connection's own name: changed only when nobody is connected)
+    private var shownName = "Stand"     // (the name the others see in their list: always the latest)
+    private var advertisedName = ""
     private var started = false
     private var visible = false
     private var lookingOn = false
@@ -74,7 +76,17 @@ final class StandTogether: NSObject, WKScriptMessageHandler {
         if let t = ids[p] { return t }
         let t = "p" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)); ids[p] = t; return t
     }
-    private func peer(_ id: String) -> MCPeerID? { ids.first { $0.value == id }?.key }
+    // (one tag, one connection: an iPad met again — Stand opened again, a new connection — takes its
+    // place, so a word to it never goes to the old one, which is gone)
+    private func remember(_ p: MCPeerID, _ t: String) {
+        for (k, v) in ids where v == t && k != p { ids.removeValue(forKey: k) }
+        ids[p] = t
+    }
+    private func peer(_ id: String) -> MCPeerID? {
+        let all = ids.filter { $0.value == id }.map { $0.key }
+        if let s = session, let c = all.first(where: { s.connectedPeers.contains($0) }) { return c }
+        return all.first
+    }
 
     // MARK: - From the page
 
@@ -93,6 +105,7 @@ final class StandTogether: NSObject, WKScriptMessageHandler {
             started = true
             // (a new name only when nobody is connected: the people playing keep seeing the old one until then)
             let busy = !(session?.connectedPeers.isEmpty ?? true)
+            shownName = newName
             if (newName != name && !busy) || me == nil { name = newName; rebuild() } else { refresh() }
         case "look":
             lookingOn = (body["on"] as? Bool) ?? false
@@ -102,9 +115,9 @@ final class StandTogether: NSObject, WKScriptMessageHandler {
             // ask an iPad nearby to join (this one hosts)
             guard let t = body["to"] as? String, let f = found[t], let s = session, let b = browser else { js("invited", ["to": body["to"] as? String ?? "", "ok": false, "why": "gone"]); return }
             var ctx = (body["ctx"] as? [String: Any]) ?? [:]
-            ctx["n"] = name; ctx["k"] = kind; ctx["t"] = tag
+            ctx["n"] = shownName; ctx["k"] = kind; ctx["t"] = tag
             guard let data = try? JSONSerialization.data(withJSONObject: ctx), data.count < 4000 else { js("invited", ["to": t, "ok": false, "why": "big"]); return }
-            ids[f.peer] = t
+            remember(f.peer, t)
             invited.insert(f.peer)
             if s.connectedPeers.contains(f.peer) { js("joined", ["id": t, "name": f.name]); return }
             b.invitePeer(f.peer, to: s, withContext: data, timeout: 40)
@@ -203,9 +216,12 @@ final class StandTogether: NSObject, WKScriptMessageHandler {
     private func refresh() {
         guard started, let id = me else { return }
         let adv = visible && active
+        // (a new name: seen at once in the others' lists, without touching anyone connected)
+        if adv, let a = advertiser, advertisedName != shownName { a.delegate = nil; a.stopAdvertisingPeer(); Self.keep(a); advertiser = nil }
         if adv && advertiser == nil {
-            let a = MCNearbyServiceAdvertiser(peer: id, discoveryInfo: ["app": "stand", "k": kind, "t": tag, "v": "1"], serviceType: Self.service)
-            a.delegate = self; a.startAdvertisingPeer(); advertiser = a
+            var nm = ""; for ch in shownName { if (nm + String(ch)).utf8.count > 60 { break }; nm.append(ch) }
+            let a = MCNearbyServiceAdvertiser(peer: id, discoveryInfo: ["app": "stand", "k": kind, "t": tag, "v": "1", "n": nm], serviceType: Self.service)
+            a.delegate = self; a.startAdvertisingPeer(); advertiser = a; advertisedName = shownName
         } else if !adv, let a = advertiser { a.delegate = nil; a.stopAdvertisingPeer(); Self.keep(a); advertiser = nil }
         let look = lookingOn && active
         if look && browser == nil {
@@ -233,8 +249,9 @@ extension StandTogether: MCNearbyServiceBrowserDelegate {
     func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
         DispatchQueue.main.async {
             guard browser === self.browser, info?["app"] == "stand", let t = info?["t"], t != self.tag else { return }
-            self.found[t] = (peerID, peerID.displayName, info?["k"] ?? "iPad")
-            self.ids[peerID] = t
+            let n = (info?["n"]).flatMap { $0.isEmpty ? nil : $0 } ?? peerID.displayName
+            self.found[t] = (peerID, n, info?["k"] ?? "iPad")
+            self.remember(peerID, t)
             self.report()
         }
     }
@@ -257,7 +274,7 @@ extension StandTogether: MCNearbyServiceAdvertiserDelegate {
             // already playing with, coming back after a break)
             guard advertiser === self.advertiser, self.invite == nil,
                   let c = context, let ctx = (try? JSONSerialization.jsonObject(with: c)) as? [String: Any] else { invitationHandler(false, nil); return }
-            if let t = ctx["t"] as? String { self.ids[peerID] = t }
+            if let t = ctx["t"] as? String { self.remember(peerID, t) }
             self.invite = (peerID, invitationHandler)
             var d = ctx; d["n"] = String(((ctx["n"] as? String) ?? peerID.displayName).prefix(40)); d["from"] = self.idOf(peerID)
             self.js("invite", d)
