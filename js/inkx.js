@@ -386,6 +386,8 @@ const pics = new Map();       // id -> { img, ready, failed }
 const looks = new Map();      // id|crop|look -> canvas
 let onReady = null;
 export function setAssetReady(fn) { onReady = fn; }
+// (a picture that has just arrived — from someone playing together: looked for again)
+export function forgetPicture(id) { const p = pics.get(id); if (p && !p.ready) pics.delete(id); }
 export async function putPicture(blob) {
   const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   // keep at most 2400 px on the long side, as a good JPEG (PNG when it has transparency)

@@ -4033,56 +4033,61 @@ function renderScoreTab(side) {
   // (two lines: which one these settings are for; the look is the same for both)
   if (two) side.append(seg(ls.map((x, i) => [x.id, i === 0 ? 'Line 1 (top)' : 'Line 2 (under)']), o.id, (v) => { ST.sel = { id: v }; renderSide(); frame(); }));
   side.append(el('p', 'hint', `${o.title} · ${o.layout.bars.length} bars`));
-  const look = sec('Look');
+  // (each group in its own grey box; the switches and the line's tools as rows inside it)
+  const look = sec('Look'), lk = stBox(look);
   const looks = el('div', 'st-looks');
   for (const [k, label] of [['paper', 'Paper'], ['warm', 'Warm'], ['lines', 'Just the lines']]) {
     const b = el('button', o.look === k ? 'on' : ''); const sw = el('i', k); b.append(sw, document.createTextNode(label));
     b.addEventListener('click', () => change(() => { sharedChange(o, (x) => { x.look = k; }); stackLines(); }, true)); looks.append(b);
   }
-  look.append(looks);
-  if (o.look === 'lines') look.append(seg([['#ffffff', 'White ink'], ['#000000', 'Black ink']], o.ink, (v) => change(() => { sharedChange(o, (x) => { x.ink = v; }); }, true)));
-  if (o.look === 'lines') look.append(seg([['on', 'Soft shade behind'], ['off', 'No shade']], o.shade === false ? 'off' : 'on', (v) => change(() => { sharedChange(o, (x) => { x.shade = v === 'on'; }); }, true)));
-  look.append(slider('Opacity', Math.round((o.opacity ?? 1) * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.opacity = v / 100; }); })));
+  lk.append(looks);
+  if (o.look === 'lines') lk.append(seg([['#ffffff', 'White ink'], ['#000000', 'Black ink']], o.ink, (v) => change(() => { sharedChange(o, (x) => { x.ink = v; }); }, true)));
+  if (o.look === 'lines') lk.append(seg([['on', 'Soft shade behind'], ['off', 'No shade']], o.shade === false ? 'off' : 'on', (v) => change(() => { sharedChange(o, (x) => { x.shade = v === 'on'; }); }, true)));
+  lk.append(slider('Opacity', Math.round((o.opacity ?? 1) * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.opacity = v / 100; }); })));
   side.append(look);
-  const scr = sec('On screen');
-  scr.append(seg([['scroll', 'Endless line'], ['lines', 'Line by line'], ['bars', 'Bars'], ['static', 'All']], o.mode, (v) => change(() => { sharedChange(o, (x) => { x.mode = v; }); stackLines(); }, true)));
-  if (o.mode === 'scroll') scr.append(check('Full width, sliding under a still line', o.band, (v) => change(() => { sharedChange(o, (x) => { x.band = v; }); stackLines(); }, true)));
-  if (o.mode !== 'static' && o.mode !== 'lines') scr.append(slider('Bars', o.perView, 1, Math.min(8, o.layout.bars.length), 1, (x) => String(x), (v) => change(() => { sharedChange(o, (x) => { x.perView = v; }); stackLines(); })));
-  scr.append(check(o.mode === 'scroll' ? 'Show where you are (a red line)' : 'Light up the bar being played', o.highlight !== false, (v) => change(() => { o.highlight = v; })));
+  const scr = sec('On screen'), sb = stBox(scr);
+  sb.append(seg([['scroll', 'Endless line'], ['lines', 'Line by line'], ['bars', 'Bars'], ['static', 'All']], o.mode, (v) => change(() => { sharedChange(o, (x) => { x.mode = v; }); stackLines(); }, true)));
+  sb.lastChild.classList.add('st-four');
+  if (o.mode !== 'static' && o.mode !== 'lines') sb.append(slider('Bars', o.perView, 1, Math.min(8, o.layout.bars.length), 1, (x) => String(x), (v) => change(() => { sharedChange(o, (x) => { x.perView = v; }); stackLines(); })));
+  const sw = el('div', 'set-rows');
+  if (o.mode === 'scroll') sw.append(switchRow('Full width', 'Sliding under a still line', o.band, (v) => change(() => { sharedChange(o, (x) => { x.band = v; }); stackLines(); }, true)));
+  sw.append(o.mode === 'scroll' ? switchRow('Show where you are', 'A red line', o.highlight !== false, (v) => change(() => { o.highlight = v; })) : switchRow('Light up the bar being played', '', o.highlight !== false, (v) => change(() => { o.highlight = v; })));
+  sb.append(sw);
   side.append(scr);
-  const place = sec('Place');
-  place.append(slider('Size', Math.round(o.size * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.size = v / 100; }); stackLines(); })));
-  place.append(seg([['0.16', 'Top'], ['0.5', 'Middle'], ['0.82', 'Bottom']], String((two ? ls[0] : o).pos.y), (v) => change(() => { (two ? ls[0] : o).pos = { x: 0.5, y: +v }; stackLines(); }, true)));
-  place.append(el('p', 'hint', 'Or drag the score on the picture.'));
+  const place = sec('Place'), pb = stBox(place);
+  pb.append(slider('Size', Math.round(o.size * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.size = v / 100; }); stackLines(); })));
+  pb.append(seg([['0.16', 'Top'], ['0.5', 'Middle'], ['0.82', 'Bottom']], String((two ? ls[0] : o).pos.y), (v) => change(() => { (two ? ls[0] : o).pos = { x: 0.5, y: +v }; stackLines(); }, true)));
+  pb.append(el('p', 'hint', 'Or drag the score on the picture.'));
   side.append(place);
-  const line = sec('The line of music');
+  const line = sec('The line of music'), lb = stBox(line), rows = el('div', 'set-rows');
   if (o.reviewed) {
-    line.append(el('p', 'hint', 'Stand found its bars and cleaned it when it was chosen. To see where each bar begins, or to wipe away something more:'));
-    const ck = el('button', 'btn'); ck.id = 'stCheckLine'; ck.append(el('span', '', 'Check the bars and cleaning'));
-    ck.addEventListener('click', () => checkLine(o));
-    line.append(ck);
-    const again = el('button', 'btn'); again.append(el('span', '', 'Choose the score again'));
-    again.addEventListener('click', () => addScore(o.line === 2 ? { second: true } : {}));
-    line.append(again);
+    lb.append(el('p', 'hint', 'Stand found its bars and cleaned it when it was chosen. To see where each bar begins, or to wipe away something more:'));
+    rows.append(goRow('Check the bars and cleaning', () => checkLine(o), 'stCheckLine'));
+    rows.append(goRow('Choose the score again', () => addScore(o.line === 2 ? { second: true } : {})));
   } else {
-  const bb = el('button', 'btn'); bb.append(el('span', '', o.layout.bars0 ? 'Edit the bars (changed)' : 'Edit the bars'));
-  bb.addEventListener('click', () => openBars(o));
-  line.append(bb);
-  line.append(el('p', 'hint', 'See where each bar begins on the line, and add, move or remove a barline.'));
-  const er = el('button', 'btn'); er.append(el('span', '', (o.erase && o.erase.length) ? 'Edit what is shown (changed)' : 'Edit what is shown'));
-  er.addEventListener('click', () => openEraser(o));
-  line.append(er);
-  line.append(el('p', 'hint', 'See the whole line as it goes into the video, and wipe away anything that should not be there.'));
+    rows.append(goRow(o.layout.bars0 ? 'Edit the bars (changed)' : 'Edit the bars', () => openBars(o)));
+    rows.append(el('p', 'hint st-rowhint', 'See where each bar begins on the line, and add, move or remove a barline.'));
+    rows.append(goRow((o.erase && o.erase.length) ? 'Edit what is shown (changed)' : 'Edit what is shown', () => openEraser(o)));
+    rows.append(el('p', 'hint st-rowhint', 'See the whole line as it goes into the video, and wipe away anything that should not be there.'));
   }
   // another part, on a line of its own under this one
-  if (!two) {
-    const add2 = el('button', 'btn'); add2.append(el('span', '', 'Add a second line (another part)'));
-    add2.addEventListener('click', () => addScore({ second: true }));
-    line.append(add2);
-  }
+  if (!two) rows.append(goRow('Add a second line (another part)', () => addScore({ second: true })));
+  lb.append(rows);
   const del = el('button', 'btn danger-text', two ? 'Remove this line' : 'Remove the score'); del.addEventListener('click', () => { ST.P.overlays = ST.P.overlays.filter((x) => x !== o); const rest = scoreLines(); if (rest.length === 1) delete rest[0].line; ST.sel = rest[0] ? { id: rest[0].id } : null; ST.selBar = null; saveSoon(); renderSide(); renderTimeline(); frame(); });
   line.append(del);
   side.append(line);
+}
+// (the Score tab's pieces: a grey box, a switch as a row, a row that opens something)
+function stBox(sec) { const b = el('div', 'st-box'); sec.append(b); return b; }
+function switchRow(label, small, on, fn) {
+  const r = el('label', 'set-row'); const t = el('span'); t.append(el('b', '', label)); if (small) t.append(el('small', '', small));
+  const s = el('span', 'switch'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!on; cb.addEventListener('change', () => fn(cb.checked)); s.append(cb, el('span'));
+  r.append(t, s); return r;
+}
+function goRow(label, fn, id) {
+  const b = el('button', 'set-row set-go st-go'); if (id) b.id = id;
+  b.append(el('span', '', label)); b.insertAdjacentHTML('beforeend', '<svg class="chev"><use href="#i-back"/></svg>');
+  b.addEventListener('click', fn); return b;
 }
 // the first bar played: after the bars at the start that hold only rests
 function firstPlayed(o) {

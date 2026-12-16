@@ -954,6 +954,8 @@
   <div class="panel-head">
     <h2 class="phone-only">Recordings</h2>
     <div class="seg" id="takesScope"><button data-scope="score" class="on">This score</button><button data-scope="all">All</button></div>
+    <span class="tk-head-gap"></span>
+    <div class="take-import"><button class="btn small" id="takeImport"><svg><use href="#i-video"/></svg><span>Import a video</span></button><input type="file" id="takeImportFile" accept="video/*,.mov,.mp4,.m4v" hidden></div>
     <button class="icon-btn small" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
   </div>
   <div class="panel-body">
@@ -974,20 +976,27 @@
         <button class="round-btn play" id="playBtn" aria-label="Play"><svg><use href="#i-play"/></svg></button>
         <button class="icon-btn" id="shareBtn" aria-label="Share"><svg><use href="#i-share"/></svg></button>
       </div>
-      <div class="ctl">
-        <div class="ctl-head"><span>Speed</span><span class="num" id="speedVal">100%</span></div>
+      <!-- Speed · Room · Trim: one at a time, the value on its tab -->
+      <div class="seg full tk-tabs" id="takeTabs" role="tablist">
+        <button data-tab="speed" class="on" role="tab"><span>Speed</span> · <span class="num" id="speedVal">100%</span></button>
+        <button data-tab="room" role="tab"><span>Room</span> · <span id="tabRoom">Studio</span></button>
+        <button data-tab="trim" role="tab" id="tabTrim">Trim</button>
+      </div>
+      <div class="tk-pane" data-pane="speed">
         <div class="chips" id="speedChips">
           <button data-speed="0.5">50%</button><button data-speed="0.6">60%</button><button data-speed="0.7">70%</button><button data-speed="0.75">75%</button><button data-speed="0.8">80%</button><button data-speed="0.9">90%</button><button data-speed="1" class="on">100%</button>
         </div>
         <input type="range" id="speedRange" min="40" max="125" step="5" value="100" aria-label="Speed">
         <p class="hint">Slower or faster, the pitch stays where you played it.</p>
       </div>
-      <div class="ctl">
-        <div class="ctl-head"><span>Room</span><span class="num" id="revVal">Studio</span></div>
+      <div class="tk-pane" data-pane="room" hidden>
+        <span class="num" id="revVal" hidden>Studio</span>
         <div class="seg full" id="revRoom"><button data-room="dry">Dry</button><button data-room="studio" class="on">Studio</button><button data-room="hall">Hall</button><button data-room="church">Church</button></div>
         <input type="range" id="revAmt" min="0" max="100" value="18" aria-label="Reverb amount">
+        <label class="tk-level"><span>Bring quiet recordings up to a good level</span><span class="switch"><input type="checkbox" id="autoLevel" checked><span></span></span></label>
       </div>
-      <section class="cut-box" id="cutBox">
+      <div class="tk-pane" data-pane="trim" hidden>
+      <section class="cut-box tk-plain" id="cutBox">
         <div class="ctl-head"><span>Trim</span><span class="num" id="cutRange"></span></div>
         <div id="trimHost"></div>
         <p class="hint" id="trimHint">Drag the ends. Hold one still to place it to the moment.</p>
@@ -998,7 +1007,7 @@
         <div class="cut-progress" id="cutProgress" hidden><i></i><span class="num" id="cutPct">0%</span></div>
         <p class="hint">Makes a new recording. The original stays as it is.</p>
       </section>
-      <label class="check"><input type="checkbox" id="autoLevel" checked> Bring quiet recordings up to a good level</label>
+      </div>
       <button class="btn primary st-open" id="studioBtn"><svg><use href="#i-studio"/></svg><span>Studio</span><small>Put the score on your video, edit and share</small></button>
       <div class="row-2">
         <button class="btn" id="exportBtn"><svg><use href="#i-share"/></svg><span id="exportLabel">Export as heard</span></button>
@@ -1010,7 +1019,6 @@
         <button class="btn small danger" id="delYes">Delete</button>
       </div>
     </div>
-    <div class="take-import"><button class="btn small" id="takeImport"><svg><use href="#i-video"/></svg><span>Import a video</span></button><input type="file" id="takeImportFile" accept="video/*,.mov,.mp4,.m4v" hidden></div>
     <ul class="take-list" id="takeList"></ul>
     <p class="empty-note" id="takesEmpty" hidden>No recordings yet. Tap Record to hear or watch yourself play.</p>
   </div>
@@ -1531,53 +1539,78 @@
 <aside class="panel" id="panel-settings" hidden aria-label="Score settings">
   <div class="panel-head"><h2 id="setTitle">This score</h2><button class="icon-btn small" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
   <div class="panel-body">
+    <div class="stat-row" id="scoreStats"></div>
     <label class="field"><span>Title</span><input id="metaTitle" autocomplete="off"></label>
     <label class="field"><span id="metaComposerLbl">Composer</span><input id="metaComposer" autocomplete="off"></label>
-    <div class="stat-row" id="scoreStats"></div>
-
-    <div class="ctl-head"><span>On screen</span></div>
-    <div class="seg full flow-seg"><button data-flow="turn">Turn like a book</button><button data-flow="scroll">Scroll down</button></div>
-    <div class="seg full" id="viewSeg"><button data-view="auto">Two pages</button><button data-view="one">One page</button><button data-view="turn">Sideways</button></div>
-    <p class="hint" id="viewHint"></p>
-    <div class="set-rows">
-      <label class="set-row"><span><b>Half-page turns</b><small>See the top of the next page early</small></span><span class="switch"><input type="checkbox" id="halfTurn"><span></span></span></label>
-      <button class="set-row set-go" id="duoBtn"><span><b>Two parts</b><small>Your part and your stand partner’s on one screen, the same bars one above the other</small></span><svg class="chev"><use href="#i-back"/></svg></button>
-      <label class="set-row"><span><b>Bigger music</b><small>Leave out the white margins</small></span><span class="switch"><input type="checkbox" id="trimMargins"><span></span></span></label>
-    </div>
-    <div class="ctl-head"><span>Paper</span></div>
-    <div class="seg full" id="paperSeg"><button data-paper="white" class="on">White</button><button data-paper="cream">Warm</button><button data-paper="night">Night</button></div>
-
-    <div class="row-even">
-      <button class="btn" id="pagesBtn"><svg><use href="#i-pages"/></svg><span>Pages</span></button>
-      <button class="btn" id="exportPdfBtn"><svg><use href="#i-share"/></svg><span>Export</span></button>
+    <div class="set-rows" id="withOthers">
+      <button class="set-row set-go set-ic-row" id="duoBtn"><span class="set-ic duo-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="6" rx="1.5"/><rect x="4" y="13.5" width="16" height="6" rx="1.5"/></svg></span><span><b>Two parts</b><small>Your part and your stand partner’s on one screen, the same bars one above the other</small></span><svg class="chev"><use href="#i-back"/></svg></button>
     </div>
 
-    <details class="set-more">
-      <summary>Bookmarks <span class="num hint" id="bmCount"></span></summary>
-      <p class="hint">Mark a page with the bookmark in the writing tools; it shows as a dot on the page bar. Give it a name here if you like.</p>
-      <ul class="mini-list" id="bmList"></ul>
-      <button class="btn small" id="bmAdd"><svg><use href="#i-bookmark"/></svg><span>Bookmark this page</span></button>
-    </details>
-    <details class="set-more">
-      <summary>Repeats and jumps <span class="num hint" id="jumpCount"></span></summary>
-      <p class="hint">For D.C., repeats and codas: turning forward from one page goes to another.</p>
-      <ul class="mini-list" id="jumpList"></ul>
-      <div class="jump-form">
-        <span>After page</span><input type="number" id="jumpFrom" min="1" inputmode="numeric">
-        <span>go to page</span><input type="number" id="jumpTo" min="1" inputmode="numeric">
-        <button class="btn small primary" id="jumpAdd">Add</button>
+    <section class="set-sec">
+      <div class="ctl-head"><span>On screen</span></div>
+      <div class="set-box">
+        <div class="seg full flow-seg"><button data-flow="turn">Turn like a book</button><button data-flow="scroll">Scroll down</button></div>
+        <div class="seg full" id="viewSeg"><button data-view="auto">Two pages</button><button data-view="one">One page</button><button data-view="turn">Sideways</button></div>
+        <p class="hint" id="viewHint"></p>
+        <div class="set-rows">
+          <label class="set-row"><span><b>Half-page turns</b><small>See the top of the next page early</small></span><span class="switch"><input type="checkbox" id="halfTurn"><span></span></span></label>
+          <label class="set-row"><span><b>Bigger music</b><small>Leave out the white margins</small></span><span class="switch"><input type="checkbox" id="trimMargins"><span></span></span></label>
+        </div>
       </div>
-      <label class="check"><input type="checkbox" id="jumpOnce" checked> Only the first time (like a repeat)</label>
-    </details>
-    <details class="set-more">
-      <summary>More</summary>
-      <label class="check"><input type="checkbox" id="landscapeLock"> Keep Stand sideways when the iPad is upright (for landscape scores)</label>
-      <p class="hint">Turn pages by tapping the right or left edge, swiping, with a Bluetooth pedal, by winking or by listening (Settings). Tap the middle to show or hide the toolbar.</p>
-    </details>
+    </section>
+
+    <section class="set-sec">
+      <div class="ctl-head"><span>Paper</span></div>
+      <div class="set-box"><div class="seg full" id="paperSeg"><button data-paper="white" class="on">White</button><button data-paper="cream">Warm</button><button data-paper="night">Night</button></div></div>
+    </section>
+
+    <section class="set-sec">
+      <div class="ctl-head"><span>Turning pages</span></div>
+      <div class="set-box">
+        <div class="set-rows">
+          <details class="set-more set-in">
+            <summary><svg class="set-sic"><use href="#i-bookmark"/></svg><span>Bookmarks</span><span class="num hint" id="bmCount"></span></summary>
+            <div class="set-open">
+              <p class="hint">Mark a page with the bookmark in the writing tools; it shows as a dot on the page bar. Give it a name here if you like.</p>
+              <ul class="mini-list" id="bmList"></ul>
+              <button class="btn small" id="bmAdd"><svg><use href="#i-bookmark"/></svg><span>Bookmark this page</span></button>
+            </div>
+          </details>
+          <details class="set-more set-in">
+            <summary><svg class="set-sic"><use href="#i-jump"/></svg><span>Repeats and jumps</span><span class="num hint" id="jumpCount"></span></summary>
+            <div class="set-open">
+              <p class="hint">For D.C., repeats and codas: turning forward from one page goes to another.</p>
+              <ul class="mini-list" id="jumpList"></ul>
+              <div class="jump-form">
+                <span>After page</span><input type="number" id="jumpFrom" min="1" inputmode="numeric">
+                <span>go to page</span><input type="number" id="jumpTo" min="1" inputmode="numeric">
+                <button class="btn small primary" id="jumpAdd">Add</button>
+              </div>
+              <label class="check"><input type="checkbox" id="jumpOnce" checked> Only the first time (like a repeat)</label>
+            </div>
+          </details>
+          <label class="set-row"><span><b>Keep Stand sideways when upright</b><small>For landscape scores</small></span><span class="switch"><input type="checkbox" id="landscapeLock"><span></span></span></label>
+        </div>
+        <p class="hint">Turn pages by tapping the right or left edge, swiping, with a Bluetooth pedal, by winking or by listening (Settings). Tap the middle to show or hide the toolbar.</p>
+      </div>
+    </section>
+
+    <section class="set-sec" id="fileSec">
+      <div class="ctl-head"><span>The file</span></div>
+      <div class="set-rows">
+        <button class="set-row set-go set-ic-row" id="pagesBtn"><svg class="set-sic"><use href="#i-pages"/></svg><span><b>Pages</b><small>Move, turn, delete or bring back pages</small></span><svg class="chev"><use href="#i-back"/></svg></button>
+        <button class="set-row set-go set-ic-row" id="exportPdfBtn"><svg class="set-sic"><use href="#i-share"/></svg><span><b>Export</b><small>As a PDF, with or without your markings</small></span><svg class="chev"><use href="#i-back"/></svg></button>
+        <button class="set-row set-go set-ic-row" id="paperAdd" hidden><svg class="set-sic"><use href="#i-plus"/></svg><span><b>Add a page</b></span><svg class="chev"><use href="#i-back"/></svg></button>
+      </div>
+    </section>
+
+    <section class="set-sec" id="barMoreSec" hidden>
+      <div class="ctl-head"><span>Not on your toolbar</span></div>
+      <div class="set-rows" id="barMore"></div>
+      <p class="hint">The tools you took off the toolbar wait here.</p>
+    </section>
+
     <input type="checkbox" id="twoUp" hidden checked><input type="checkbox" id="onePage" hidden><input type="checkbox" id="turnScore" hidden>
-    <div id="paperTools" hidden>
-      <button class="btn" id="paperAdd"><svg><use href="#i-plus"/></svg><span>Add a page</span></button>
-    </div>
     <button class="btn danger-text" id="delScore"><svg><use href="#i-trash"/></svg><span id="delScoreLbl">Delete score</span></button>
     <div class="confirm" id="delScoreConfirm" hidden>
       <span id="delScoreAsk">Delete this score with its markings and recordings?</span>
