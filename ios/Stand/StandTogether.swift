@@ -5,7 +5,7 @@
 // own devices (StandNativeExtras.swift), which it never touches.
 //
 // - Nobody joins unasked: an invitation shows who is inviting, and only Accept joins.
-// - Encrypted (MCSession .required), straight from iPad to iPad, nothing through the internet.
+// - Straight from iPad to iPad, nothing through the internet (not encrypted, for a quick first contact).
 // - One iPad starts (the host) and invites the others; each of them is connected to the host, who
 //   passes every word on to the rest (the page does that, js/together.js).
 // - Seen by others only while Stand is in front, and only if the person allows it (the same switch
@@ -133,6 +133,9 @@ final class StandTogether: NSObject, WKScriptMessageHandler {
             guard let s = session, let str = body["data"] as? String, let d = str.data(using: .utf8), d.count < 60 * 1024 else { return }
             let to: [MCPeerID]
             if let one = body["to"] as? String { to = peer(one).map { [$0] }?.filter { s.connectedPeers.contains($0) } ?? [] }
+            // (a guest speaks to the host alone, who passes it on: the others it may also be joined to
+            // by iOS would only throw it away)
+            else if let h = joinedTo, s.connectedPeers.contains(h) { to = [h] }
             else { to = s.connectedPeers }
             guard !to.isEmpty else { return }
             try? s.send(d, toPeers: to, with: .reliable)
@@ -171,7 +174,9 @@ final class StandTogether: NSObject, WKScriptMessageHandler {
 
     private func sendResource(id: String, url: URL, name: String, to: [String]) {
         guard let s = session else { try? FileManager.default.removeItem(at: url); js("sent", ["id": id, "error": "Not connected."]); return }
-        let peers = to.isEmpty ? s.connectedPeers : to.compactMap { peer($0) }.filter { s.connectedPeers.contains($0) }
+        // (a guest sends to the host alone, as with words)
+        let all: [MCPeerID] = { if let h = joinedTo, s.connectedPeers.contains(h) { return [h] }; return s.connectedPeers }()
+        let peers = to.isEmpty ? all : to.compactMap { peer($0) }.filter { s.connectedPeers.contains($0) }
         guard !peers.isEmpty else { try? FileManager.default.removeItem(at: url); js("sent", ["id": id, "error": "The others are no longer connected."]); return }
         var left = peers.count, firstErr: Error?
         for p in peers {
@@ -208,7 +213,9 @@ final class StandTogether: NSObject, WKScriptMessageHandler {
         var dn = ""; for ch in name { if (dn + String(ch)).utf8.count > 60 { break }; dn.append(ch) }
         let id = MCPeerID(displayName: dn.isEmpty ? "Stand" : dn)
         me = id
-        let s = MCSession(peer: id, securityIdentity: nil, encryptionPreference: .required)
+        // (not encrypted: the first contact is much quicker without the exchange of certificates; it is
+        // straight from iPad to iPad, never through the internet, and only between iPads that said yes)
+        let s = MCSession(peer: id, securityIdentity: nil, encryptionPreference: .none)
         s.delegate = self
         session = s
         refresh(); report()
@@ -297,8 +304,9 @@ extension StandTogether: MCSessionDelegate {
             switch state {
             case .connected:
                 // (only the ones this iPad asked, or the host it said yes to)
+                // (others iOS joins in on its own — the host's other guests — are left be: sending one of them
+                // away made iOS try again and again, and the host's own connection wait while it did)
                 if self.invited.contains(peerID) || peerID == self.joinedTo { self.js("joined", ["id": self.idOf(peerID), "name": peerID.displayName]) }
-                else { session.cancelConnectPeer(peerID) }
             case .notConnected:
                 if self.invited.contains(peerID) || peerID == self.joinedTo { self.js("left", ["id": self.idOf(peerID)]) }
             default: break

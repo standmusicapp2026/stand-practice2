@@ -277,6 +277,16 @@ function inSession(id) {
   return false;
 }
 function storeChanged(store, v) {
+  // (markings written straight to a page — a layout's text and lines on a new notebook page, a
+  // template — go to everyone too; what a page on screen saves was sent already, as it was written)
+  if (store === 'ink' && v.key && Array.isArray(v.items)) {
+    const key = String(v.key), sc = scOfKey(key);
+    if (T.importing || T.sent.get(key) === v.items || !inSession(sc)) return;
+    T.sent.set(key, v.items);
+    const wkey = wire(sc) + ':' + pgOfKey(key);
+    sendPics(v.items); sendInk(wkey, key, { full: true, items: v.items });
+    return;
+  }
   let id = '';
   if (store === 'files' && v.kind === 'paper') { const s = C.scores().find((x) => x.fileId === v.id); id = s ? s.id : ''; }
   else if (store === 'scores' && v.id) { const j = JSON.stringify(structOfScore(v)); if (T.structSent.get(v.id) === j) return; id = v.id; }
@@ -346,10 +356,14 @@ function onSaid(native, m) {
         if (!T.joinedOnce) { T.joinedOnce = true; firstOpen(); } }
       drawAll();
       break;
-    case 'where':
-      if (mb) { mb.sc = m.sc || ''; mb.title = String(m.title || '').slice(0, 200); mb.page = +m.page || 0; mb.mine = String(m.mine || m.sc || ''); }
-      if (T.host) sendRoster();
+    case 'where': {
+      const scWas = mb ? mb.sc : '';
+      // (the turn first: the page moves before anything else is done)
       followTurn(mb, m);
+      if (m.sc && m.sc !== scWas) prefetch(m.sc);
+      if (mb) { mb.sc = m.sc || ''; mb.title = String(m.title || '').slice(0, 200); mb.page = +m.page || 0; mb.mine = String(m.mine || m.sc || ''); }
+      if (T.host && mb && mb.sc !== scWas) sendRoster();
+      }
       drawAll();
       break;
     case 'name': if (mb && m.name) { mb.name = String(m.name).slice(0, 40); if (T.host) sendRoster(); drawAll(); } break;
@@ -495,6 +509,19 @@ function ownerOf(sc) {
 }
 // a score someone has, opened here: the one already in this library if it is the same, else theirs,
 // sent over (kept apart until the end)
+// A score someone else has open, asked for in the background a moment after they open it: so when
+// you look at what they have, it is here already. One at a time, each once.
+function prefetch(w) {
+  if (!w || !T.on) return;
+  T.pre = T.pre || new Set();
+  if (T.pre.has(w)) return;
+  T.pre.add(w);
+  setTimeout(async () => {
+    if (!T.on || await localOrFind(w)) return;
+    if (T.host) { const owner = [...T.members.values()].find((x) => (x.sc === w || x.mine === w) && x.id !== 'H' && !x.away); if (owner) say({ t: 'need', sc: w }, owner.id); }
+    else say({ t: 'need', sc: w });
+  }, 1500);
+}
 async function openScoreOf(w, page) {
   if (!w) return '';
   let id = await localOrFind(w);
@@ -521,7 +548,9 @@ async function scorePackage(id) {
   const files = [];
   const main = await db.get('files', sc.fileId).catch(() => null); if (!main) return null;
   files.push(main);
-  for (const fid of await db.keys('files').catch(() => [])) { if (fid === sc.fileId || /^(audio|video|studio|ipadcopy|follow|recspool):/.test(String(fid))) continue; const f = await db.get('files', fid).catch(() => null); if (f && f.partOf === sc.id) files.push(f); }
+  // (the pages added to it later are named on the score: only those are read, not every file here,
+  // which with a big library took seconds)
+  for (const fid of new Set([...(sc.more || []), ...(main.more || [])])) { if (fid === sc.fileId) continue; const f = await db.get('files', fid).catch(() => null); if (f && f.partOf === sc.id) files.push(f); }
   const ink = []; for (const k of (await db.keys('ink').catch(() => [])).filter((k) => String(k).startsWith(sc.id + ':'))) { const r = await db.get('ink', k).catch(() => null); if (r) ink.push(r); }
   const pics = [];
   for (const pid of new Set(ink.flatMap((r) => picIds(r.items || [])))) { const r = await db.get('kv', 'img:' + pid).catch(() => null); if (r && r.v instanceof Blob) pics.push({ k: 'img:' + pid, v: r.v }); }
@@ -541,6 +570,10 @@ async function scorePackage(id) {
   return new Blob([pre, head, ...bins.map((b) => b.blob)]);
 }
 async function importPackage(blob) {
+  T.importing = (T.importing || 0) + 1;
+  try { return await importPackageIn(blob); } finally { T.importing--; }
+}
+async function importPackageIn(blob) {
   const pre = await blob.slice(0, 12).arrayBuffer();
   if (new TextDecoder().decode(new Uint8Array(pre, 0, 8)) !== 'STANDPL1') throw new Error('not a score');
   const hl = new DataView(pre).getUint32(8, true);
@@ -635,7 +668,7 @@ async function onFile(d) {
 function watch(on) {
   clearInterval(T.poll); T.poll = 0;
   if (!on) return;
-  T.poll = setInterval(() => { try { tick(); } catch (e) { console.warn('together tick', e); } }, 150);
+  T.poll = setInterval(() => { try { tick(); } catch (e) { console.warn('together tick', e); } }, 50);
 }
 function tick() {
   if (!T.on) return;
@@ -657,7 +690,8 @@ function sayWhere() {
   if (n.sc && !T.structSent.has(n.sc)) db.get('scores', n.sc).then((sc) => { if (sc && !T.structSent.has(n.sc)) T.structSent.set(n.sc, JSON.stringify(structOfScore(sc))); }).catch(() => {});
   const me = T.members.get(T.you); if (me) { me.sc = wire(n.sc); me.page = n.page; me.title = n.title; me.mine = wire(T.mine); }
   say({ t: 'where', sc: wire(n.sc), title: n.title || '', page: n.page, mine: wire(T.mine) });
-  if (T.host) sendRoster();
+  // (the whole list again only when a score changes; a page turned is the turn alone, so it goes at once)
+  if (T.host && n.sc !== T.rosterSc) { T.rosterSc = n.sc; sendRoster(); }
   drawAll();
 }
 function followTurn(mb, m) {
@@ -847,7 +881,11 @@ function drawPill() {
   p.append(others, more);
   syncPill();
 }
-function drawAll() { try { drawPill(); syncRow(); drawPanel(); } catch (e) { console.warn('together draw', e); } }
+function drawAll() {
+  // (once a frame at most: many words in a moment draw once)
+  if (T.drawRaf) return;
+  T.drawRaf = requestAnimationFrame(() => { T.drawRaf = 0; try { drawPill(); syncRow(); drawPanel(); } catch (e) { console.warn('together draw', e); } });
+}
 // ⋯ : who is here, your two choices, invite, share a score; Leave and Done at the bottom
 function sheet() {
   const back = el('div', 'ask-back'), box = el('div', 'ask tg-sheet'); box.setAttribute('role', 'dialog');

@@ -969,22 +969,29 @@ body.reviewing .tb-tools, body.reviewing #library { visibility: hidden; }
 .paper-plus { position: absolute; z-index: 9; right: calc(env(safe-area-inset-right, 0px) + 18px); bottom: calc(env(safe-area-inset-bottom, 0px) + 58px); display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 22px; background: var(--accent); color: var(--accent-ink); font-weight: 600; box-shadow: var(--shadow); }
 .paper-plus svg { width: 18px; height: 18px; }
 .chrome-off .paper-plus { opacity: .85; }
-/* the last page of a notebook pulled up: a blue + that fills as the finger goes, then a new page */
-.pull-add { position: absolute; z-index: 9; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; --p: 0;
-  transform: translate(-50%, calc((1 - var(--p)) * 26px)) scale(calc(.7 + var(--p) * .3)); opacity: min(1, calc(var(--p) * 2.2)); transition: transform .08s linear, opacity .08s linear; }
-.pull-add[hidden] { display: none; }
-.pull-add svg { width: 56px; height: 56px; overflow: visible; filter: drop-shadow(0 4px 12px rgba(20, 30, 80, .22)); }
-.pull-add .pa-bg { fill: var(--surface-solid); }
-.pull-add .pa-ring { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 0 100; transform: rotate(-90deg); transform-origin: 24px 24px; }
-.pull-add .pa-plus { stroke: var(--accent); stroke-width: 3.2; stroke-linecap: round; fill: none; }
-.pull-add.full .pa-bg { fill: var(--accent); transition: fill .15s; }
-.pull-add.full .pa-plus { stroke: #fff; }
-.pull-add.full svg { animation: pa-pulse 0.9s ease-in-out infinite; }
-.pull-add.go svg { animation: pa-go .38s ease-out forwards; }
-.pull-add .pa-txt { font: 600 13px var(--font); color: var(--accent-text); background: var(--surface); padding: 4px 10px; border-radius: 999px; box-shadow: var(--shadow); white-space: nowrap; }
-@keyframes pa-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
-@keyframes pa-go { to { transform: scale(1.35); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .pull-add, .pull-add svg { animation: none !important; transition: none !important; } }
+/* the last page of a notebook pulled up: a new sheet peeks up from below, a bubble with a + on it */
+.pull-sheet { position: absolute; z-index: 9; top: 100%; pointer-events: none; background: #fff; box-shadow: 0 -2px 18px rgba(20,24,40,.10); opacity: 0; }
+.pull-sheet[hidden] { display: none; }
+.pull-sheet.go { box-shadow: 0 1px 2px rgba(20,24,40,.06), 0 4px 14px rgba(20,24,40,.10); }
+.ps-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ps-veil { position: absolute; inset: 0; background: var(--stage); opacity: .55; }
+.ps-bub { position: absolute; left: 50%; top: 14px; width: 60px; height: 60px; margin-left: -30px; opacity: 0; transform: translateY(8px) scale(.85); transition: transform .28s cubic-bezier(.2,.8,.2,1), opacity .2s ease; }
+.ps-bub.on { opacity: 1; transform: none; }
+.pull-sheet.go .ps-bub { opacity: 0; transform: scale(.6); transition: opacity .2s ease, transform .28s cubic-bezier(.4,0,.2,1); }
+.ps-disc { position: absolute; left: 7px; top: 7px; width: 46px; height: 46px; border-radius: 50%; overflow: hidden;
+  background: radial-gradient(circle at 35% 28%, #fff 0%, #fbfcfe 45%, #eef1f7 100%);
+  box-shadow: inset 0 0 0 .5px rgba(20,30,80,.10), inset 0 1px 1px rgba(255,255,255,.9), 0 6px 16px rgba(20,30,80,.14), 0 1px 3px rgba(20,30,80,.08);
+  transition: box-shadow .3s ease, transform .35s cubic-bezier(.2,.8,.2,1); }
+.ps-disc b { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 28%, #4a68c8 0%, #2a48a6 55%, var(--accent) 100%); transform: scale(0); opacity: 0; transition: transform .32s cubic-bezier(.2,.8,.2,1), opacity .18s ease; }
+.pull-sheet.full .ps-disc b { transform: scale(1); opacity: 1; }
+.pull-sheet.full .ps-disc { box-shadow: inset 0 1px 1px rgba(255,255,255,.35), 0 8px 22px rgba(31,58,143,.28), 0 1px 3px rgba(20,30,80,.10); transform: scale(1.05); }
+.ps-rip { position: absolute; left: 7px; top: 7px; width: 46px; height: 46px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255,255,255,.9), 0 0 0 2px rgba(31,58,143,.35); opacity: 0; }
+.pull-sheet.full .ps-rip { animation: ps-rip .5s cubic-bezier(.2,.8,.2,1); }
+@keyframes ps-rip { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(1.55); opacity: 0; } }
+.ps-bub svg { position: relative; width: 60px; height: 60px; display: block; overflow: visible; transform-origin: 30px 30px; }
+.ps-bub svg path { fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linecap: round; transition: stroke .3s ease; }
+.pull-sheet.full .ps-bub svg path { stroke: #fff; }
+@media (prefers-reduced-motion: reduce) { .pull-sheet, .pull-sheet * { animation: none !important; transition: none !important; } }
 /* Page tools: crop and cut */
 .ptool { position: fixed; inset: 0; z-index: 65; background: var(--bg); display: flex; flex-direction: column; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
 .ptool-stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--stage); touch-action: none; }
@@ -1108,6 +1115,9 @@ body.phone .panel { padding-left: env(safe-area-inset-left, 0px); padding-right:
 .take-import { display: flex; justify-content: flex-end; }
 /* Recordings: Import a video at the top, beside This score / All */
 #panel-takes .panel-head { gap: 8px; }
+/* (a recording open, the list folded away: the panel ends where its content ends) */
+body:not(.phone) #panel-takes.viewing { bottom: auto; max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 80px); }
+body:not(.phone) #panel-takes.viewing .panel-body { flex: 0 1 auto; }
 #panel-takes .tk-head-gap { flex: 1; }
 #panel-takes .panel-head .take-import { flex: none; }
 body.phone #panel-takes .panel-head .take-import span { display: none; }
@@ -1343,8 +1353,8 @@ body.performing #toast, body.performing .panel { display: none !important; }
 .set-rows > [hidden]:first-child + :not([hidden]), .set-rows > [hidden]:first-child + [hidden] + :not([hidden]) { border-top: 0; }
 .set-ic-row > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; }
 .set-ic-row { justify-content: flex-start; }
-.set-ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--sunk-2); color: var(--ink); }
-.set-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; display: block; }
+.set-ic, .set-row > span.set-ic, .set-row > span.set-ic:first-child { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--sunk-2); color: var(--ink); padding: 0; }
+.set-ic svg { margin: auto; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; display: block; }
 .set-sic { width: 20px; height: 20px; flex: none; color: var(--muted); }
 .set-more.set-in { background: transparent; border-radius: 0; padding: 0; }
 .set-more.set-in[open] { padding-bottom: 0; }
@@ -3237,6 +3247,8 @@ body:not(.phone) .tiles.few { width: calc(var(--t) * 168px); max-width: 100%; }
 .ex-typed { margin-top: 2px; }
 .ex-typed > summary { cursor: pointer; color: var(--muted, #6b7280); font-size: 14px; padding: 6px 0; }
 .ex-dlg .sd-paper canvas { touch-action: none; }
+/* (the music never squeezed by the buttons under it: two lines of a melody stay inside the paper) */
+.ex-dlg > * { flex: none; }
 
 /* in a notebook, undo and redo live at the top with Designs, Text, Photo… always there — not on the
    tools bar, nor on the text bar */
@@ -3806,3 +3818,22 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 #panel-together .tg-nameIn::placeholder { color: var(--accent-text); font-weight: 600; }
 #panel-together .set-row > .tg-face { display: grid; }
 .tg-pill .tg-face { color: #fff; }
+/* (the simple editor of melodies and rhythms: four actions in a row, the key, time and clef folded) */
+.ex-acts.ex-acts4 { grid-template-columns: 44px 44px 1fr 1fr; }
+.ex-touch { display: flex; flex-direction: column; gap: 8px; }
+.ex-touch .ex-how { margin: 0; }
+.ex-more[open] { display: flex; flex-direction: column; gap: 10px; }
+/* ---------- Two parts, one behind the other: the pill, and side by side ---------- */
+.dock .pill.tp-pill { gap: 4px; padding: 0 6px; }
+.tp-stk { position: relative; width: 46px; height: 36px; border: 0; background: none; padding: 0; margin: 0 2px 0 4px; }
+.tp-stk i { position: absolute; top: 3px; width: 22px; height: 30px; border-radius: 3px; background: #fff center top / cover no-repeat; box-shadow: 0 0 0 .5px rgba(18,21,34,.18), 0 2px 5px rgba(18,21,34,.14); transition: transform .32s cubic-bezier(.2,.8,.2,1), opacity .32s, z-index 0s .16s; }
+.tp-stk .tp-bk { left: 6px; transform: rotate(-7deg) translateX(-2px); opacity: .75; z-index: 1; }
+.tp-stk .tp-fr { left: 16px; transform: rotate(5deg); z-index: 2; }
+.tp-stk.go .tp-fr { transform: rotate(-7deg) translateX(-12px); opacity: .75; z-index: 1; }
+.tp-stk.go .tp-bk { transform: rotate(5deg) translateX(10px); opacity: 1; z-index: 2; }
+.tp-stk b { position: absolute; right: 1px; bottom: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; z-index: 3; box-shadow: 0 0 0 2px var(--surface-solid, #fff); }
+.tp-stk b svg { width: 9px; height: 9px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tp-dv { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
+@media (prefers-reduced-motion: reduce) { .tp-stk i { transition: none; } }
+.tp-more { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center; }
+.tp-more svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }

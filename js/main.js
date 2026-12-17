@@ -54,7 +54,7 @@ import { placeWords } from './textplace.js';
 import { searchWorks, workFiles, rankFiles, splitTitle, fileUrl, workUrl, loadComposers, parseQuery, composerWorks, warmUp, prefetchWorks, localComposers, imslpComposers, pinnedRest, fold } from './imslp.js';
 import { searchMutopia, mutopiaUrl } from './mutopia.js';
 import { initCompose, openComposition, openMusicFile } from './compose/editor.js';
-import { pickRegion } from './picker.js';
+import { pickRegion, pickScore } from './picker.js';
 import { findMarks, resolveMarks, metroFor, noteOfMark } from './tempo.js';
 import { recognise, recogniseBest } from './omr.js';
 import { initStudio, openStudio, cutVideoNative } from './studio.js';
@@ -10472,28 +10472,87 @@ const paperPlus = el('button', 'paper-plus'); paperPlus.innerHTML = '<svg><use h
 paperPlus.hidden = true; $('#score').append(paperPlus);
 paperPlus.addEventListener('click', (e) => { e.stopPropagation(); addPaperPage(); });
 paperPlus.addEventListener('pointerdown', (e) => e.stopPropagation());
-const pullAdd = el('div', 'pull-add'); pullAdd.hidden = true;
-pullAdd.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle class="pa-bg" cx="24" cy="24" r="21"/><circle class="pa-ring" cx="24" cy="24" r="21" pathLength="100"/><path class="pa-plus" d="M24 15v18M15 24h18"/></svg><span class="pa-txt"></span>';
+// The last page of a notebook pulled up: the top of a new sheet peeks up from the bottom with a
+// bubble and a + on it; the + beats twice while the finger stays and the bubble turns blue; let go
+// then, and the sheet glides up into its place. Let go before, and it sinks back. No words.
+const pullAdd = el('div', 'pull-sheet'); pullAdd.hidden = true;
+pullAdd.innerHTML = '<canvas class="ps-art"></canvas><div class="ps-veil"></div><div class="ps-bub"><i class="ps-rip"></i><i class="ps-disc"><b></b></i><svg viewBox="0 0 60 60" aria-hidden="true"><path d="M30 24.5v11M24.5 30h11"/></svg></div>';
 $('#score').append(pullAdd);
-const PULL = { id: null, y0: 0, p: 0, hold: 0, done: false };
+const PULL = { id: null, y0: 0, p: 0, hold: 0, done: false, full: false, up: 0, t0: 0 };
 const paperLast = () => !!(V.doc && V.file && V.file.kind === 'paper' && V.page + (V.spread === 2 ? 1 : 0) >= V.doc.pages - 1 && !V.half);
 const atBottom = () => !SCROLL() || !nscOn() || NSC.sc.scrollTop >= NSC.sc.scrollHeight - NSC.sc.clientHeight - 2;
-function pullShow(p) {
-  PULL.p = p;
-  pullAdd.hidden = p <= 0;
-  pullAdd.style.setProperty('--p', String(Math.min(1, p)));
-  pullAdd.querySelector('.pa-ring').style.strokeDasharray = `${Math.min(1, p) * 100} 100`;
-  pullAdd.classList.toggle('full', p >= 1);
-  pullAdd.querySelector('.pa-txt').textContent = tr(p >= 1 ? 'Let go for a new page' : 'Pull up for a new page');
+// (the sheet as wide as the page on screen, with the look of the last page's paper)
+function pullDress() {
+  const box = $('#score').getBoundingClientRect();
+  const arts = [...document.querySelectorAll('.nsc canvas.art')].filter((c) => c.getBoundingClientRect().height > 0);
+  const last = arts[arts.length - 1] || document.querySelector('#stage canvas');
+  const r = last ? last.getBoundingClientRect() : { left: box.width * 0.14, width: box.width * 0.72 };
+  const w = Math.max(200, Math.min(r.width, box.width - 24)), h = Math.round(w * 1.414);
+  pullAdd.style.left = Math.round(r.left - box.left) + 'px'; pullAdd.style.width = Math.round(w) + 'px'; pullAdd.style.height = h + 'px';
+  const cv = pullAdd.querySelector('.ps-art'), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  try { if (last && last.classList.contains('art') && last.width) g.drawImage(last, 0, 0, cv.width, Math.round(cv.width * last.height / last.width)); } catch {}
+  PULL.H = box.height;
+}
+function pullPlace() {
+  const peek = Math.min(170, PULL.up * 1.2);
+  pullAdd.style.top = (PULL.H - peek) + 'px';
+  pullAdd.style.opacity = String(Math.min(1, peek / 50));
+  pullAdd.querySelector('.ps-veil').style.opacity = String(0.55 * (1 - PULL.p));
+  const bub = pullAdd.querySelector('.ps-bub');
+  bub.style.top = Math.max(10, Math.min(peek - 50, 16 + (peek - 50) * 0.3) - 6) + 'px';
+  bub.classList.toggle('on', peek > 60);
+}
+function pullShow(up) {
+  if (up > 10 && pullAdd.hidden) { pullDress(); pullAdd.style.transition = 'none'; pullAdd.hidden = false; }
+  PULL.up = Math.max(0, up);
+  if (!pullAdd.hidden) pullPlace();
+}
+const PULL_TIME = 800;
+// (two soft beats of the +, the same each time however far the page is pulled; then the bubble blue)
+function pullSpin() {
+  if (PULL.t0 || PULL.full) return;
+  PULL.t0 = performance.now();
+  const plus = pullAdd.querySelector('.ps-bub svg');
+  const step = () => {
+    if (!PULL.t0) return;
+    const t = Math.min(1, (performance.now() - PULL.t0) / PULL_TIME);
+    PULL.p = t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    plus.style.transform = `scale(${1 + 0.26 * Math.pow(Math.sin(Math.PI * 2 * t), 2)})`;
+    pullPlace();
+    if (t < 1) PULL.raf = requestAnimationFrame(step);
+    else { PULL.full = true; PULL.t0 = 0; plus.style.transform = ''; pullAdd.classList.add('full'); }
+  };
+  step();
+}
+function pullStop() {
+  PULL.t0 = 0; cancelAnimationFrame(PULL.raf); PULL.p = 0; PULL.full = false;
+  pullAdd.classList.remove('full'); pullAdd.querySelector('.ps-bub svg').style.transform = '';
+}
+function pullHide(ms) {
+  setTimeout(() => { if (PULL.id !== null) return; pullAdd.hidden = true; pullAdd.style.transition = 'none'; pullAdd.classList.remove('full', 'go'); pullAdd.querySelector('.ps-bub').classList.remove('on'); }, ms);
 }
 function pullEnd(make) {
-  clearTimeout(PULL.hold); PULL.hold = 0; PULL.id = null;
-  if (make && !PULL.done) {
+  const full = PULL.full;
+  cancelAnimationFrame(PULL.raf); PULL.t0 = 0; clearTimeout(PULL.hold); PULL.hold = 0; PULL.id = null;
+  if (pullAdd.hidden) { pullStop(); return; }
+  if (make && full && !PULL.done) {
+    // (the sheet glides up into its place as the page is made, and the view goes to it)
     PULL.done = true; pullAdd.classList.add('go');
-    setTimeout(() => { pullAdd.classList.remove('go'); pullShow(0); }, 380);
-    addPaperPage().catch((e) => console.warn(e));
-  } else pullShow(0);
+    pullAdd.style.transition = 'top .48s cubic-bezier(.22,1,.36,1), opacity .2s ease .4s';
+    pullAdd.style.top = Math.round(PULL.H * 0.09) + 'px';
+    addPaperPage(undefined, { quiet: true }).catch((e) => console.warn(e));
+    setTimeout(() => { pullAdd.style.opacity = '0'; }, 380);
+    pullHide(640); setTimeout(pullStop, 640);
+  } else {
+    pullStop();
+    pullAdd.style.transition = 'top .3s cubic-bezier(.22,1,.36,1), opacity .25s ease';
+    pullAdd.style.top = PULL.H + 'px'; pullAdd.style.opacity = '0';
+    pullHide(320);
+  }
 }
+window.__pull = PULL;   // (tests)
 stage.addEventListener('touchstart', (e) => {
   if (e.touches.length !== 1 || PULL.id !== null) { if (PULL.id !== null) pullEnd(false); return; }
   const t = e.touches[0];
@@ -10507,12 +10566,10 @@ stage.addEventListener('touchmove', (e) => {
   // (the column scrolled to its end first: pulled from there on)
   if (PULL.base === null) { if (atBottom()) { PULL.base = 0; PULL.y0 = t.clientY; } else return; }
   const up = PULL.y0 - t.clientY;
-  const p = up <= 24 ? 0 : (up - 24) / 120;
-  pullShow(p);
-  if (p >= 1 && !PULL.hold && !PULL.done) PULL.hold = setTimeout(() => pullEnd(true), 900);
-  if (p < 1 && PULL.hold) { clearTimeout(PULL.hold); PULL.hold = 0; }
+  pullShow(up);
+  if (Math.min(170, up * 1.2) > 60) pullSpin(); else if (PULL.t0 || PULL.full) pullStop();
 }, { passive: true });
-stage.addEventListener('touchend', () => { if (PULL.id !== null) pullEnd(PULL.p >= 1); }, { passive: true });
+stage.addEventListener('touchend', () => { if (PULL.id !== null) pullEnd(true); }, { passive: true });
 stage.addEventListener('touchcancel', () => { if (PULL.id !== null) pullEnd(false); }, { passive: true });
 function syncPaperPlus() {
   // (on a touch screen the page is pulled; the button is for a mouse)
@@ -11099,6 +11156,7 @@ $('#trimMargins').addEventListener('change', (e) => setTrim(e.target.checked));
 
 // ---------- score settings ----------
 function fillScoreSettings() {
+  { const o = V.score && duoPartnerOf(V.score), sm = $('#duoSub'); if (sm) sm.textContent = o ? tr('With') + ' ' + (o.title || '') : tr('Another score to switch to at once, like the piano part'); }
   if (!V.score) return;
   $('#metaTitle').value = V.score.title; $('#metaComposer').value = V.score.composer || ''; META_FOR.id = V.score.id;
   $('#twoUp').checked = S.twoUp; $('#onePage').checked = S.onePage; $('#landscapeLock').checked = !!S.landscapeLock; $('#turnScore').checked = !!S.turnScore; $('#halfTurn').checked = S.halfTurn; $('#trimMargins').checked = !!V.score.trim;
@@ -11114,6 +11172,8 @@ function fillScoreSettings() {
     // (Pages and Export are on the notebook's own bar)
     $('#pagesBtn').hidden = nb; $('#exportPdfBtn').hidden = nb;
     $('#fileSec').hidden = nb && $('#paperAdd').hidden;
+    // (Recordings, Reps, Zoom are not a notebook's tools)
+    $('#barMoreSec').hidden = nb || !$('#barMore').childElementCount;
   }
   syncViewSeg();
   $('#bmCount').textContent = (V.score.bookmarks || []).length || '';
@@ -12075,9 +12135,9 @@ async function chooseDuo() {
   const like = (o) => { const w = words(o.title + ' ' + (o.composer || '')); let n = 0; for (const x of w) if (mine.has(x)) n++; return n / Math.max(1, Math.min(w.size, mine.size)); };
   const others = scores.filter((o) => o.id !== sc.id && !o.preview && o.kind !== 'comp' && !o.paper && !o.notebook).map((o) => ({ o, s: like(o) })).sort((a, b) => b.s - a.s || (b.o.opened || 0) - (a.o.opened || 0)).slice(0, 40);
   if (!others.length) { toast(tr('Add the other part to your library first.'), 3000); return; }
-  const id = await choose(tr('Which part is on the other half?'), others.map(({ o }) => ({ id: o.id, title: o.title, sub: o.composer || '' })), { sub: tr('This score goes above, the one you choose below.') });
+  const id = await pickScore({ title: tr('The other part'), sub: tr('Choose the score that goes with this one (the piano score, another part).'), exclude: [sc.id] });
   const other = id && scores.find((o) => o.id === id);
-  if (other) openDuo(other);
+  if (other) tpJoin(other);
 }
 // to a piece (a cue, a movement): both parts at its start
 async function duoGoTo() {
@@ -12098,9 +12158,51 @@ async function duoGoTo() {
   if (DUO.mode === 'strip') { stripLayout(); stripGoTo(DUO.at); if (STRIP.follower) { STRIP.place = { ...DUO.at, frac: 0 }; STRIP.follower.at = STRIP.place; STRIP.follower.best = undefined; STRIP.follower.key = ''; STRIP.follower.refresh(); } }
   duoKeepPlace(); duoDraw();
 }
-function duoButton() {
-  const p = duoPartnerOf(V.score);
-  if (p) openDuo(p); else chooseDuo();
+// (This score › Two parts: choose the other part, or another one in its place)
+function duoButton() { chooseDuo(); }
+
+// ---------- Two parts, one behind the other ----------
+// A score with its other part joined (a cello part and the piano score): a pill in the dock switches
+// between the two at once, each opened where it was left. The joining is kept with both scores.
+// the pill: shown in a score that has its other part, out of the way otherwise
+function tpPill() {
+  const pill = $('#tpPill'); if (!pill) return;
+  const sc = V.score, other = !$('#score').hidden && sc && !(V.file && V.file.kind === 'paper') ? duoPartnerOf(sc) : null;
+  pill.hidden = !other || DUO.on;
+  if (!other) return;
+  // (the two first pages, small, one before the other: in front the one a tap goes to)
+  const pic = (x) => (x && x.thumb ? `url(${thumbURL(x)})` : '');
+  const st = $('#tpOther'); st.classList.remove('go');
+  st.querySelector('.tp-bk').style.backgroundImage = pic(sc); st.querySelector('.tp-fr').style.backgroundImage = pic(other);
+  st.setAttribute('aria-label', tr('Switch to') + ' ' + (other.title || ''));
+
+}
+// (straight to the other score, at the page it was left at: no bars looked for, so it is at once)
+async function tpSwitch() {
+  const sc = V.score, other = duoPartnerOf(sc); if (!sc || !other) return;
+  await openScore(other.id);
+}
+// the other part joined to this one (each knows the other)
+async function tpJoin(other) {
+  const sc = V.score; if (!sc || !other) return;
+  const old = duoPartnerOf(sc); if (old && old.id !== other.id && old.duo === sc.id) { delete old.duo; db.put('scores', old).catch(() => {}); }
+  sc.duo = other.id; other.duo = sc.id; sc.duoLead = other.duoLead = sc.id;
+  await db.put('scores', sc).catch(() => {}); await db.put('scores', other).catch(() => {});
+  fillScoreSettings && fillScoreSettings(); tpPill();
+}
+// (the other part taken away at once, from the ✕ on the bubble; joined again in This score › Two parts)
+async function tpOff() {
+  const sc = V.score, other = duoPartnerOf(sc); if (!sc || !other) return;
+  delete sc.duo; delete sc.duoLead; if (other.duo === sc.id) { delete other.duo; delete other.duoLead; }
+  await db.put('scores', sc).catch(() => {}); await db.put('scores', other).catch(() => {});
+  fillScoreSettings && fillScoreSettings(); tpPill();
+}
+{
+  // (the pages change places as the other score opens: no bars looked for, so it is at once)
+  $('#tpOther').addEventListener('click', () => { const b = $('#tpOther'); if (b.classList.contains('go')) return; b.classList.add('go'); tpSwitch().finally(() => setTimeout(() => b.classList.remove('go'), 350)); });
+  $('#tpMore').addEventListener('click', () => tpOff());
+  // (shown with a score, gone with the library)
+  new MutationObserver(() => tpPill()).observe($('#score'), { attributes: true, attributeFilter: ['hidden', 'class'] });
 }
 // the two halves under the fingers: a tap at the right goes on, at the left back, in the middle the
 // toolbar; a swipe sideways turns; a swipe up or down moves that half alone by a line

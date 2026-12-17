@@ -25,6 +25,15 @@ export function pickRegion(src, file, opts = {}) {
     showLibrary();
   });
 }
+// Only a score from the library, the same screen (Two parts: the other part): the chosen score's id
+export function pickScore(opts = {}) {
+  return new Promise((resolve) => {
+    PK.resolve = resolve; PK.box = null; PK.opts = { ...opts, scoreOnly: true }; PK.picks = new Map();
+    $('#picker').hidden = false; $('#pkDone').disabled = true;
+    $('#pkTitle').textContent = opts.title || 'Choose a score';
+    showLibrary();
+  });
+}
 function finish(result) {
   $('#picker').hidden = true;
   // (a page still being read is let go: nothing keeps working, and warming the iPad, once closed)
@@ -36,9 +45,10 @@ function finish(result) {
 }
 async function showLibrary() {
   $('#pkLib').hidden = false; $('#pkStage').hidden = true; $('#pkBar').hidden = true; $('#pkDone').hidden = true;
-  $('#pkSub').textContent = 'Choose a score';
+  $('#pkSub').textContent = (PK.opts && PK.opts.sub) || 'Choose a score';
   const box = $('#pkLib'); box.textContent = '';
-  const list = (await db.all('scores')).filter((s) => s.kind !== 'comp' && !s.preview).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
+  const only = !!(PK.opts && PK.opts.scoreOnly), skip = new Set((PK.opts && PK.opts.exclude) || []);
+  const list = (await db.all('scores')).filter((s) => s.kind !== 'comp' && !s.preview && !s.tgTemp && !(only && (skip.has(s.id) || s.paper || s.notebook))).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
   const folders = ((await getSetting('folders', [])) || []).filter((f) => list.some((s) => s.folder === f.id)).sort((a, b) => a.name.localeCompare(b.name));
   // The top: a search, the library's folders, and what makes a good copy — then the scores
   const head = el('div', 'pk-head');
@@ -48,7 +58,7 @@ async function showLibrary() {
   const tip = el('div', 'pk-tip');
   tip.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5.5M12 7.6v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   const tt = el('div'); tt.append(el('b', '', tr('The clearer the page, the better the result')), el('span', '', tr('A PDF from the publisher or IMSLP reads best. A photo: flat, straight on, in good light and in focus.')));
-  tip.append(tt);
+  tip.append(tt); tip.hidden = only;
   head.append(sr, chips, tip);
   const grid = el('div', 'pk-cards');
   box.append(head, grid);
@@ -69,7 +79,8 @@ async function showLibrary() {
     chips.hidden = !chips.childNodes.length;
     grid.textContent = '';
     if (!inFolder && !words.length) {
-      // a photo or a PDF from Files works too
+      // a photo or a PDF from Files works too (not where only a score of the library will do)
+      if (!only) {
       const fb = el('button', 'card pk-file');
       const ft = el('div', 'thumb pk-file-tile'); ft.innerHTML = '<svg><use href="#i-image"/></svg>';
       fb.append(ft, el('div', 'ttl', tr('Photo or file')), el('div', 'cmp', 'An image or a PDF'));
@@ -77,6 +88,7 @@ async function showLibrary() {
       inp.addEventListener('change', () => { const f = inp.files[0]; if (f) openFile(f); });
       fb.addEventListener('click', () => inp.click());
       grid.append(fb, inp);
+      }
       for (const f of folders) {
         const n = list.filter((s) => s.folder === f.id).length;
         const b = el('button', 'card folder'); b.type = 'button'; b.dataset.folder = f.id;
@@ -94,7 +106,7 @@ async function showLibrary() {
       const th = el('div', 'thumb');
       if (s.thumb) { const u = URL.createObjectURL(s.thumb); PK.thumbs.push(u); th.style.backgroundImage = `url(${u})`; th.classList.add('has-pic'); }
       b.append(th, el('div', 'ttl', s.title), el('div', 'cmp', s.composer || ''));
-      b.addEventListener('click', () => openLibraryScore(s.id, s.lastPage || 0));
+      b.addEventListener('click', () => (only ? finish(s.id) : openLibraryScore(s.id, s.lastPage || 0)));
       grid.append(b);
     }
   };

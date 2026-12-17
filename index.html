@@ -612,6 +612,10 @@
 
 <!-- ======================= STATUS DOCK ======================= -->
 <div class="dock" id="dock">
+  <div class="pill tp-pill" id="tpPill" hidden>
+    <button class="tp-stk" id="tpOther" type="button" aria-label="The other part"><i class="tp-bk"></i><i class="tp-fr"></i><b><svg viewBox="0 0 12 12"><path d="M2.5 4.5h7l-2-2M9.5 7.5h-7l2 2"/></svg></b></button><span class="tp-dv"></span>
+    <button class="tp-more" id="tpMore" type="button" aria-label="Take the other part away"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </div>
   <div class="pill rec-pill" id="recPill" hidden>
     <span class="rec-dot live"></span>
     <span class="num" id="recTime">0:00</span>
@@ -1543,7 +1547,7 @@
     <label class="field"><span>Title</span><input id="metaTitle" autocomplete="off"></label>
     <label class="field"><span id="metaComposerLbl">Composer</span><input id="metaComposer" autocomplete="off"></label>
     <div class="set-rows" id="withOthers">
-      <button class="set-row set-go set-ic-row" id="duoBtn"><span class="set-ic duo-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="6" rx="1.5"/><rect x="4" y="13.5" width="16" height="6" rx="1.5"/></svg></span><span><b>Two parts</b><small>Your part and your stand partner’s on one screen, the same bars one above the other</small></span><svg class="chev"><use href="#i-back"/></svg></button>
+      <button class="set-row set-go set-ic-row" id="duoBtn"><span class="set-ic duo-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="6" rx="1.5"/><rect x="4" y="13.5" width="16" height="6" rx="1.5"/></svg></span><span><b>Two parts</b><small id="duoSub">Another score to switch to at once, like the piano part</small></span><svg class="chev"><use href="#i-back"/></svg></button>
     </div>
 
     <section class="set-sec">
@@ -1555,6 +1559,7 @@
         <div class="set-rows">
           <label class="set-row"><span><b>Half-page turns</b><small>See the top of the next page early</small></span><span class="switch"><input type="checkbox" id="halfTurn"><span></span></span></label>
           <label class="set-row"><span><b>Bigger music</b><small>Leave out the white margins</small></span><span class="switch"><input type="checkbox" id="trimMargins"><span></span></span></label>
+          <label class="set-row"><span><b>Keep Stand sideways when upright</b><small>For landscape scores</small></span><span class="switch"><input type="checkbox" id="landscapeLock"><span></span></span></label>
         </div>
       </div>
     </section>
@@ -1566,8 +1571,7 @@
 
     <section class="set-sec">
       <div class="ctl-head"><span>Turning pages</span></div>
-      <div class="set-box">
-        <div class="set-rows">
+      <div class="set-rows set-turns">
           <details class="set-more set-in">
             <summary><svg class="set-sic"><use href="#i-bookmark"/></svg><span>Bookmarks</span><span class="num hint" id="bmCount"></span></summary>
             <div class="set-open">
@@ -1589,10 +1593,8 @@
               <label class="check"><input type="checkbox" id="jumpOnce" checked> Only the first time (like a repeat)</label>
             </div>
           </details>
-          <label class="set-row"><span><b>Keep Stand sideways when upright</b><small>For landscape scores</small></span><span class="switch"><input type="checkbox" id="landscapeLock"><span></span></span></label>
-        </div>
-        <p class="hint">Turn pages by tapping the right or left edge, swiping, with a Bluetooth pedal, by winking or by listening (Settings). Tap the middle to show or hide the toolbar.</p>
       </div>
+      <p class="hint">Turn pages by tapping the right or left edge, swiping, with a Bluetooth pedal, by winking or by listening (Settings). Tap the middle to show or hide the toolbar.</p>
     </section>
 
     <section class="set-sec" id="fileSec">
