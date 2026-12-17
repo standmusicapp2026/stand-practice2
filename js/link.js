@@ -268,16 +268,16 @@ export class CameraHost {
       if (room && this.state === 'opening') {
         for (let i = 0; i < 3; i++) {
           const id = `${room}-${i}`;
-          this.sig = new Signal(id, (m) => this._msg(m), (s) => { if (s === 'closed' && this.state !== 'off' && this.state !== 'linked') this._set('offline'); });
-          try { await this.sig.open(); this.code = null; this._openPair(); this._openCode(); this._set('waiting'); return id; } catch (e) { this.sig.close(); this.sig = null; if (e.message !== 'taken') break; }
+          const sg = this.sig = new Signal(id, (m) => this._msg(m), (s) => { if (s === 'closed' && this.state !== 'off' && this.state !== 'linked') this._set('offline'); });
+          try { await sg.open(); this.code = null; this._openPair(); this._openCode(); this._set('waiting'); return id; } catch (e) { try { sg.close(); } catch {} if (this.sig === sg) this.sig = null; if (e.message !== 'taken') break; }
         }
       }
       this.mode = 'code';
     }
     for (let tries = 0; tries < 3; tries++) {
       this.code = newCode();
-      this.sig = new Signal('stand-cam-' + this.code, (m) => this._msg(m), (s) => { if (s === 'closed' && this.state !== 'off' && this.state !== 'linked') this._set('offline'); });
-      try { await this.sig.open(); this._set('waiting', this.code); return this.code; } catch (e) { this.sig.close(); if (e.message !== 'taken') { this._set('offline'); return null; } }
+      const sg = this.sig = new Signal('stand-cam-' + this.code, (m) => this._msg(m), (s) => { if (s === 'closed' && this.state !== 'off' && this.state !== 'linked') this._set('offline'); });
+      try { await sg.open(); this._set('waiting', this.code); return this.code; } catch (e) { try { sg.close(); } catch {} if (e.message !== 'taken') { this._set('offline'); return null; } }
     }
     this._set('offline'); return null;
   }
