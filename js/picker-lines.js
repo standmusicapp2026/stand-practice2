@@ -10,7 +10,15 @@ export function linesOf(A) {
     const x0 = Math.max(0, Math.min(...sts.map((q) => q.x0)) - sp * 0.6), x1 = Math.min(W, Math.max(...sts.map((q) => q.x1)) + sp * 0.6);
     const heads = s0.heads || [];
     const firstHead = heads.length ? Math.min(...heads.map((q) => q.x)) : s0.x0 + sp * 5;
-    const headEnd = Math.max(s0.x0 + sp * 2.5, firstHead - sp * 1.0);
+    // (where the music begins: the first note — or a rest before it. Bars of rest at the start of the
+    // line are bars of their own, to be kept or left out like the others, never part of the clef)
+    const rests = (s0.rests || []).map((r) => r.x).filter((x) => Number.isFinite(x) && x > s0.x0 + sp * 2.5);
+    const firstThing = Math.min(firstHead, rests.length ? Math.min(...rests) : Infinity);
+    let headEnd = Math.max(s0.x0 + sp * 2.5, firstThing - sp * 1.0);
+    // (a barline between the clef, key and time and that: whole bars come first — the head ends with
+    // the clef, key and time)
+    const hdr = Number.isFinite(s0.startX) && s0.startX > s0.x0 ? s0.startX : null;
+    if (hdr !== null && hdr < headEnd && (s0.bars || []).some((q) => q.x > hdr + sp && q.x < headEnd)) headEnd = Math.max(s0.x0 + sp * 2.5, hdr + sp * 0.2);
     const bars = (s0.bars || []).map((b) => b.x).filter((x) => x > headEnd + sp && x < s0.x1 - sp * 1.2).sort((a, b) => a - b);
     // (each staff of the line, top to bottom: a piano's two, a quartet's four; one can be kept alone)
     const staves = sts.map((q) => [q.top, q.bottom]).sort((p, q) => p[0] - q[0]);
