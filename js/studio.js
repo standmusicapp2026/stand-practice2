@@ -309,6 +309,14 @@ function jointOf(o) {
   return J;
 }
 // a change to how a line looks: both lines, so the two read as one system
+// The bars of a line that are on the video: all of them, or from one bar to another (bars of rest at
+// the start taken out: the video starts at the first bar kept). Each line has its own.
+function shownBars(o) {
+  const n = o && o.layout ? o.layout.bars.length : 0; if (!n) return [0, -1];
+  const s = Array.isArray(o.show) ? o.show : null;
+  const a = s ? clamp(s[0] | 0, 0, n - 1) : 0, b = s ? clamp(s[1] | 0, a, n - 1) : n - 1;
+  return [a, b];
+}
 function sharedChange(o, fn) { const ls = scoreLines(); for (const x of ls.length > 1 && ls.includes(o) ? ls : [o]) fn(x); }
 // Bars in reading order: each system cut at its barlines; later systems without their clef.
 const s0Of = (sts) => sts[0];
@@ -3339,7 +3347,7 @@ function eqScale(o, W) {
   if (ls.some((x) => x.mode !== 'scroll' || !x.layout || !x.layout.bars.length) || jointOf(o)) return null;
   const hOf = (L) => { const hs = (L.segs || []).map((q) => q.h).sort((p, q) => p - q); return hs[hs.length >> 1] || L.height; };
   // (the height of a staff on the picture, for each line as it would be drawn alone)
-  const one = (x) => { const L = x.layout, n = L.bars.length, w = Math.max(1, Math.min(L.width, L.bars[n - 1].x1) - Math.max(0, L.bars[0].x0)), vw = Math.min(w, (w / n) * Math.max(1, x.perView)); return ((x.band ? W : W * x.size) / vw) * hOf(L); };
+  const one = (x) => { const L = x.layout, [a, z] = shownBars(x), n = z - a + 1, w = Math.max(1, Math.min(L.width, L.bars[z].x1) - Math.max(0, L.bars[a].x0)), vw = Math.min(w, (w / n) * Math.max(1, x.perView)); return ((x.band ? W : W * x.size) / vw) * hOf(L); };
   const target = Math.min(one(ls[0]), one(ls[1]));
   return target / hOf(o.layout);
 }
@@ -3352,20 +3360,22 @@ function drawScore(g, W, H, o, t) {
   let vx0, vx1, cursor = null;
   // (only the bars chosen are ever shown: the music before the first and after the last — bars not
   // chosen, or taken away in Edit the bars — stays off the picture, on the screen and in the video)
-  const Lx0 = n ? Math.max(0, bars[0].x0) : 0, Lx1 = n ? Math.min(L.width, bars[n - 1].x1) : L.width, Lw = Math.max(1, Lx1 - Lx0);
-  const avg = Lw / n;
+  const [ba, bz] = shownBars(o), cbS = clamp(cb, ba, Math.max(ba, bz)), inShow = b >= ba && b <= bz && b < n;
+  const Lx0 = n ? Math.max(0, bars[ba].x0) : 0, Lx1 = n ? Math.min(L.width, bars[bz].x1) : L.width, Lw = Math.max(1, Lx1 - Lx0);
+  const avg = Lw / Math.max(1, bz - ba + 1);
   if (o.mode === 'lines') {
     // one line of the page at a time; the next one fades in as you reach the end of a line
     const segs = L.segs;
-    const segOf = (k) => bars[clamp(k, 0, n - 1)].seg;
-    let si = segOf(cb);
+    const segOf = (k) => bars[clamp(k, ba, bz)].seg;
+    let si = segOf(cbS);
     const lastOfSeg = (q) => { let k = n - 1; while (k > 0 && bars[k].seg !== q) k--; return k; };
-    if (b >= 0 && b < n && b === lastOfSeg(si) && f > 0.72 && si < segs.length - 1) si++;
+    if (inShow && b === lastOfSeg(si) && b < bz && f > 0.72 && si < segs.length - 1) si++;
     const fullW = Math.max(...segs.map((q) => q.w));
-    const view = (q) => [segs[q].sx, segs[q].sx + segs[q].w];
+    // (only the bars kept: a line's bars taken out at the start or the end stay off)
+    const view = (q) => { const v0 = Math.max(segs[q].sx, Lx0); return [v0, Math.max(v0 + 1, Math.min(segs[q].sx + segs[q].w, Lx1))]; };
     // how far into the change from the previous line
-    const firstBar = bars.findIndex((q) => q.seg === si);
-    const lastPrev = firstBar > 0 ? firstBar - 1 : -1;
+    const firstBar = Math.max(ba, bars.findIndex((q) => q.seg === si));
+    const lastPrev = firstBar > ba ? firstBar - 1 : -1;
     let fade = 1;
     if (lastPrev >= 0 && o.times) {
       const tSwitch = o.times[lastPrev] + 0.72 * (o.times[lastPrev + 1] - o.times[lastPrev]);
@@ -3373,7 +3383,7 @@ function drawScore(g, W, H, o, t) {
     }
     // (the paper stays; the old line's music goes, then the new one's comes: two lines faded over
     // each other at once showed a ghost of one in the other)
-    if (fade < 1 && si > 0) {
+    if (fade < 1 && si > segOf(ba)) {
       if (fade < 0.5) { const [p0, p1] = view(si - 1); paint(p0, p1, 1, null, fullW, 1 - fade * 2); }
       else { const [v0, v1] = view(si); paint(v0, v1, 1, null, fullW, fade * 2 - 1); }
       return;
@@ -3385,18 +3395,21 @@ function drawScore(g, W, H, o, t) {
   const J = o.mode === 'scroll' ? jointOf(o) : null;
   if (J) {
     // two parts as one system: the same bar over the same bar, the page moving for both together
-    const per = Math.max(1, o.perView), vw = Math.min(J.width, (J.width / n) * per);
+    // (the bars kept by either line: from the first kept by one to the last kept by the other)
+    const ls2 = scoreLines(), sa = Math.min(...ls2.map((x) => shownBars(x)[0])), sz = Math.max(...ls2.map((x) => shownBars(x)[1]));
+    const J0 = J.cx[sa] ?? 0, J1 = sz >= 0 ? (J.cx[sz] ?? 0) + (J.cw[sz] ?? 0) : J.width, JW = Math.max(1, J1 - J0);
+    const per = Math.max(1, o.perView), vw = Math.min(JW, (JW / Math.max(1, sz - sa + 1)) * per);
     const smooth = J.viewAt(t);
-    vx0 = softClamp(smooth - vw * (o.band ? 0.22 : 0.32), 0, Math.max(0, J.width - vw), vw * 0.12); vx1 = vx0 + vw;
-    if (b >= 0 && b < n) cursor = J.toCommon(o, posAt(o, t), cb);
-    else if (b >= n) cursor = J.width - 1;   // (at the end it stays on the last barline)
+    vx0 = softClamp(smooth - vw * (o.band ? 0.22 : 0.32), J0, Math.max(J0, J1 - vw), vw * 0.12); vx1 = vx0 + vw;
+    if (inShow) cursor = J.toCommon(o, posAt(o, t), cb);
+    else if (b > bz && bz === n - 1) cursor = J1 - 1;   // (at the end it stays on the last barline)
     paint(vx0, vx1, 1, cursor, null, 1, J);
     return;
   }
   if (o.mode === 'static') { vx0 = Lx0; vx1 = Lx1; }
   else if (o.mode === 'bars') {
-    const per = Math.max(1, o.perView | 0); const gidx = Math.floor(cb / per);
-    vx0 = bars[gidx * per].x0; vx1 = bars[Math.min(n - 1, gidx * per + per - 1)].x1;
+    const per = Math.max(1, o.perView | 0); const g0 = ba + Math.floor((cbS - ba) / per) * per;
+    vx0 = bars[g0].x0; vx1 = bars[Math.min(bz, g0 + per - 1)].x1;
   } else {
     const per = Math.max(1, o.perView);
     // (two lines: the music the same size in both — the line whose picture was taken larger shows
@@ -3408,7 +3421,7 @@ function drawScore(g, W, H, o, t) {
     // put and the line moves instead, so there is never paper without music (or an empty band)
     vx0 = softClamp(smooth - vw * (o.band ? 0.22 : 0.32), Lx0, Math.max(Lx0, Lx1 - vw), vw * 0.12);
     vx1 = vx0 + vw;
-    if (b >= 0 && b < n) cursor = pos;
+    if (inShow) cursor = pos;
   }
   paint(vx0, vx1, 1, cursor, null);
   function paint(vx0, vx1, alpha, cursor, fullW, inkA = 1, joint = null) {
@@ -3434,6 +3447,7 @@ function drawScore(g, W, H, o, t) {
     const [img, r] = level(img0), K2 = SK * r;
     const ja = g.globalAlpha; g.globalAlpha = ja * inkA;
     bars.forEach((bb, k) => {
+      if (k < ba || k > bz) return;   // (a bar this line does not keep)
       const c0 = joint.cx[k], c1 = c0 + joint.cw[k], d0 = Math.max(c0, vx0), d1 = Math.min(c1, vx1);
       if (d1 <= d0) return;
       const s0 = bb.x0 + ((d0 - c0) / (c1 - c0)) * (bb.x1 - bb.x0), s1 = bb.x0 + ((d1 - c0) / (c1 - c0)) * (bb.x1 - bb.x0);
@@ -3449,7 +3463,7 @@ function drawScore(g, W, H, o, t) {
     const rad = band ? 0 : Math.round(boxW * 0.02);
     rr(g, x - (band ? 0 : pad), y - pad, boxW + (band ? 0 : pad * 2), boxH + pad * 2, rad); g.fill(); g.restore();
     g.save(); rr(g, x - (band ? 0 : pad), y - pad, boxW + (band ? 0 : pad * 2), boxH + pad * 2, rad); g.clip();
-    if (o.highlight && b >= 0 && b < n && o.mode !== 'scroll' && bars[b].x0 >= vx0 - 1 && bars[b].x1 <= vx1 + 1) {
+    if (o.highlight && inShow && o.mode !== 'scroll' && bars[b].x0 >= vx0 - 1 && bars[b].x1 <= vx1 + 1) {
       g.fillStyle = 'rgba(255, 210, 90, 0.32)';
       const hx0 = x + (bars[b].x0 - vx0) * scale, hx1 = x + (bars[b].x1 - vx0) * scale;
       g.fillRect(hx0, y - pad, hx1 - hx0, boxH + pad * 2);
@@ -3474,7 +3488,7 @@ function drawScore(g, W, H, o, t) {
       g.fillStyle = gr; g.fillRect(0, y - pad - f, W, H2); g.restore();
     }
     blit(mk); g.restore();
-    if (o.highlight && b >= 0 && b < n && o.mode !== 'scroll' && bars[b].x0 >= vx0 - 1 && bars[b].x1 <= vx1 + 1) {
+    if (o.highlight && inShow && o.mode !== 'scroll' && bars[b].x0 >= vx0 - 1 && bars[b].x1 <= vx1 + 1) {
       const hx0 = x + (bars[b].x0 - vx0) * scale, hx1 = x + (bars[b].x1 - vx0) * scale;
       g.fillStyle = ink === '#ffffff' ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)'; rr(g, hx0, y, hx1 - hx0, boxH, boxW * 0.01); g.fill();
     }
@@ -3563,7 +3577,8 @@ function renderTimeline() {
     const mine = selLine() === x;
     if (x && x.times) {
       x.layout.bars.forEach((bar, k) => {
-        const d = el('div', 'st-bar' + (mine && ST.selBar === k ? ' sel' : '') + confClass(x, k));
+        const [sa, sz] = shownBars(x);
+        const d = el('div', 'st-bar' + (mine && ST.selBar === k ? ' sel' : '') + confClass(x, k) + (k < sa || k > sz ? ' out' : ''));
         d.dataset.bar = k;
         const edge = el('span', 'edge'); edge.dataset.k = k; d.append(edge); placeBarEl(d, x, k, z);
         roll.append(d);
@@ -3963,7 +3978,7 @@ function wireTimeline() {
     const d = drag; drag = null; clearTimeout(d.hold); cancelAnimationFrame(autoRaf); autoRaf = 0;
     if (d.loupe) loupeOff(d);
     if (d.kind === 'trim') { $('#stTrimTip').hidden = true; restoreView(); saveSoon(); renderSide(); return; }
-    if (d.kind === 'bar') { restoreView(); if (d.moved) putRight(scoreOv(), d.k); saveSoon(); renderTimeline(); if (ST.tab === 'timing') renderSide(); return; }
+    if (d.kind === 'bar') { restoreView(); if (d.moved) putRight(d.o || scoreOv(), d.k); saveSoon(); renderTimeline(); if (ST.tab === 'timing') renderSide(); return; }
     if (d.kind === 'img') { restoreView(); saveSoon(); renderTimeline(); return; }
     // the red line: a tap goes there (a bar: to its start, and it is chosen); let go while moving, it runs on
     if (!d.moved) {
@@ -4113,6 +4128,18 @@ function renderScoreTab(side) {
   if (o.mode === 'scroll') sw.append(switchRow('Full width', 'Sliding under a still line', o.band, (v) => change(() => { sharedChange(o, (x) => { x.band = v; }); stackLines(); }, true)));
   sw.append(o.mode === 'scroll' ? switchRow('Show where you are', 'A red line', o.highlight !== false, (v) => change(() => { o.highlight = v; })) : switchRow('Light up the bar being played', '', o.highlight !== false, (v) => change(() => { o.highlight = v; })));
   sb.append(sw);
+  // which bars are on the video (each line its own): bars of rest at the start taken out, the video
+  // starts at the first bar kept
+  { const nb = o.layout.bars.length, [sa, sz] = shownBars(o);
+    if (nb > 1) {
+      const setShow = (a, z) => change(() => { a = clamp(a, 0, nb - 1); z = clamp(z, a, nb - 1); if (a === 0 && z === nb - 1) delete o.show; else o.show = [a, z]; renderTimeline(); });
+      // (the other one follows when they would cross)
+      const sync = () => { const [a2, z2] = shownBars(o); for (const [r, v] of [[r1, a2], [r2, z2]]) { const i = r.querySelector('input'); if (+i.value !== v + 1) { i.value = v + 1; r.querySelector('.num').textContent = String(v + 1); } } };
+      const r1 = slider('First bar', sa + 1, 1, nb, 1, (x) => String(x), (v) => { setShow(v - 1, Math.max(v - 1, shownBars(o)[1])); sync(); });
+      const r2 = slider('Last bar', sz + 1, 1, nb, 1, (x) => String(x), (v) => { setShow(Math.min(shownBars(o)[0], v - 1), v - 1); sync(); });
+      sb.append(r1, r2);
+      sb.append(el('p', 'hint', two ? 'Only these bars are on the video, for this line. The bars before the first one are left out.' : 'Only these bars are on the video. The bars before the first one are left out.'));
+    } }
   side.append(scr);
   const place = sec('Place'), pb = stBox(place);
   pb.append(slider('Size', Math.round(o.size * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.size = v / 100; }); stackLines(); })));
@@ -4174,7 +4201,8 @@ function renderTimingTab(side) {
   const here = o.times ? barAt(o, ST.media ? nowT() + 0.02 : 0).b : -1;
   const row = el('div', 'st-pair');
   const auto = el('button', 'btn small primary'); auto.append(el('span', '', 'Listen from the start')); auto.disabled = !ST.pcm;
-  auto.addEventListener('click', () => (scoreLines().length === 2 && scoreLines().includes(o) ? syncBoth() : autoSync(o)));
+  // (two lines: only the line chosen above is set again — the other one stays as it is)
+  auto.addEventListener('click', () => autoSync(o));
   row.append(auto);
   if (here > 0 && here < n) { const fromB = el('button', 'btn small'); fromB.append(el('span', '', `From bar ${here + 1}`)); fromB.disabled = !ST.pcm; fromB.addEventListener('click', () => autoSync(o, { from: here })); row.append(fromB); }
   fol.append(row);
@@ -4914,6 +4942,8 @@ export function applyBars(o, nb) {
   // gives back their times as they were)
   L.timed = o.times.slice();
   o.perView = Math.min(o.perView || 2, Math.max(1, r.bars.length));
+  // (the bars kept on the video: still within the line's bars)
+  if (Array.isArray(o.show)) { const n2 = L.bars.length; if (o.show[0] > n2 - 1) delete o.show; else o.show = [o.show[0], Math.min(o.show[1], n2 - 1)]; }
   ST.selBar = null; ST._joint = null; if (ST.tapFromFor === o.id) ST.tapFrom = null;
   saveSoon(); renderSide(); renderTimeline(); frame();
 }
@@ -5407,9 +5437,10 @@ function wire() {
   // the Tap ball: tap along at once, from the bar playing now (from the start when the bars were never
   // set, or when it is at the first bar); the bars before it stay as they are
   $('#stTapGo').addEventListener('click', () => {
-    const o = scoreOv(); if (!o || !o.layout || !o.layout.bars.length || ST.tapping) return;
+    const o = selLine(); if (!o || !o.layout || !o.layout.bars.length || ST.tapping) return;
     const n = o.layout.bars.length, set = o.times && o.synced !== 'even';
-    const k = set && TL.curB > 0 && TL.curB < n ? TL.curB : 0;
+    const cur = o === scoreOv() ? TL.curB : (o.times ? barAt(o, nowT()).b : -1);
+    const k = set && cur > 0 && cur < n ? cur : 0;
     ST.tapFrom = k; ST.tapFromFor = o.id; startTap(o, k);
   });
   $('#stEmptyAdd').addEventListener('click', () => addScore());

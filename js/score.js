@@ -257,7 +257,9 @@ async function openDocumentOne(file, known) {
           // (only when nothing else is being drawn: never two of these pages at once)
           // (and only once Stand has drawn nothing for a while: slipped in between the pages being drawn
           // ahead, it was stopped each time and the work thrown away, and the next pages came late)
-          const busyNow = () => HEAVY.active > 0 || globalThis.__busyUntil > performance.now() || (globalThis.__rqBusy && globalThis.__rqBusy());
+          const busyNow = () => document.body.classList.contains('in-studio') || HEAVY.active > 0 || globalThis.__busyUntil > performance.now() || (globalThis.__rqBusy && globalThis.__rqBusy());
+          // (never while the Studio is open: its video plays smoothly only with nothing drawn behind it)
+          while (!gone && document.body.classList.contains('in-studio')) await new Promise((r) => setTimeout(r, 1000));
           for (let w8 = 0, quiet = 0; quiet < (quick ? 1 : 6) && w8 < 1200 && !gone; w8++) { await new Promise((r) => setTimeout(r, quick ? 60 : 250)); quiet = busyNow() ? 0 : quiet + 1; }
           if (gone) break;
           const pg = await pdf.getPage(k + 1); const v1 = pg.getViewport({ scale: 1 });

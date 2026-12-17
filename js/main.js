@@ -1,4 +1,4 @@
-import { pixDropFile, pixGet, pixPut } from './pixcache.js';
+import { pixDropFile } from './pixcache.js';
 import { db, getSetting, setSetting, uid } from './db.js';
 import { getCtx, unlock, micErrorText, ensureRunning, resetSound, audioLog, applySession, freshSound, soundActive, _soundState, _soundClock, closeMicNow, videoHoldsMic, videoMoved, soundsMade } from './audio.js';
 import { Metronome, makeTapper, tempoMarking, meterInfo } from './metronome.js';
@@ -2035,7 +2035,7 @@ function prepLater(ids, front = false) {
   PREP.q = front ? [...add, ...PREP.q] : [...PREP.q, ...add];
   setTimeout(prepRun, 1500);
 }
-const prepReading = () => document.hidden || (!!V.doc && !$('#score').hidden) || BR.busy || !!window.__restoring;
+const prepReading = () => document.hidden || (!!V.doc && !$('#score').hidden) || BR.busy || !!window.__restoring || document.body.classList.contains('in-studio');
 async function prepRun() {
   if (PREP.busy) return; PREP.busy = true;
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2361,7 +2361,7 @@ function renderPage(i, w, h, zoom = 1, prio = 0) {
   const doc = V.doc;
   // a page drawn ahead is skipped if the reader has gone elsewhere meanwhile
   // a page drawn ahead (or one turned past quickly) is skipped, or stopped, if the reader has gone elsewhere
-  const skip = prio > 0 ? () => V.doc !== doc || (prio === 1 && Math.abs(i - V.page) > 4) : () => V.doc !== doc || i < V.page - (V.spread || 1) || i > V.page + 2 * (V.spread || 1) + 1;
+  const skip = prio > 0 ? () => V.doc !== doc || (prio === 1 && Math.abs(i - V.page) > 4) : () => V.doc !== doc || i < V.page - 2 || i > V.page + 3;
   // (tests: a drawing that fails, as one can on an iPad short of room)
   const failNow = () => globalThis.__failRender > 0 && globalThis.__failRender-- > 0;
   const p = rqAdd(prio, (ctl) => (failNow() ? Promise.reject(new Error('test: a drawing that fails')) : doc.render(i, canvas, pw, ph, { ctl })).then(() => (ctl.aborted ? null : canvas), (e) => { if (ctl.aborted) return null; throw e; }), skip);
@@ -2485,14 +2485,8 @@ async function layout(fade) {
     const made = boxes.map(([bw, bh], k) => makeBox(bw, bh, cropOf(idx[k])));
     // A page already drawn at another size (margins measured, the screen turned) is shown at
     // once, and swapped for the sharp one when it is ready.
-    // (turning quickly through pages that have their small picture: each shows its small picture at
-    // once and the sharp drawing starts only when the turning stops — drawing every page passed kept
-    // the iPad busy and the turns came late, one behind the other)
-    const quickTurns = (V.turnAt || 0) - (V.turnAt0 || 0) < 320 && performance.now() - (V.turnAt || 0) < 320;
-    const hasPrev0 = idx.map((i) => { const m = prevMap(V.doc); return !!(m && m.get(i)); });
-    const later = (i, k) => new Promise((res) => setTimeout(() => res(token === layoutToken ? renderPage(i, made[k].iw, made[k].ih) : null), 220));
-    const proms = idx.map((i, k) => (quickTurns && hasPrev0[k] && !V.cache.has(pageKey(i, made[k].iw, made[k].ih).key) ? later(i, k) : renderPage(i, made[k].iw, made[k].ih)));
-    if (!quickTurns) prefetch(token);   // queued now, so it comes straight after these and before anything else
+    const proms = idx.map((i, k) => renderPage(i, made[k].iw, made[k].ih));
+    prefetch(token);   // queued now, so it comes straight after these and before anything else
     const stale = idx.map((i, k) => staleFor(i, pageKey(i, made[k].iw, made[k].ih).key));
     // (a page not drawn yet — a new score, the iPad busy reading the others just added — no longer
     // holds the turn: after a moment the page turns at once to clean paper, and the music appears on
@@ -2500,16 +2494,12 @@ async function layout(fade) {
     const WAIT = globalThis.__turnWait ?? 160;
     // (a drawing that failed is a page not drawn yet — clean paper, drawn again — never the end of the turn)
     const safe = proms.map((p) => p.catch(() => null));
-    // (a page with its small picture made waits a few moments only: then the small picture shows,
-    // and the sharp one takes its place when drawn)
-    const hasPrev = idx.map((i) => { const m = prevMap(V.doc); return !!(m && m.get(i)); });
-    const quick = await Promise.all(safe.map((p, k) => (stale[k] ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), 30))]) : hasPrev[k] ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), 24))]) : WAIT > 0 ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), WAIT))]) : p)));
-    const prevs = await Promise.all(idx.map((i, k) => (!(quick[k] && quick[k].width) && !stale[k] && hasPrev[k] ? previewArt(i, pageKey(i, made[k].iw, made[k].ih).pw, pageKey(i, made[k].iw, made[k].ih).ph) : null)));
+    const quick = await Promise.all(safe.map((p, k) => (stale[k] ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), 30))]) : WAIT > 0 ? Promise.race([p, new Promise((r) => setTimeout(() => r(null), WAIT))]) : p)));
     // (the score closed meanwhile — back to the library while its pages were drawn: nothing to lay out)
     if (token !== layoutToken || !V.score || !V.doc) return;
     // (a drawing let go before it was shown has no size: drawn again)
     const paper = (k) => { const { pw, ph } = pageKey(idx[k], made[k].iw, made[k].ih); const c = document.createElement('canvas'); c.width = 8; c.height = Math.max(8, Math.round((8 * ph) / pw)); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); c.paper = [Math.round(pw), Math.round(ph)]; return c; };
-    const canvases = quick.map((c, k) => (c && c.width ? c : null) || stale[k] || prevs[k] || (WAIT > 0 ? paper(k) : null));
+    const canvases = quick.map((c, k) => (c && c.width ? c : null) || stale[k] || (WAIT > 0 ? paper(k) : null));
     // a drawing stopped on the way (very quick turning): asked for again
     if (canvases.some((c) => !c)) { if (!layout.retry) { layout.retry = true; setTimeout(() => { layout.retry = false; if (token === layoutToken) layout(); }, 0); } return; }
     idx.forEach((i, k) => {
@@ -2567,8 +2557,7 @@ async function layout(fade) {
   $('#pageLabel').textContent = label + ' / ' + V.doc.pages;
   syncPaperPlus();
   $('#pageRange').value = V.page + 1; syncBookmarkMarks();
-  if (performance.now() - (V.turnAt || 0) < 320) { clearTimeout(V.preT); V.preT = setTimeout(() => prefetch(token), 260); } else prefetch(token);
-  setTimeout(startPreviews, 250);
+  prefetch(token);
   showTempoMarks(token, entries);
 }
 // A page turned: the new page comes in from the side it is turned from (from the right going on,
@@ -3134,64 +3123,6 @@ function prefetch(token) {
   // anything: it waits for the pages on screen and the next turn's, and stops for any page asked for)
   clearTimeout(WARM.t); WARM.t = setTimeout(() => warmAhead(token), 350);
 }
-// ---------- every page small, ready at once ----------
-// A small picture of every page of the score, made quietly from the moment it opens (the pages after
-// the one on the stand first). A page turned to before its sharp drawing is ready shows its small
-// picture at once — the music there, a little soft — never clean white paper; the sharp drawing takes
-// its place a moment later. Kept as small JPEGs (a few tens of KB a page), for the few scores opened
-// last, so a score opened again has them all from the start.
-const PREV = { maps: new Map(), job: null };
-window.__prev = PREV;   // (tests)
-window.__prevWhy = () => ({ doc: !!V.doc, pages: V.doc && V.doc.pages, nb: NBPAN(), kind: V.file && V.file.kind, key: V.doc && prevKey(V.doc) });
-const PREV_LONG = 720;   // (device pixels on the long side: soft, but every note readable)
-function prevKey(doc) { return doc && (doc.prevId || (doc.prevId = (V.score ? V.score.id : '') + ':' + doc.pages + ':' + (V.score ? V.score.fileId : ''))); }
-function prevMap(doc) {
-  const k = prevKey(doc); if (!k) return null;
-  let m = PREV.maps.get(k);
-  if (!m) { m = new Map(); PREV.maps.set(k, m); while (PREV.maps.size > 4) PREV.maps.delete(PREV.maps.keys().next().value); }
-  return m;
-}
-function startPreviews() {
-  const doc = V.doc; if (!doc || doc.pages < 2 || NBPAN() || (V.file && V.file.kind === 'paper')) return;
-  const m = prevMap(doc); if (!m || m.size >= doc.pages) return;
-  if (PREV.job && PREV.job.doc === doc) return;
-  const job = { doc }; PREV.job = job;
-  (async () => {
-    for (;;) {
-      if (PREV.job !== job || V.doc !== doc) return;
-      // (the next page without one, counted from the one on the stand: ahead first, then behind)
-      let i = -1; for (let d = 0; d < doc.pages; d++) { const a = V.page + d; if (a < doc.pages && !m.has(a)) { i = a; break; } const b = V.page - d; if (b >= 0 && !m.has(b)) { i = b; break; } }
-      if (i < 0) { PREV.job = null; return; }
-      const [pw0, ph0] = (doc.sizes && doc.sizes[i]) || [1, 1.414];
-      const k = PREV_LONG / Math.max(pw0, ph0), W = Math.max(1, Math.round(pw0 * k)), H = Math.max(1, Math.round(ph0 * k));
-      m.set(i, null);   // (asked for: never twice)
-      // (made before, the last time this score was open: read back, not drawn again)
-      const pk = 'prev|' + prevKey(doc) + '|' + i;
-      const kept = await pixGet(pk).catch(() => null);
-      if (kept) { m.set(i, kept); continue; }
-      const blob = await rqAdd(1, async (ctl) => {
-        const c = document.createElement('canvas');
-        try { await doc.render(i, c, W, H, { ctl }); if (ctl.aborted || !c.width || looksBlank(c)) return null; return await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8)); }
-        catch { return null; } finally { c.width = c.height = 0; }
-      }, () => V.doc !== doc || PREV.job !== job, true).catch(() => null);
-      if (blob) { m.set(i, blob); pixPut(pk, blob, 'prev:' + (V.score ? V.score.fileId : '')); } else m.delete(i);
-      if (!blob) await new Promise((r) => setTimeout(r, 400));
-      // (a breath between pages: turning and writing always come first)
-      await new Promise((r) => setTimeout(r, 30));
-    }
-  })();
-}
-// the small picture of page i as a page to show (its size the page's: the ink sits over it as usual)
-async function previewArt(i, pw, ph) {
-  const m = prevMap(V.doc), b = m && m.get(i); if (!b) return null;
-  try {
-    const bmp = await createImageBitmap(b);
-    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
-    const g = c.getContext('2d', { alpha: false }); g.drawImage(bmp, 0, 0); if (bmp.close) bmp.close();
-    c.paper = [Math.round(pw), Math.round(ph)]; c.dataset.prev = '1';
-    return c;
-  } catch { return null; }
-}
 // A little further ahead, slow pages (scans) are drawn once, quietly, and kept as pictures, so
 // turning several pages quickly never waits. Only when nothing else is being drawn.
 const WARM = { t: 0, tried: new Set() };
@@ -3202,8 +3133,12 @@ async function warmAhead(token) {
   // page of this score opens at once). Any page you ask for stops this and comes first.
   // Only a few pages each way, and never while a panel is open (the Pages panel draws every page
   // itself): drawing a whole long score in the background used up the iPhone's memory.
-  if (document.querySelector('.panel:not([hidden])')) { clearTimeout(WARM.t); WARM.t = setTimeout(() => warmAhead(token), 4000); return; }
-  const ahead = document.body.classList.contains('phone') ? 6 : 12, behind = document.body.classList.contains('phone') ? 2 : 4;
+  // (nor while the Studio is open: its video plays smoothly only with nothing drawn behind it)
+  if (document.querySelector('.panel:not([hidden])') || document.body.classList.contains('in-studio')) { clearTimeout(WARM.t); WARM.t = setTimeout(() => warmAhead(token), 4000); return; }
+  // (an iPad: the whole score ahead, little by little while you play — after a few minutes every page
+  // of a new score opens at once, like a score you have played before; an iPhone, with far less
+  // memory, a few pages only)
+  const ahead = document.body.classList.contains('phone') ? 6 : (globalThis.__warmAhead ?? 80), behind = document.body.classList.contains('phone') ? 2 : 8;
   const starts = [];
   for (let st0 = V.page + 2 * V.spread; st0 < Math.min(doc.pages, V.page + 2 * V.spread + ahead); st0 += V.spread) starts.push(st0);
   for (let st0 = V.page - V.spread * 2; st0 >= Math.max(0, V.page - V.spread * 2 - behind); st0 -= V.spread) starts.push(st0);
@@ -3221,7 +3156,7 @@ async function warmAhead(token) {
       rqAdd(2, async (ctl) => {
         const c = document.createElement('canvas');
         try { await doc.render(i, c, pw, ph, { ctl }); if (ctl.aborted) WARM.tried.delete(tag); } catch { WARM.tried.delete(tag); } finally { c.width = c.height = 0; }
-      }, () => V.doc !== doc || !!document.querySelector('.panel:not([hidden])'), true).catch(() => {});
+      }, () => V.doc !== doc || !!document.querySelector('.panel:not([hidden])') || document.body.classList.contains('in-studio'), true).catch(() => {});
     }
   }
 }
@@ -3330,7 +3265,6 @@ function turn(dir) {
   const next = clamp(V.page + dir * V.spread, rr ? rr[0] : 0, rr ? rr[1] : Math.max(0, V.doc.pages - 1));
   if (next === V.page) return;
   V.turnDir = dir;
-  V.turnAt0 = V.turnAt || 0; V.turnAt = performance.now();
   if (nbSlides()) { if (!V.slide) V.slide = { dir, x: 0, v: 0, t: performance.now() }; nbLaunch(V.slide); }
   goTo(next);
 }
