@@ -61,6 +61,27 @@ export async function openStudio(takeId) {
   busy(null);
   return true;
 }
+// The name of the recording, changed in Studio as on its card: a double tap on the title, typed over,
+// kept with Enter or a tap elsewhere (Escape keeps the old one)
+{
+  const t = document.getElementById('stTitle');
+  if (t) t.addEventListener('dblclick', () => {
+    if (!ST.take || t.isContentEditable) return;
+    const was = t.textContent; t.contentEditable = 'true'; t.classList.add('st-naming'); t.focus();
+    try { const r = document.createRange(); r.selectNodeContents(t); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch {}
+    const done = async (keep) => {
+      t.removeEventListener('keydown', key); t.removeEventListener('blur', blur);
+      t.contentEditable = 'false'; t.classList.remove('st-naming');
+      const name = t.textContent.replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!keep || !name || name === was) { t.textContent = was; return; }
+      t.textContent = name;
+      try { const tk = await db.get('takes', ST.take.id); if (tk) { tk.name = name; await db.put('takes', tk); ST.take.name = name; if (D.onSaved) D.onSaved(); } } catch (e) { console.warn('name', e); t.textContent = was; }
+    };
+    const key = (e) => { if (e.key === 'Enter') { e.preventDefault(); t.blur(); } else if (e.key === 'Escape') { e.preventDefault(); done(false); } };
+    const blur = () => done(true);
+    t.addEventListener('keydown', key); t.addEventListener('blur', blur);
+  });
+}
 async function openStudioNow(takeId, me) {
   const take = await db.get('takes', takeId);
   if (!take) { D.toast('That recording could not be opened.'); return false; }
@@ -234,7 +255,7 @@ async function addScore(opt = {}) {
 // The score's lines on the video: one, or two (a part on each). A second line looks like the first
 // (the same paper, size and way of moving: one system of two staves) and sits right under it.
 const scoreLines = () => ST.P.overlays.filter((x) => x.kind === 'score');
-const SHARED = ['look', 'ink', 'shade', 'mode', 'band', 'perView', 'size', 'opacity', 'highlight'];
+const SHARED = ['look', 'ink', 'shade', 'shadeAmt', 'mode', 'band', 'perView', 'size', 'opacity', 'highlight'];
 function putScore(o, second) {
   const first = scoreLines()[0];
   if (second && first) {
@@ -267,6 +288,8 @@ function jointOf(o) {
   const ls = scoreLines(); if (ls.length !== 2 || !ls.includes(o)) return null;
   const [a, b] = ls, n = a.layout.bars.length;
   if (n !== b.layout.bars.length || a.mode !== 'scroll' || b.mode !== 'scroll' || !a.times || !b.times) return null;
+  // (each line tapped or set on its own, the bars at different moments: each goes its own way)
+  if (a.times.length !== b.times.length || a.times.some((t, k) => Math.abs(t - b.times[k]) > 0.02)) return null;
   const hOf = (L) => { const hs = L.segs.map((s) => s.h).sort((p, q) => p - q); return hs[hs.length >> 1] || L.height; };
   const rb = hOf(a.layout) / hOf(b.layout);           // the second line's pixels in the first one's
   const key = `${a.id}|${b.id}|${n}|${a.layout.width}|${b.layout.width}`;
@@ -1228,6 +1251,7 @@ function straightStrip(L, bmp) {
       return { v: vals[2] < 235 ? vals[2] : 40, t: Math.max(1, Math.min(L.sp * 0.2, th[2] || L.sp * 0.1)) };
     })();
     g.strokeStyle = `rgb(${look.v},${look.v},${look.v})`; g.lineWidth = look.t; g.lineCap = 'butt';
+    const joinBars = [];
     for (let i = 0; i + 1 < L.segs.length; i++) {
       const A = L.segs[i], B = L.segs[i + 1], qa = outs[i], qb = outs[i + 1];
       // (the line of music's own last barline kept whole: where the staff was found to end can be a
@@ -1235,8 +1259,14 @@ function straightStrip(L, bmp) {
       // from just after it; a line with none at its end is joined where its staff ends, as before)
       // (the staff carried on from the barline's first column — through its soft edge, else a pale seam
       // showed between it and the lines — the paper after its last column made white)
-      const [ea, ef] = endBar(qa, Math.round(A.sX1 ?? A.w) - 1), eb = Math.round(B.sX0 ?? 0);
+      const e00 = Math.round(A.sX1 ?? A.w) - 1, [ea, ef] = endBar(qa, e00), eb = Math.round(B.sX0 ?? 0);
       const xa = A.sx + ea, xb = B.sx + eb, xf = A.sx + ef;
+      // (a line of music that ends with no barline of its own — the bar runs on to the next line — gets
+      // one where the two meet: the bars read as bars on the joined line)
+      if (ea === e00 && ef === e00 && (globalThis.__joinBar ?? 1)) {
+        const tA = A.dy + (qa.R ? qa.R[0] : qa.lines(ea)[0]), bA = A.dy + (qa.R ? qa.R[4] : qa.lines(ea)[1]);
+        joinBars.push({ x: (xa + xb) / 2, t: tA, b: bA });
+      }
       g.fillStyle = '#fff'; g.fillRect(xf + 1, 0, Math.max(0, xb - xf - 1), CH0);
       const [aT, aB] = qa.lines(ea), [bT, bB] = qb.lines(eb);
       if (qa.R && qb.L && qa.R.col && qb.L.col && xb > xa) {
@@ -1272,6 +1302,10 @@ function straightStrip(L, bmp) {
         g.beginPath(); g.moveTo(xa, ya + 0.5); g.lineTo(xb + 1, yb + 0.5); g.stroke();
       }
     }
+    // (the barlines added where a bar ran on from one line to the next: as dark as the page's lines,
+    // a little thicker, from the top line of the staff to the bottom one)
+    g.fillStyle = `rgb(${look.v},${look.v},${look.v})`;
+    for (const jb of joinBars) { const bw = Math.max(1, look.t * 1.4); g.fillRect(Math.round(jb.x - bw / 2), jb.t, bw, jb.b - jb.t + 1); }
   }
   g.setTransform(1, 0, 0, 1, 0, 0);
   for (const q of outs) q.c.width = q.c.height = 0;
@@ -3128,9 +3162,7 @@ async function finishTap() {
   const heardKn = T.heard ? notesHeard(T.o, times, T.heard) : null;
   const knots0 = T.o.knots || Array.from({ length: n }, () => []);
   T.o.knots = knots0.map((kn, k) => (kept(k) || (from && k >= T.times.length && old[k] === times[k]) ? kn : (heardKn && heardKn[k]) || []));
-  // (two parts of one piece: the same bars at the same moments, in both lines)
-  const other = scoreLines().find((x) => x !== T.o);
-  if (other && other.layout.bars.length === n) { other.times = times.slice(); other.synced = 'tap'; other.knots = other.knots ? other.knots.map((kn, k) => (kept(k) ? kn : [])) : null; }
+  // (only this line: the other one keeps its own bars — each line is tapped on its own, so either can be put right)
   saveSoon(); D.toast(from ? `Bars from ${from + 1} set from your taps.` : 'Bars set from your taps.', 2200);
   renderSide(); renderTimeline(); frame();
 }
@@ -3300,6 +3332,17 @@ function viewAt(o, t) {
   ts.push(T[bars.length]); xs.push(bars[bars.length - 1].x1);
   return glide(ts, xs, t);
 }
+// Two lines not on one grid, both sliding: the scale that gives the music of both the same height on
+// the picture — the smaller of the two each would have alone (so neither grows past its place)
+function eqScale(o, W) {
+  const ls = scoreLines(); if (ls.length !== 2 || !ls.includes(o) || (globalThis.__eqLines ?? 1) === 0) return null;
+  if (ls.some((x) => x.mode !== 'scroll' || !x.layout || !x.layout.bars.length) || jointOf(o)) return null;
+  const hOf = (L) => { const hs = (L.segs || []).map((q) => q.h).sort((p, q) => p - q); return hs[hs.length >> 1] || L.height; };
+  // (the height of a staff on the picture, for each line as it would be drawn alone)
+  const one = (x) => { const L = x.layout, n = L.bars.length, w = Math.max(1, Math.min(L.width, L.bars[n - 1].x1) - Math.max(0, L.bars[0].x0)), vw = Math.min(w, (w / n) * Math.max(1, x.perView)); return ((x.band ? W : W * x.size) / vw) * hOf(L); };
+  const target = Math.min(one(ls[0]), one(ls[1]));
+  return target / hOf(o.layout);
+}
 function drawScore(g, W, H, o, t) {
   const st = ST.strips.get(o.id); if (!st) return;
   const L = o.layout, bars = L.bars, n = bars.length;
@@ -3307,7 +3350,10 @@ function drawScore(g, W, H, o, t) {
   const cb = clamp(b, 0, n - 1);
   // which part of the line is on show
   let vx0, vx1, cursor = null;
-  const avg = L.width / n;
+  // (only the bars chosen are ever shown: the music before the first and after the last — bars not
+  // chosen, or taken away in Edit the bars — stays off the picture, on the screen and in the video)
+  const Lx0 = n ? Math.max(0, bars[0].x0) : 0, Lx1 = n ? Math.min(L.width, bars[n - 1].x1) : L.width, Lw = Math.max(1, Lx1 - Lx0);
+  const avg = Lw / n;
   if (o.mode === 'lines') {
     // one line of the page at a time; the next one fades in as you reach the end of a line
     const segs = L.segs;
@@ -3347,17 +3393,20 @@ function drawScore(g, W, H, o, t) {
     paint(vx0, vx1, 1, cursor, null, 1, J);
     return;
   }
-  if (o.mode === 'static') { vx0 = 0; vx1 = L.width; }
+  if (o.mode === 'static') { vx0 = Lx0; vx1 = Lx1; }
   else if (o.mode === 'bars') {
     const per = Math.max(1, o.perView | 0); const gidx = Math.floor(cb / per);
     vx0 = bars[gidx * per].x0; vx1 = bars[Math.min(n - 1, gidx * per + per - 1)].x1;
   } else {
     const per = Math.max(1, o.perView);
-    const vw = Math.min(L.width, avg * per);
+    // (two lines: the music the same size in both — the line whose picture was taken larger shows
+    // a little more of its bars, the other a little fewer — never one line big and one small)
+    const eq = eqScale(o, W);
+    const vw = eq ? Math.max(avg * 0.5, (o.band ? W : W * o.size) / eq) : Math.min(Lw, avg * per);
     const pos = posAt(o, t), smooth = viewAt(o, t);
     // the score slides under a still line, like a film; at the very start and end the music stays
     // put and the line moves instead, so there is never paper without music (or an empty band)
-    vx0 = softClamp(smooth - vw * (o.band ? 0.22 : 0.32), 0, Math.max(0, L.width - vw), vw * 0.12);
+    vx0 = softClamp(smooth - vw * (o.band ? 0.22 : 0.32), Lx0, Math.max(Lx0, Lx1 - vw), vw * 0.12);
     vx1 = vx0 + vw;
     if (b >= 0 && b < n) cursor = pos;
   }
@@ -3373,7 +3422,7 @@ function drawScore(g, W, H, o, t) {
   const cx = band ? W / 2 : clamp(o.pos.x * W, boxW / 2 + pad, W - boxW / 2 - pad), cy = clamp(o.pos.y * H, boxH / 2 + pad, H - boxH / 2 - pad);
   const x = cx - boxW / 2, y = cy - boxH / 2;
   // only the part of the strip that exists (an endless line starts and ends in blank paper)
-  const sx0 = Math.max(0, vx0), sx1 = Math.min(L.width, vx1);
+  const sx0 = Math.max(Lx0, vx0), sx1 = Math.min(Lx1, vx1);
   // (the line is kept large, and is drawn much smaller on the video and the screen: it is taken from a
   // copy halved as often as needed, each halving averaging its pixels, so the music comes out smooth and
   // sharp — drawn down several times in one step, WebKit took a pixel here and there, and the edges
@@ -3412,12 +3461,13 @@ function drawScore(g, W, H, o, t) {
     const ink = o.ink || '#ffffff';
     const mk = tintedMask(st, ink);
     // a soft shadow keeps white lines readable on bright video
-    const shade = o.shade !== false;   // the soft shade behind the lines can be switched off
-    g.save(); g.shadowColor = ink === '#ffffff' ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)'; g.shadowBlur = shade ? Math.max(2, boxW * 0.006) : 0;
+    // (the soft shade behind the lines: how strong, from none to full; switched off, none)
+    const sa = o.shade === false ? 0 : clamp(o.shadeAmt ?? 1, 0, 1), shade = sa > 0.001;
+    g.save(); g.shadowColor = ink === '#ffffff' ? `rgba(0,0,0,${0.55 * sa})` : `rgba(255,255,255,${0.6 * sa})`; g.shadowBlur = shade ? Math.max(2, boxW * 0.006) : 0;
     if (band && shade) {
       // a soft band behind the music, fading out above and below (no hard dark strip)
       g.save(); g.shadowBlur = 0;
-      const col = ink === '#ffffff' ? '0,0,0' : '255,255,255', a = ink === '#ffffff' ? 0.45 : 0.55, f = boxH * 0.22;
+      const col = ink === '#ffffff' ? '0,0,0' : '255,255,255', a = (ink === '#ffffff' ? 0.45 : 0.55) * sa, f = boxH * 0.22;
       const gr = g.createLinearGradient(0, y - pad - f, 0, y + boxH + pad + f);
       const H2 = boxH + pad * 2 + f * 2, e = f / H2;
       gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(e, `rgba(${col},${a})`); gr.addColorStop(1 - e, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`);
@@ -3493,26 +3543,36 @@ function tx(t) { return TL.W / 2 + (t - tCenter()) * zNow(); }
 function tAt(clientX) { return clamp(tCenter() + (clientX - TL.left - TL.W / 2) / zNow(), 0, ST.dur); }
 const tview = () => { const z = zNow(), c = tCenter(); return { a: c - TL.W / 2 / z, b: c + TL.W / 2 / z }; };
 const scoreOv = () => ST.P.overlays.find((x) => x.kind === 'score');
+// the second line, if there are two; and the line being set now (the one chosen, else the first)
+const lineTwo = () => scoreLines()[1] || null;
+const selLine = () => { const s = selected(); return s && s.kind === 'score' ? s : scoreOv(); };
 function renderTimeline() {
   if (!ST.media) return;
   laneBox();
   const z = zNow(); TL.z = z; TL.curB = -2;
   const W = Math.max(1, ST.dur * z);
-  for (const id of ['stScoreRoll', 'stImgRoll', 'stMediaRoll']) $('#' + id).style.width = W + 'px';
-  const roll = $('#stScoreRoll'); roll.textContent = '';
-  const lane = $('#stScoreLane'); lane.querySelector('.st-lanehint')?.remove();
-  const o = scoreOv();
-  if (o && o.times) {
-    o.layout.bars.forEach((bar, k) => {
-      const d = el('div', 'st-bar' + (ST.selBar === k ? ' sel' : '') + confClass(o, k));
-      d.dataset.bar = k;
-      const edge = el('span', 'edge'); edge.dataset.k = k; d.append(edge); placeBarEl(d, o, k, z);
-      roll.append(d);
-    });
-    // the end of the last bar
-    const end = el('div', 'st-bar end'); end.style.left = (o.times[o.times.length - 1] * z) + 'px';
-    const e2 = el('span', 'edge'); e2.dataset.k = o.times.length - 1; end.append(e2); roll.append(end);
-  } else lane.append(el('div', 'st-lanehint', o ? 'The bars of the score come here' : 'Add the score to see its bars here'));
+  for (const id of ['stScoreRoll', 'stScoreRoll2', 'stImgRoll', 'stMediaRoll']) $('#' + id).style.width = W + 'px';
+  // (two lines: each its own row of bars, the second under the first — each tapped and set on its own)
+  const o = scoreOv(), o2 = lineTwo();
+  $('#stScoreTrack2').hidden = !o2;
+  $('#stScoreTrack').querySelector('.st-tlabel').classList.toggle('st-tnum', !!o2);
+  $('#stScoreTrack').querySelector('.st-tlabel').innerHTML = o2 ? '1' : '<svg><use href="#i-passage"/></svg>';
+  for (const [x, roll, lane] of [[o, $('#stScoreRoll'), $('#stScoreLane')], [o2, $('#stScoreRoll2'), $('#stScoreLane2')]]) {
+    roll.textContent = ''; lane.querySelector('.st-lanehint')?.remove();
+    if (!lane.isConnected || (x === o2 && !o2)) continue;
+    const mine = selLine() === x;
+    if (x && x.times) {
+      x.layout.bars.forEach((bar, k) => {
+        const d = el('div', 'st-bar' + (mine && ST.selBar === k ? ' sel' : '') + confClass(x, k));
+        d.dataset.bar = k;
+        const edge = el('span', 'edge'); edge.dataset.k = k; d.append(edge); placeBarEl(d, x, k, z);
+        roll.append(d);
+      });
+      // the end of the last bar
+      const end = el('div', 'st-bar end'); end.style.left = (x.times[x.times.length - 1] * z) + 'px';
+      const e2 = el('span', 'edge'); e2.dataset.k = x.times.length - 1; end.append(e2); roll.append(end);
+    } else lane.append(el('div', 'st-lanehint', x ? 'The bars of the score come here' : 'Add the score to see its bars here'));
+  }
   const il = $('#stImgRoll'); il.textContent = '';
   for (const im of ST.P.overlays.filter((x) => x.kind === 'image')) {
     const d = el('div', 'st-img' + (ST.sel && ST.sel.id === im.id ? ' sel' : ''));
@@ -3560,7 +3620,7 @@ function placeRolls(force, light) {
   const z = zNow();
   if (!force && Math.abs(z - TL.z) > 1e-6) { renderTimeline(); return; }
   const x = TL.W / 2 - tCenter() * z;
-  for (const id of ['stScoreRoll', 'stImgRoll', 'stMediaRoll']) $('#' + id).style.transform = `translate3d(${x}px,0,0)`;
+  for (const id of ['stScoreRoll', 'stScoreRoll2', 'stImgRoll', 'stMediaRoll']) $('#' + id).style.transform = `translate3d(${x}px,0,0)`;
   // (while a finger moves: the strip and the ruler drawn once a screen picture, with everything else)
   if (light) onceAFrame('wave', () => { drawWave(); drawRuler(); }); else { drawWave(); drawRuler(); }
 }
@@ -3576,6 +3636,7 @@ function updateHead(light) {
   if (b !== TL.curB) {
     TL.curB = b;
     $('#stScoreRoll').querySelectorAll('.st-bar[data-bar]').forEach((d) => d.classList.toggle('cur', +d.dataset.bar === b));
+    { const o2 = lineTwo(), b2 = o2 && o2.times ? barAt(o2, t).b : -1; $('#stScoreRoll2').querySelectorAll('.st-bar[data-bar]').forEach((d) => d.classList.toggle('cur', +d.dataset.bar === b2)); }
     const n = o && o.layout ? o.layout.bars.length : 0;
     $('#stBarNow').textContent = o && o.times ? (b >= 0 && b < n ? `Bar ${b + 1} of ${n}` : t < o.times[0] ? 'Before bar 1' : 'After the last bar') : fmt(ST.dur) + ' in all';
   }
@@ -3794,8 +3855,8 @@ function restoreView() {
   if (back != null) seek(back); else updateHead();
 }
 // A bar chosen on the timeline: the picture goes to its start, and Timing shows it to the hundredth
-function selectBar(k, { open = true } = {}) {
-  const o = scoreOv(); if (!o || !o.times) return;
+function selectBar(k, { open = true, o = selLine() } = {}) {
+  if (!o || !o.times) return;
   ST.selBar = clamp(k, 0, o.layout.bars.length - 1); ST.sel = { id: o.id };
   glideTo(Math.max(0, o.times[ST.selBar] + 0.005));
   ST.sub = ST.sub || {}; ST.sub.timing = 'bar';
@@ -3826,13 +3887,11 @@ function wireTimeline() {
       seek(ST.P.trim[d.side], 'scrub');
       onceAFrame('tl', () => { placeTrim(); placeRolls(); if (drag === d) trimTip(d.side); });
     } else if (d.kind === 'bar') {
-      const o = scoreOv(); if (!o) return; const T = o.times, k = d.k;
+      const o = d.o || scoreOv(); if (!o) return; const T = o.times, k = d.k;
       T[k] = clamp(d.v0 + dt, k > 0 ? T[k - 1] + 0.08 : Math.min(0, T[0]), k < T.length - 1 ? T[k + 1] - 0.08 : ST.dur);
       o.synced = 'hand';
-      // (two parts on one grid keep the same bar times: a bar moved is moved in both)
-      const two = scoreLines()[1]; if (two && two.times && two.times.length === T.length && two !== o) { two.times[k] = T[k]; two.synced = 'hand'; }
       seek(Math.max(0, T[k] + 0.005), 'scrub');
-      onceAFrame('tl', () => { const roll = $('#stScoreRoll'); for (const j of [k - 1, k]) { const e2 = roll.querySelector(`.st-bar[data-bar="${j}"]`); if (e2) placeBarEl(e2, o, j); } const endEl = roll.querySelector('.st-bar.end'); if (endEl && k === T.length - 1) endEl.style.left = (T[k] * zNow()) + 'px'; barCardTime(); });
+      onceAFrame('tl', () => { const roll = o === lineTwo() ? $('#stScoreRoll2') : $('#stScoreRoll'); for (const j of [k - 1, k]) { const e2 = roll.querySelector(`.st-bar[data-bar="${j}"]`); if (e2) placeBarEl(e2, o, j); } const endEl = roll.querySelector('.st-bar.end'); if (endEl && k === T.length - 1) endEl.style.left = (T[k] * zNow()) + 'px'; barCardTime(); });
     } else if (d.kind === 'img') {
       const o = d.o;
       if (d.side === 'a') o.t0 = clamp(d.a + dt, 0, o.t1 - 0.3);
@@ -3862,10 +3921,10 @@ function wireTimeline() {
       drag = { ...base, kind: 'trim', side, v0: ST.P.trim[side], val: () => ST.P.trim[side] }; holdFor(drag); trimTip(side); return;
     }
     if (edge && edge.dataset.k !== undefined) {
-      const o = scoreOv(); if (!o || !o.times) return;
+      const o = edge.closest('#stScoreRoll2') ? lineTwo() : scoreOv(); if (!o || !o.times) return;
       const k = +edge.dataset.k; pause(); ST.backTo = nowT(); ST.viewC = nowT();
-      if (k < o.layout.bars.length) ST.selBar = k;
-      drag = { ...base, kind: 'bar', k, v0: o.times[k], val: () => o.times[k] }; holdFor(drag); return;
+      if (k < o.layout.bars.length) { ST.selBar = k; ST.sel = { id: o.id }; }
+      drag = { ...base, kind: 'bar', o, k, v0: o.times[k], val: () => o.times[k] }; holdFor(drag); return;
     }
     if (img) {
       const o = ST.P.overlays.find((q) => q.id === img.dataset.img); if (!o) return;
@@ -3874,7 +3933,7 @@ function wireTimeline() {
       if (ST.tab !== 'image') openTab('image'); else renderSide();
       renderTimeline(); frame(); return;
     }
-    drag = { ...base, kind: 'scrub', c0: nowT(), bar: barEl ? +barEl.dataset.bar : null, vs: [[e.timeStamp || performance.now(), x]] }; holdFor(drag);
+    drag = { ...base, kind: 'scrub', c0: nowT(), bar: barEl ? +barEl.dataset.bar : null, barO: barEl && barEl.closest('#stScoreRoll2') ? lineTwo() : null, vs: [[e.timeStamp || performance.now(), x]] }; holdFor(drag);
   });
   tl.addEventListener('pointermove', (e) => {
     const p = P.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY;
@@ -3909,7 +3968,7 @@ function wireTimeline() {
     // the red line: a tap goes there (a bar: to its start, and it is chosen); let go while moving, it runs on
     if (!d.moved) {
       if (e.type === 'pointercancel') return;
-      if (d.bar != null) selectBar(d.bar); else if (!d.loupe) glideTo(tAt(e.clientX));
+      if (d.bar != null) selectBar(d.bar, { o: d.barO || scoreOv() }); else if (!d.loupe) glideTo(tAt(e.clientX));
       return;
     }
     const tEnd = e.timeStamp || performance.now(), vs = d.vs.filter((q) => tEnd - q[0] < 100);
@@ -4042,7 +4101,8 @@ function renderScoreTab(side) {
   }
   lk.append(looks);
   if (o.look === 'lines') lk.append(seg([['#ffffff', 'White ink'], ['#000000', 'Black ink']], o.ink, (v) => change(() => { sharedChange(o, (x) => { x.ink = v; }); }, true)));
-  if (o.look === 'lines') lk.append(seg([['on', 'Soft shade behind'], ['off', 'No shade']], o.shade === false ? 'off' : 'on', (v) => change(() => { sharedChange(o, (x) => { x.shade = v === 'on'; }); }, true)));
+  // (the shade behind the lines, one slider: none at the left, full at the right)
+  if (o.look === 'lines') lk.append(slider('Shade', o.shade === false ? 0 : Math.round((o.shadeAmt ?? 1) * 100), 0, 100, 1, (x) => (x ? x + '%' : 'None'), (v) => change(() => { sharedChange(o, (x) => { x.shade = v > 0; x.shadeAmt = v / 100; }); })));
   lk.append(slider('Opacity', Math.round((o.opacity ?? 1) * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.opacity = v / 100; }); })));
   side.append(look);
   const scr = sec('On screen'), sb = stBox(scr);
@@ -4102,22 +4162,24 @@ function renderTimingTab(side) {
   if (!o) { noScoreYet(side, 'Add the score first: then Stand follows your playing, or you tap along, and every bar can be set to the hundredth.'); return; }
   const n = o.layout.bars.length;
   side.append(el('h3', '', 'Timing'));
+  // (two lines: each one's bars are set on their own — which one these are for)
+  if (ls.length === 2) side.append(seg(ls.map((x, i) => [x.id, i === 0 ? 'Line 1' : 'Line 2']), o.id, (v) => { ST.sel = { id: v }; ST.selBar = null; renderSide(); renderTimeline(); frame(); }));
   const part = subPick(side, 'timing', [['follow', 'Follow'], ['tap', 'Tap along'], ['bar', 'Bar times']], o.synced === 'even' ? 'follow' : 'bar');
   const show = (k) => !part || part === k;
   side.append(el('p', 'st-sync-state ' + (o.synced === 'auto' && o.syncInfo && (o.syncInfo.how === 'ai' && o.conf ? !barsToCheck(o).length : o.syncInfo.good > 0.55) ? 'good' : o.synced === 'even' ? 'warn' : ''),
     o.synced === 'auto' && o.conf && o.syncInfo && o.syncInfo.how === 'ai' ? (() => { const pl = placesToCheck(o).length; return !pl ? 'Follows your playing: every bar is sure.' : pl === 1 ? 'Follows your playing: 1 place to check.' : `Follows your playing: ${pl} places to check.`; })() :
     o.synced === 'auto' ? `Follows your playing${o.syncInfo ? ` (${Math.round(o.syncInfo.good * 100)}% of notes matched)` : ''}.` : o.synced === 'tap' ? 'Set by your taps.' : o.synced === 'hand' ? 'Adjusted by hand.' : 'Spread evenly for now. Line it up with your playing:'));
   // following the playing (from the start, or from the bar at the red line: the bars before stay)
-  const fol = sec('Follow my playing');
+  const fol = sec('1 · Stand listens and lines up the bars');
   const here = o.times ? barAt(o, ST.media ? nowT() + 0.02 : 0).b : -1;
   const row = el('div', 'st-pair');
-  const auto = el('button', 'btn small primary'); auto.append(el('span', '', 'From the start')); auto.disabled = !ST.pcm;
+  const auto = el('button', 'btn small primary'); auto.append(el('span', '', 'Listen from the start')); auto.disabled = !ST.pcm;
   auto.addEventListener('click', () => (scoreLines().length === 2 && scoreLines().includes(o) ? syncBoth() : autoSync(o)));
   row.append(auto);
   if (here > 0 && here < n) { const fromB = el('button', 'btn small'); fromB.append(el('span', '', `From bar ${here + 1}`)); fromB.disabled = !ST.pcm; fromB.addEventListener('click', () => autoSync(o, { from: here })); row.append(fromB); }
   fol.append(row);
   if (!ST.pcm) fol.append(el('p', 'hint', 'This recording has no sound to listen to: tap along instead.'));
-  else if (part) fol.append(el('p', 'hint', 'Stand listens to the recording and puts each bar where you play it. Move the red line to a bar first to follow from there.'));
+  else fol.append(el('p', 'hint', 'It hears your playing and puts each bar where you play it.'));
   // (the bars the AI is not sure of: one after another, to look at and put right)
   const chk = barsToCheck(o);
   if (o.conf && (o.synced === 'auto' || o.synced === 'hand')) {
@@ -4131,11 +4193,11 @@ function renderTimingTab(side) {
       box.append(go);
     }
     fol.append(box);
-    fol.append(el('p', 'hint', 'Amber and red bars may be off. Look at the first bar of each place: if it starts in the wrong place, put it right (drag its start, or the buttons below) and the rest lines up around it.'));
+    fol.append(el('p', 'hint', 'Amber and red bars may be off: put the first one of each place right and the rest follow.'));
   }
   if (show('follow')) side.append(fol);
   // tapping along, from the bar chosen (at first, the first bar with notes: the rests before are counted for you)
-  const tp = sec('Tap along');
+  const tp = sec('2 · Or tap along yourself');
   const fp = firstPlayed(o);
   if (ST.tapFrom == null || ST.tapFrom >= n || ST.tapFromFor !== o.id) { ST.tapFrom = fp; ST.tapFromFor = o.id; }
   const fromRow = el('div', 'st-tapfrom'); fromRow.append(el('span', '', 'Start at bar'));
@@ -4148,10 +4210,10 @@ function renderTimingTab(side) {
   tapB.addEventListener('click', () => startTap(o, ST.tapFrom));
   tp.append(tapB);
   if (show('tap')) side.append(tp);
-  tp.append(el('p', 'hint', fp > 0 && ST.tapFrom === fp ? `Bars 1–${fp} hold only rests, so the first tap is for bar ${fp + 1}. The video starts a little before it: tap on the first beat of each bar, the big button shows which.` : 'The video starts a little before that bar. Tap on the first beat of each bar, even when the bar begins with a rest: the big button shows which bar comes next.'));
+  tp.append(el('p', 'hint', (fp > 0 && ST.tapFrom === fp ? `Bars 1–${fp} are rests, so you start at bar ${fp + 1}. ` : '') + (scoreLines().length === 2 ? 'Only this line is tapped. ' : '') + 'Tap on the first beat of each bar; the big button shows which bar.'));
   // one bar, to the hundredth
   const k = ST.selBar != null && ST.selBar < n ? ST.selBar : clamp(here, 0, n - 1);
-  const bs = sec('A bar’s start');
+  const bs = sec('3 · Put one bar right');
   const card = el('div', 'st-barcard');
   const nav = el('div', 'st-barnav');
   const prev = el('button', 'icon-btn'); prev.innerHTML = '<svg><use href="#i-back"/></svg>'; prev.setAttribute('aria-label', 'The bar before');
@@ -4187,21 +4249,20 @@ function renderTimingTab(side) {
     const lo = k > 0 ? T[k - 1] + 0.08 : -1, hi = k < T.length - 1 ? T[k + 1] - 0.08 : ST.dur;
     nudgeBar(o, k, clamp(v, lo, hi) - T[k], { stay: true }); });
   bs.append(atLine);
-  bs.append(el('p', 'hint', 'Tap a bar on the timeline to choose it, or drag its start there. Hold still a moment on it to look closer.'));
+  bs.append(el('p', 'hint', 'Choose a bar on the timeline below, or drag its start there.'));
   { const eb = el('button', 'btn small ghost'); eb.append(el('span', '', 'A bar missing, or one too many? Edit the bars'));
     eb.addEventListener('click', () => (o.reviewed ? checkLine(o) : openBars(o))); bs.append(eb); }
   if (show('bar')) side.append(bs);
 }
 const fmt2 = (s) => { const neg = s < 0; s = Math.abs(s); const m = Math.floor(s / 60), r = s - m * 60; return (neg ? '−' : '') + m + ':' + r.toFixed(2).padStart(5, '0'); };
-function barCardTime() { const e = $('#stBarTime'); const o = scoreOv(); if (e && o && o.times && ST.selBar != null) e.textContent = fmt2(o.times[ST.selBar]); }
-// a bar's start moved a little (the bars around it keep theirs; two parts move together)
+function barCardTime() { const e = $('#stBarTime'); const o = selLine(); if (e && o && o.times && ST.selBar != null) e.textContent = fmt2(o.times[ST.selBar]); }
+// a bar's start moved a little (the bars around it keep theirs; the other line keeps its own)
 function nudgeBar(o, k, d, { stay = false } = {}) {
   const T = o.times; if (!T) return;
   T[k] = clamp(T[k] + d, k > 0 ? T[k - 1] + 0.08 : Math.min(-1, T[0]), k < T.length - 1 ? T[k + 1] - 0.08 : ST.dur);
   T[k] = Math.round(T[k] * 1000) / 1000;
   putRight(o, k);
   o.synced = 'hand'; ST.selBar = k;
-  const two = scoreLines().find((x) => x !== o); if (two && two.times && two.times.length === T.length) { two.times[k] = T[k]; two.synced = 'hand'; }
   saveSoon(); renderTimeline(); barCardTime();
   if (!stay) seek(Math.max(0, T[k] + 0.005)); else frame();
 }
@@ -5368,7 +5429,7 @@ function wire() {
   wireTimeline(); wireStage();
   window.addEventListener('resize', () => { if (!$('#studio').hidden && ST.media) { if (!sheetMode() && !ST.tab) ST.tab = 'score'; sizeCanvas(); renderSide(); renderTimeline(); frame(); } });
   document.addEventListener('keydown', (e) => {
-    if ($('#studio').hidden || e.target.matches('input, select, textarea')) return;
+    if ($('#studio').hidden || e.target.matches('input, select, textarea') || e.target.isContentEditable) return;
     if (e.key === ' ') { e.preventDefault(); if (ST.tapping) tap(e); else ST.playing ? pause() : play(); }
     if (e.key === 'Escape' && ST.tapping) finishTap();
     // (the arrows: a tenth of a second along, with shift a second)

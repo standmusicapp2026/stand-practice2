@@ -295,3 +295,9 @@ body.st-opening .st-busy { background: var(--bg, #f6f6f8); }
 .st-box .st-go { justify-content: space-between; font-weight: 600; font-size: 15px; }
 .st-box .st-go > span { flex: 1; }
 .st-box .st-rowhint { padding: 0 14px 10px; margin-top: -6px; border: 0; }
+/* (two lines: a row of bars for each, numbered) */
+.st-track[hidden] { display: none; }
+.st-tlabel.st-tnum { font: 600 13px/1 var(--font); }
+.st-score2 .st-bar { opacity: .92; }
+#stTitle { cursor: text; }
+#stTitle.st-naming { outline: none; background: var(--sunk); border-radius: 8px; padding: 2px 8px; box-shadow: 0 0 0 2px var(--accent); }
