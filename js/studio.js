@@ -284,12 +284,17 @@ function stackLines() {
 // Two lines with the same bars (two parts of one piece): drawn on one grid, each bar as wide as the
 // wider of the two, so bar 10 of one part stands right over bar 10 of the other, and the page moves
 // for both together. (Not when the bars differ in number: then each line goes its own way.)
+// (two lines set alike: the same way of moving, as many bars on screen, the same width and size)
+const sameSet = (a, b) => a.mode === b.mode && a.perView === b.perView && !!a.band === !!b.band && Math.abs((a.size ?? 1) - (b.size ?? 1)) < 0.005;
 function jointOf(o) {
   const ls = scoreLines(); if (ls.length !== 2 || !ls.includes(o)) return null;
   const [a, b] = ls, n = a.layout.bars.length;
   if (n !== b.layout.bars.length || a.mode !== 'scroll' || b.mode !== 'scroll' || !a.times || !b.times) return null;
+  if (!sameSet(a, b)) return null;   // (each line set on its own: each goes its own way)
   // (each line tapped or set on its own, the bars at different moments: each goes its own way)
   if (a.times.length !== b.times.length || a.times.some((t, k) => Math.abs(t - b.times[k]) > 0.02)) return null;
+  // (one line keeping other bars than the other: each waits on its own first bar)
+  if (String(shownBars(a)) !== String(shownBars(b))) return null;
   const hOf = (L) => { const hs = L.segs.map((s) => s.h).sort((p, q) => p - q); return hs[hs.length >> 1] || L.height; };
   const rb = hOf(a.layout) / hOf(b.layout);           // the second line's pixels in the first one's
   const key = `${a.id}|${b.id}|${n}|${a.layout.width}|${b.layout.width}`;
@@ -308,16 +313,15 @@ function jointOf(o) {
   void at;
   return J;
 }
-// a change to how a line looks: both lines, so the two read as one system
 // The bars of a line that are on the video: all of them, or from one bar to another (bars of rest at
 // the start taken out: the video starts at the first bar kept). Each line has its own.
 function shownBars(o) {
   const n = o && o.layout ? o.layout.bars.length : 0; if (!n) return [0, -1];
-  const s = Array.isArray(o.show) ? o.show : null;
-  const a = s ? clamp(s[0] | 0, 0, n - 1) : 0, b = s ? clamp(s[1] | 0, a, n - 1) : n - 1;
-  return [a, b];
+  return [0, n - 1];
 }
-function sharedChange(o, fn) { const ls = scoreLines(); for (const x of ls.length > 1 && ls.includes(o) ? ls : [o]) fn(x); }
+// a change to a line's settings: that line only (each line has its own — the second line starts as a
+// copy of the first, then goes its own way)
+function sharedChange(o, fn) { fn(o); }
 // Bars in reading order: each system cut at its barlines; later systems without their clef.
 const s0Of = (sts) => sts[0];
 function stripLayout(A, W, H, canvas) {
@@ -423,6 +427,8 @@ function stripLayout(A, W, H, canvas) {
       }
     }
     const seg = { x: x0, y: top, w: x1 - x0, h: bot - top, sx, staff: s0.top - top, sX0: Math.max(0, s0.x0 - x0), sX1: Math.min(x1 - x0, s0.x1 - x0), sys: si };
+    // (the first line: where its clef, key and time end — a bar deleted at the start keeps them)
+    if (si === 0) { let hx = null; try { const ce = clefEnd(s0); if (ce != null) hx = ce + sp * 0.3; } catch {} if (hx == null && Number.isFinite(s0.startX) && s0.startX > s0.x0) hx = s0.startX; if (hx != null) seg.head = sx + Math.max(0, hx - x0); }
     segs.push(seg);
     const barTime = globalThis.__barTime ?? 1, tSigns = barTime ? (s0.signs || []).filter((g) => g.time && g.time[0] > 0 && g.time[1] > 0) : [];
     for (const g of tSigns) if (g.x < cuts[0] - sp * 0.5) curTime = g.time;
@@ -3345,6 +3351,9 @@ function viewAt(o, t) {
 function eqScale(o, W) {
   const ls = scoreLines(); if (ls.length !== 2 || !ls.includes(o) || (globalThis.__eqLines ?? 1) === 0) return null;
   if (ls.some((x) => x.mode !== 'scroll' || !x.layout || !x.layout.bars.length) || jointOf(o)) return null;
+  // (only while the two lines are set alike: one line set on its own — more bars, smaller — is never
+  // changed by the other)
+  if (!sameSet(ls[0], ls[1])) return null;
   const hOf = (L) => { const hs = (L.segs || []).map((q) => q.h).sort((p, q) => p - q); return hs[hs.length >> 1] || L.height; };
   // (the height of a staff on the picture, for each line as it would be drawn alone)
   const one = (x) => { const L = x.layout, [a, z] = shownBars(x), n = z - a + 1, w = Math.max(1, Math.min(L.width, L.bars[z].x1) - Math.max(0, L.bars[a].x0)), vw = Math.min(w, (w / n) * Math.max(1, x.perView)); return ((x.band ? W : W * x.size) / vw) * hOf(L); };
@@ -4104,7 +4113,7 @@ function renderScoreTab(side) {
   if (!o) { noScoreYet(side, 'Choose the score from your library, a photo or a PDF, and tap the lines you play. They appear over the video and move along with your playing.'); return; }
   if (!ST.sel || ST.sel.id !== o.id) ST.sel = { id: o.id };
   side.append(el('h3', '', two ? 'Score: two lines' : 'Score'));
-  // (two lines: which one these settings are for; the look is the same for both)
+  // (two lines: which one these settings are for — each line has its own)
   if (two) side.append(seg(ls.map((x, i) => [x.id, i === 0 ? 'Line 1 (top)' : 'Line 2 (under)']), o.id, (v) => { ST.sel = { id: v }; renderSide(); frame(); }));
   side.append(el('p', 'hint', `${o.title} · ${o.layout.bars.length} bars`));
   // (each group in its own grey box; the switches and the line's tools as rows inside it)
@@ -4128,18 +4137,6 @@ function renderScoreTab(side) {
   if (o.mode === 'scroll') sw.append(switchRow('Full width', 'Sliding under a still line', o.band, (v) => change(() => { sharedChange(o, (x) => { x.band = v; }); stackLines(); }, true)));
   sw.append(o.mode === 'scroll' ? switchRow('Show where you are', 'A red line', o.highlight !== false, (v) => change(() => { o.highlight = v; })) : switchRow('Light up the bar being played', '', o.highlight !== false, (v) => change(() => { o.highlight = v; })));
   sb.append(sw);
-  // which bars are on the video (each line its own): bars of rest at the start taken out, the video
-  // starts at the first bar kept
-  { const nb = o.layout.bars.length, [sa, sz] = shownBars(o);
-    if (nb > 1) {
-      const setShow = (a, z) => change(() => { a = clamp(a, 0, nb - 1); z = clamp(z, a, nb - 1); if (a === 0 && z === nb - 1) delete o.show; else o.show = [a, z]; renderTimeline(); });
-      // (the other one follows when they would cross)
-      const sync = () => { const [a2, z2] = shownBars(o); for (const [r, v] of [[r1, a2], [r2, z2]]) { const i = r.querySelector('input'); if (+i.value !== v + 1) { i.value = v + 1; r.querySelector('.num').textContent = String(v + 1); } } };
-      const r1 = slider('First bar', sa + 1, 1, nb, 1, (x) => String(x), (v) => { setShow(v - 1, Math.max(v - 1, shownBars(o)[1])); sync(); });
-      const r2 = slider('Last bar', sz + 1, 1, nb, 1, (x) => String(x), (v) => { setShow(Math.min(shownBars(o)[0], v - 1), v - 1); sync(); });
-      sb.append(r1, r2);
-      sb.append(el('p', 'hint', two ? 'Only these bars are on the video, for this line. The bars before the first one are left out.' : 'Only these bars are on the video. The bars before the first one are left out.'));
-    } }
   side.append(scr);
   const place = sec('Place'), pb = stBox(place);
   pb.append(slider('Size', Math.round(o.size * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.size = v / 100; }); stackLines(); })));
@@ -4468,12 +4465,24 @@ async function openEraser(o, rv = null) {
   if (rv) { cancel.hidden = true; top.replaceChild(reviewSwitch(rv, 'clean', () => { keep(); close2(); saveSoon(); frame(); }), title); }
   const view = el('div', 'st-er-view'); const vc = el('canvas'); const ring = el('div', 'st-er-ring'); ring.hidden = true; view.append(vc, ring);
   const map = el('div', 'st-er-map'); const mc = el('canvas'); const win = el('div', 'st-er-win'); map.append(mc, win);
-  const hint = el('p', 'st-er-hint', 'Paint over the line of music to wipe away · Slide above or below it to move along · Two fingers to zoom');
+  const HINT = 'Paint over the line of music to wipe away · Slide above or below it to move along · Two fingers to zoom';
+  const hint = el('p', 'st-er-hint', HINT);
   const tools = el('div', 'st-er-tools');
-  const modeSeg = () => seg([['e', 'Wipe away'], ['r', 'Bring back']], E.mode, (v) => { E.mode = v; tools.replaceChild(modeSeg(), tools.firstChild); });
+  // (a third way: Delete bars — tap a bar, it is chosen; Delete takes it out of the line and the video)
+  const delBtn = el('button', 'btn small danger', 'Delete bar'); delBtn.hidden = true;
+  const undoDel = el('button', 'btn small ghost', 'Bring back the bars deleted'); undoDel.hidden = !canUndoDelete(o);
+  const setMode = (v) => {
+    E.mode = v; E.bar = null; tools.replaceChild(modeSeg(), tools.firstChild);
+    const bars = v === 'b'; tools.children[1].hidden = bars; allBack.hidden = bars; delBtn.hidden = true;
+    hint.textContent = bars ? 'Tap a bar, then Delete bar: it is gone from the line and from the video.' : HINT;
+    // (the whole line in view: easier to find the bars to delete)
+    E.s = bars ? sLow() : sMin(); clampView();
+    draw();
+  };
+  const modeSeg = () => seg([['e', 'Wipe away'], ['r', 'Bring back'], ['b', 'Delete bars']], E.mode, setMode);
   const sizeSeg = () => seg([['s', 'Fine'], ['m', 'Medium'], ['l', 'Broad']], E.size, (v) => { E.size = v; tools.replaceChild(sizeSeg(), tools.children[1]); });
   const allBack = el('button', 'btn small ghost', 'Bring it all back');
-  tools.append(modeSeg(), sizeSeg(), allBack);
+  tools.append(modeSeg(), sizeSeg(), allBack, delBtn, undoDel);
   box.append(top, view, map, hint, tools);
   if (rv) box.insertBefore(el('p', 'st-er-hint st-review-lead', 'Clean the line for the video: wipe away anything that should not be in it. Bars, to check them again.'), hint);
   const dpr = Math.min(2, devicePixelRatio || 1);
@@ -4483,7 +4492,9 @@ async function openEraser(o, rv = null) {
   const sMin = () => Math.min((VH * room()) / H, VW / Math.min(W, H * 2.2)) * 0.98;
   // (never so close that the line fills the whole height: above and below it, one finger moves along)
   const sMax = () => Math.max(sMin(), Math.min(sMin() * 8, (VH * room()) / H));
-  const clampView = () => { E.s = clamp(E.s, sMin(), sMax()); const vis = VW / E.s; E.ox = W <= vis ? (W - vis) / 2 : clamp(E.ox, 0, W - vis); };
+  // (deleting bars: further out — five bars or more in view, the whole line when it fits)
+  const sLow = () => (E.mode === 'b' ? Math.min(sMin(), Math.max((VW / W) * 0.98, VW / ((W / Math.max(1, o.layout.bars.length)) * 6))) : sMin());
+  const clampView = () => { E.s = clamp(E.s, sLow(), sMax()); const vis = VW / E.s; E.ox = W <= vis ? (W - vis) / 2 : clamp(E.ox, 0, W - vis); };
   const oy = () => (VH - H * E.s) / 2;
   const draw = () => {
     const g = vc.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = getComputedStyle(view).backgroundColor || '#ddd'; g.fillRect(0, 0, vc.width, vc.height);
@@ -4492,6 +4503,12 @@ async function openEraser(o, rv = null) {
     // (where the bars begin: the line is easier to find one's way along)
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(0,0,0,0.45)'; g.font = `600 ${11 * dpr}px ${css('--font-num') || 'system-ui'}`;
     o.layout.bars.forEach((b, k) => { const x = (b.x0 * (orig.k || 1) - E.ox) * E.s; if (x > -20 && x < VW) g.fillText(String(k + 1), (x + 3) * dpr, (oy() + 12) * dpr); });
+    // (the bar chosen to delete)
+    if (E.mode === 'b' && E.bar != null && o.layout.bars[E.bar]) {
+      const b = o.layout.bars[E.bar], kk = orig.k || 1, xa = (b.x0 * kk - E.ox) * E.s, xb = (b.x1 * kk - E.ox) * E.s;
+      g.fillStyle = 'rgba(214,48,49,0.16)'; g.fillRect(xa * dpr, oy() * dpr, (xb - xa) * dpr, H * E.s * dpr);
+      g.strokeStyle = 'rgba(214,48,49,0.9)'; g.lineWidth = 2 * dpr; g.strokeRect(xa * dpr, oy() * dpr, (xb - xa) * dpr, H * E.s * dpr);
+    }
     const mr = map.getBoundingClientRect(); const vis = VW / E.s;
     win.style.left = (Math.max(0, E.ox) / W * mr.width) + 'px'; win.style.width = Math.min(mr.width, vis / W * mr.width) + 'px';
   };
@@ -4516,6 +4533,10 @@ async function openEraser(o, rv = null) {
       if (e.clientY < y0 || e.clientY > y1) { pan = { x: e.clientX, ox0: E.ox }; cur = null; return; } }
     pan = null;
     const [x, y] = toStrip(e.clientX, e.clientY);
+    if (E.mode === 'b') {
+      const lx = (x * H) / (orig.k || 1), k = o.layout.bars.findIndex((b) => lx >= b.x0 && lx < b.x1);
+      E.bar = k >= 0 ? k : null; delBtn.hidden = E.bar == null || o.layout.bars.length < 2; if (E.bar != null) delBtn.textContent = `Delete bar ${E.bar + 1}`; draw(); return;
+    }
     cur = { m: E.mode, r: R[E.size], p: [+x.toFixed(4), +y.toFixed(4)] }; strokes.push(cur);
     paintStroke(work, cur, orig.canvas); draw(); showRing(e.clientX, e.clientY);
   });
@@ -4549,9 +4570,19 @@ async function openEraser(o, rv = null) {
   map.addEventListener('pointermove', (e) => { if (mapDown) goMap(e.clientX); });
   map.addEventListener('pointerup', () => { mapDown = false; }); map.addEventListener('pointercancel', () => { mapDown = false; });
   undo.addEventListener('click', () => { if (!strokes.length) return; strokes.pop(); rebuild(); draw(); drawMap(); });
+  const again = async (fn) => {
+    o.erase = strokes.filter((k) => k.p.length >= 2);
+    busy('Deleting…', '', 0.4); let ok = false;
+    try { ok = await fn(); } catch (err) { console.warn('delete bars', err); }
+    busy(null); close2(); work.width = work.height = 0;
+    if (!ok) D.toast('That could not be done.');
+    await openEraser(o, rv); if (ST.eraser && ST.eraser.setMode) ST.eraser.setMode('b');
+  };
+  delBtn.addEventListener('click', () => { if (E.bar == null) return; const k = E.bar; again(() => deleteBars(o, [k])); });
+  undoDel.addEventListener('click', () => again(() => undoDelete(o)));
   allBack.addEventListener('click', () => { strokes.length = 0; rebuild(); draw(); drawMap(); });
   const ro = new ResizeObserver(() => { fit(); clampView(); draw(); drawMap(); }); ro.observe(view);
-  ST.eraser = { view: E, H, oy, strokes, clampView };
+  ST.eraser = { view: E, H, oy, strokes, clampView, setMode };
   const close2 = () => { ro.disconnect(); box.hidden = true; box.textContent = ''; orig.canvas.width = orig.canvas.height = 0; if (orig.mask) orig.mask.width = 0; };
   cancel.addEventListener('click', () => { work.width = work.height = 0; close2(); });
   done.addEventListener('click', () => {
@@ -4560,6 +4591,106 @@ async function openEraser(o, rv = null) {
     if (rv) { rv.then(); return; }
     D.toast(o.erase.length ? 'The video shows the line as you left it.' : 'The line is shown as it was read.', 2200);
   });
+}
+
+// =====================================================================
+// Bars deleted: gone from the line itself — its picture, its bars, its notes and its times. The line as
+// it is (cleaned by hand too) is cut where those bars were and the rest joined up; it is then a picture
+// of its own, the bars after them moved along. (A bar at the start keeps the clef, key and time before
+// it.) Each deletion can be undone while the Studio is open.
+// =====================================================================
+export async function deleteBars(o, ks) {
+  const L = o.layout, n = L.bars.length;
+  ks = [...new Set(ks)].filter((k) => k >= 0 && k < n).sort((a, b) => a - b);
+  if (!ks.length || ks.length >= n) return false;
+  const raw = await buildStripRaw(o);
+  if (o.erase && o.erase.length) { try { applyErase(raw, o.erase); } catch (e) { console.warn('erase', e); } }
+  const K = raw.k || 1, src = raw.canvas, sp = L.sp || 10;
+  // the stretches cut away (in the line's measure)
+  const head0 = L.segs[0] && L.segs[0].head !== undefined ? L.segs[0].head : null;
+  const firstOfSeg = (k) => k === 0 || L.bars[k - 1].seg !== L.bars[k].seg;
+  const lastOfSeg = (k) => k === n - 1 || L.bars[k + 1].seg !== L.bars[k].seg;
+  let cut = ks.map((k) => {
+    const b = L.bars[k]; let a = b.x0, z = b.x1;
+    if (firstOfSeg(k)) {
+      // (the first bar of the first line: its clef, key and time stay; the bar after it goes on from there)
+      if (b.seg === 0) {
+        // (the first note or rest of the bar: the clef, key and time are before it. Where the clef and
+        // key end is known, a time signature just after them stays too)
+        const xs = [...(L.notes || []), ...(L.rests || []), ...(L.events || [])].filter((q) => q.bar === k).map((q) => q.x);
+        const first = xs.length ? Math.min(...xs) - sp * 1.2 : a + sp * 9;
+        a = head0 !== null ? Math.max(a, head0, Math.min(first, head0 + sp * 3)) : Math.max(a, Math.min(first, a + sp * 12));
+      }
+      if (!lastOfSeg(k)) z = Math.min(b.x1 + sp * 0.25, L.bars[k + 1].x1 - sp);   // (and its barline too)
+    } else if (lastOfSeg(k)) a = b.x0 + sp * 0.25;                                // (the barline before it stays: the end)
+    return [a, Math.max(a, z), firstOfSeg(k), k];
+  }).filter(([a, z]) => z - a > 0.5).sort((p, q) => p[0] - q[0]);
+  const mg = []; for (const c of cut) { const m = mg[mg.length - 1]; if (m && c[0] <= m[1] + 0.5) { m[1] = Math.max(m[1], c[1]); m[3] = c[3]; } else mg.push([...c]); }
+  // (bars deleted at the start of a line piece: the barline after the last of them goes too — the
+  // music after the clef starts without one)
+  for (const m of mg) if (m[2] && !lastOfSeg(m[3])) m[1] = Math.max(m[1], Math.min(L.bars[m[3]].x1 + sp * 0.25, L.bars[m[3] + 1].x1 - sp));
+  cut = mg.map(([a, z]) => [a, z]);
+  const gone = (x) => { let d = 0; for (const [a, z] of cut) { if (x >= z) d += z - a; else if (x > a) d += x - a; } return d; };
+  const fx = (x) => (x - gone(x)) * K;
+  // the new picture
+  const W0 = src.width, H0 = src.height, cutPx = cut.reduce((t, [a, z]) => t + (z - a) * K, 0);
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(W0 - cutPx)); c.height = H0;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  let from = 0, at = 0;
+  for (const [a, z] of [...cut, [W0 / K, W0 / K]]) {
+    const x0 = Math.round(from * K), x1 = Math.round(Math.min(W0, a * K));
+    if (x1 > x0) { g.drawImage(src, x0, 0, x1 - x0, H0, at, 0, x1 - x0, H0); at += x1 - x0; }
+    from = z;
+  }
+  src.width = src.height = 0; if (raw.mask) raw.mask.width = 0;
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  c.width = c.height = 0;
+  if (!blob) return false;
+  // the bars, notes and line pieces moved along (in the new picture's own pixels)
+  const keep = L.bars.map((b, k) => !ks.includes(k)), newIdx = []; let m = 0; keep.forEach((v, k) => { newIdx[k] = v ? m++ : -1; });
+  const segIdx = [], segs = [];
+  L.segs.forEach((q, i) => {
+    const a = fx(q.sx), z = fx(q.sx + q.w);
+    if (z - a < 1 || !L.bars.some((b, k) => keep[k] && b.seg === i)) { segIdx[i] = -1; return; }
+    segIdx[i] = segs.length;
+    const dy = (q.dy ?? (L.height - q.h) / 2) * K;
+    segs.push({ x: a, y: dy, w: z - a, h: q.h * K, sx: a, staff: q.staff * K, dy, ...(q.head !== undefined && i === 0 ? { head: fx(q.head) } : {}) });
+  });
+  const bars = L.bars.filter((b, k) => keep[k]).map((b) => ({ ...b, x0: fx(b.x0), x1: fx(b.x1), seg: Math.max(0, segIdx[b.seg]) }));
+  // (the first bar of each line piece begins where the piece does: the first line's clef, key and time
+  // go with its first bar, as when it was read)
+  bars.forEach((q, k) => { if (k === 0 || bars[k - 1].seg !== q.seg) { const sg = segs[q.seg]; if (sg) q.x0 = Math.min(q.x0, sg.sx); } });
+  const mv = (list) => (list || []).filter((q) => q.bar >= 0 && keep[q.bar]).map((q) => ({ ...q, bar: newIdx[q.bar], x: fx(q.x) }));
+  // (what to bring back on Undo)
+  (ST.delUndo ||= new Map());
+  const st0 = ST.delUndo.get(o.id) || []; st0.push({ img: o.img, layout: L, erase: o.erase, times: o.times && o.times.slice(), knots: o.knots && o.knots.map((q) => q.map((p) => p.slice())), synced: o.synced }); ST.delUndo.set(o.id, st0);
+  const nl = { segs, bars, notes: mv(L.notes), events: mv(L.events), rests: mv(L.rests), width: fx(L.width), height: L.height * K, sp: sp * K, clef: L.clef, key: L.key, staffsN: L.staffsN, v: 1 };
+  // the times: each bar kept keeps its start; a bar deleted at the end takes its end with it
+  if (o.times && o.times.length === n + 1) {
+    const T = o.times.slice();
+    for (const k of [...ks].reverse()) { if (k === T.length - 2 && ks.length) T.splice(k + 1, 1); else T.splice(k, 1); }
+    o.times = T;
+  } else o.times = evenTimes(bars.length);
+  if (o.knots && o.knots.length === n) o.knots = o.knots.filter((q, k) => keep[k]);
+  o.img = blob; o.layout = nl; o.erase = []; delete o.show;
+  if (ST.tapFromFor === o.id) ST.tapFrom = null;
+  await refreshLine(o);
+  return true;
+}
+// Undo the last bars deleted on a line
+export async function undoDelete(o) {
+  const st0 = ST.delUndo && ST.delUndo.get(o.id); if (!st0 || !st0.length) return false;
+  const u = st0.pop();
+  o.img = u.img; o.layout = u.layout; o.erase = u.erase; o.times = u.times; o.knots = u.knots; o.synced = u.synced;
+  await refreshLine(o);
+  return true;
+}
+const canUndoDelete = (o) => !!(ST.delUndo && (ST.delUndo.get(o.id) || []).length);
+async function refreshLine(o) {
+  const old = ST.strips.get(o.id); if (old) { dropMips(old); old.canvas.width = 0; if (old.mask) old.mask.width = 0; ST.strips.delete(o.id); }
+  await prepareOverlay(o);
+  ST.selBar = null; ST._joint = null;
+  saveSoon(); renderSide(); renderTimeline(); frame();
 }
 
 // =====================================================================
