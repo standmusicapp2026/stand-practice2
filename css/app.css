@@ -1510,8 +1510,9 @@ body:not(.phone) .tile { min-height: 70px; gap: 6px; padding: 8px 4px; border: 0
 body:not(.phone) .tile svg { width: 23px; height: 23px; }
 body:not(.phone) .tile:active { background: var(--sunk); }
 body:not(.phone) .tile .rec-dot { width: 19px; height: 19px; }
-body:not(.phone) .tile + .tile { position: relative; }
-body:not(.phone) .tile + .tile::before { content: ''; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--line); }
+body:not(.phone) .tile:not(.off) ~ .tile:not(.off) { position: relative; }
+/* (a line only between two tools shown: one taken away before the first left its line at the card's edge) */
+body:not(.phone) .tile:not(.off) ~ .tile:not(.off)::before { content: ''; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--line); }
 /* dragging chosen scores to a folder */
 .card.picked { touch-action: none; }
 .lib-ghost { position: fixed; z-index: 80; width: 92px; height: 120px; margin: -60px 0 0 -46px; pointer-events: none; }
