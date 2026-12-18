@@ -10,11 +10,12 @@ android {
     namespace = "app.stand.android"
     compileSdk = 36
     defaultConfig {
-        applicationId = "app.stand.android"
+        // (the same name as the iPad app's: com.paulo.stand — it can never change once on Google Play)
+        applicationId = "com.paulo.stand"
         minSdk = 29          // Android 10: the oldest the current WebView (Chrome) still updates on
         targetSdk = 36       // what Google Play asks for new apps
         versionCode = buildNumber
-        versionName = "1.0"
+        versionName = System.getenv("STAND_VERSION") ?: "1.0"
     }
     // Signed for Google Play only in the build workflow: the key lives in GitHub's secrets, never here
     val ks = System.getenv("STAND_KEYSTORE")
@@ -22,6 +23,7 @@ android {
         signingConfigs {
             create("release") {
                 storeFile = file(ks)
+                storeType = System.getenv("STAND_KEYSTORE_TYPE") ?: "pkcs12"
                 storePassword = System.getenv("STAND_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("STAND_KEY_ALIAS")
                 keyPassword = System.getenv("STAND_KEY_PASSWORD")

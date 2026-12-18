@@ -1,10 +1,10 @@
 name: Android test
 
 # Stand on Android: builds the test version and walks through it on emulators of several sizes
-# and Android versions (tablet and phone, upright and sideways). Only on the android-test branch.
+# and Android versions (tablet and phone, upright and sideways). On the android-test and android-release branches.
 on:
   push:
-    branches: [android-test]
+    branches: [android-test, android-release]
   workflow_dispatch:
 
 jobs:
