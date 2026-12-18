@@ -6316,12 +6316,12 @@ function insertBlock(kind) {
   const bid = uid(), grp = 'g' + bid, w = 0.72, x = 0.5;
   let main, caps = [];
   if (kind === 'table') {
-    const tbl = newTable(), rowH = (PTu(11.5) * 1000 * ROW) / 1414, h = +(rowH * tbl.rows.length).toFixed(5);
+    const tbl = newTable(); tbl.rows = tbl.rows.map((r) => r.map((c) => tr(c))); const rowH = (PTu(11.5) * 1000 * ROW) / 1414, h = +(rowH * tbl.rows.length).toFixed(5);
     main = { t: 'shape', k: 'table', bid, grp, tbl, x, y: 0.36, w, h, rot: 0, a: 1, cap: 1 };
     const n = blkCount('table') + 1;
     caps = [capBox(`*${tr('Table')} ${n}*\n_${tr('Title of the Table')}_`, x - w / 2, 0.2, w, { role: 'cap', blkOf: bid, grp, cap: 'tab' }), capBox(`_${tr('Note.')}_ ${tr('Where the numbers come from.')}`, x - w / 2, 0.5, w, { role: 'note', blkOf: bid, grp, fs: PTu(10) })];
   } else {
-    const ch = newChart(), h = +((w * 1000 * 0.48) / 1414).toFixed(5);
+    const ch = newChart(); ch.data = ch.data.map(([l, v]) => [tr(l), v]); const h = +((w * 1000 * 0.48) / 1414).toFixed(5);
     main = { t: 'shape', k: 'chart', bid, grp, ch, x, y: 0.4, w, h, rot: 0, a: 1, cap: 1 };
     const n = blkCount('chart') + 1;
     caps = [capBox(`*${tr('Figure')} ${n}*\n_${tr('Title of the Figure')}_`, x - w / 2, 0.6, w, { role: 'cap', blkOf: bid, grp, cap: 'fig' })];

@@ -6,7 +6,7 @@
 // (a table whose cells are being typed in over the page: not drawn meanwhile)
 export const HIDE_BLK = new Set();
 export const TABLE_LOOKS = [['apa', 'Academic'], ['lined', 'Lined'], ['band', 'Banded'], ['box', 'Boxed'], ['accent', 'Accent'], ['mini', 'Minimal']];
-export const CHART_KINDS = [['bars', 'Columns'], ['hbars', 'Bars'], ['line', 'Line'], ['pie', 'Pie'], ['donut', 'Ring']];
+export const CHART_KINDS = [['bars', 'Columns'], ['hbars', 'Horizontal bars'], ['line', 'Line'], ['pie', 'Pie'], ['donut', 'Ring']];
 export const CHART_COLOURS = [['ink', 'Navy'], ['sage', 'Sage'], ['warm', 'Terracotta'], ['grey', 'Black & white']];
 const PAL = {
   ink: ['#24365e', '#4d6696', '#8ea2c6', '#c3cee2', '#6d7a91', '#dde4ef'],
