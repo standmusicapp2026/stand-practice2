@@ -4149,6 +4149,8 @@ function renderScoreTab(side) {
   }
   side.append(el('p', 'hint', `${o.title} · ${o.layout.bars.length} bars`));
   // (each group in its own grey box; the switches and the line's tools as rows inside it)
+  // What is changed every time is in view: the look, the size and the place. The rest — the shade,
+  // the opacity, the way it moves — is under More settings.
   const look = sec('Look'), lk = stBox(look);
   const looks = el('div', 'st-looks');
   for (const [k, label] of [['paper', 'Paper'], ['warm', 'Warm'], ['lines', 'Just the lines']]) {
@@ -4157,24 +4159,31 @@ function renderScoreTab(side) {
   }
   lk.append(looks);
   if (o.look === 'lines') lk.append(seg([['#ffffff', 'White ink'], ['#000000', 'Black ink']], o.ink, (v) => change(() => { sharedChange(o, (x) => { x.ink = v; }); }, true)));
-  // (the shade behind the lines, one slider: none at the left, full at the right)
-  if (o.look === 'lines') lk.append(slider('Shade', o.shade === false ? 0 : Math.round((o.shadeAmt ?? 1) * 100), 0, 100, 1, (x) => (x ? x + '%' : 'None'), (v) => change(() => { sharedChange(o, (x) => { x.shade = v > 0; x.shadeAmt = v / 100; }); })));
-  lk.append(slider('Opacity', Math.round((o.opacity ?? 1) * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.opacity = v / 100; }); })));
   side.append(look);
-  const scr = sec('On screen'), sb = stBox(scr);
-  sb.append(seg([['scroll', 'Endless line'], ['lines', 'Line by line'], ['bars', 'Bars'], ['static', 'All']], o.mode, (v) => change(() => { sharedChange(o, (x) => { x.mode = v; }, true); stackLines(); }, true)));
-  sb.lastChild.classList.add('st-four');
-  if (o.mode !== 'static' && o.mode !== 'lines') sb.append(slider('Bars', o.perView, 1, Math.min(8, o.layout.bars.length), 1, (x) => String(x), (v) => change(() => { sharedChange(o, (x) => { x.perView = v; }, true); stackLines(); })));
-  const sw = el('div', 'set-rows');
-  if (o.mode === 'scroll') sw.append(switchRow('Full width', 'Sliding under a still line', o.band, (v) => change(() => { sharedChange(o, (x) => { x.band = v; }, true); stackLines(); }, true)));
-  sw.append(o.mode === 'scroll' ? switchRow('Show where you are', 'A red line', o.highlight !== false, (v) => change(() => { o.highlight = v; })) : switchRow('Light up the bar being played', '', o.highlight !== false, (v) => change(() => { o.highlight = v; })));
-  sb.append(sw);
-  side.append(scr);
-  const place = sec('Place'), pb = stBox(place);
-  pb.append(slider('Size', Math.round(o.size * 100), 30, o.band && o.mode === 'scroll' ? 150 : 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.size = v / 100; }, true); stackLines(); })));
+  const place = sec('Size and place'), pb = stBox(place);
+  // (a full-width line: its size is how big the music is — more or fewer bars on screen with it)
+  const bandScroll = o.band && o.mode === 'scroll';
+  pb.append(slider('Size', Math.round(o.size * 100), 30, bandScroll ? 150 : 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.size = v / 100; }, true); stackLines(); })));
   pb.append(seg([['0.16', 'Top'], ['0.5', 'Middle'], ['0.82', 'Bottom']], String((two ? ls[0] : o).pos.y), (v) => change(() => { (two ? ls[0] : o).pos = { x: 0.5, y: +v }; stackLines(); }, true)));
   pb.append(el('p', 'hint', 'Or drag the score on the picture.'));
   side.append(place);
+  const moreB = goRow(ST.moreOpen ? 'Fewer settings' : 'More settings', () => { ST.moreOpen = !ST.moreOpen; renderSide(); }, 'stMore');
+  moreB.classList.add('st-more'); if (ST.moreOpen) moreB.classList.add('open');
+  const mr = el('div', 'set-rows st-morerow'); mr.append(moreB); side.append(mr);
+  if (ST.moreOpen) {
+    const scr = sec('On screen'), sb = stBox(scr);
+    sb.append(seg([['scroll', 'Endless line'], ['lines', 'Line by line'], ['bars', 'Bars'], ['static', 'All']], o.mode, (v) => change(() => { sharedChange(o, (x) => { x.mode = v; }, true); stackLines(); }, true)));
+    sb.lastChild.classList.add('st-four');
+    if (o.mode !== 'static' && o.mode !== 'lines' && !bandScroll) sb.append(slider('Bars', o.perView, 1, Math.min(8, o.layout.bars.length), 1, (x) => String(x), (v) => change(() => { sharedChange(o, (x) => { x.perView = v; }, true); stackLines(); })));
+    const sw = el('div', 'set-rows');
+    if (o.mode === 'scroll') sw.append(switchRow('Full width', 'Sliding under a still line', o.band, (v) => change(() => { sharedChange(o, (x) => { x.band = v; }, true); stackLines(); }, true)));
+    sw.append(o.mode === 'scroll' ? switchRow('Show where you are', 'A red line', o.highlight !== false, (v) => change(() => { o.highlight = v; })) : switchRow('Light up the bar being played', '', o.highlight !== false, (v) => change(() => { o.highlight = v; })));
+    sb.append(sw);
+    // (the shade behind the lines, one slider: none at the left, full at the right)
+    if (o.look === 'lines') sb.append(slider('Shade', o.shade === false ? 0 : Math.round((o.shadeAmt ?? 1) * 100), 0, 100, 1, (x) => (x ? x + '%' : 'None'), (v) => change(() => { sharedChange(o, (x) => { x.shade = v > 0; x.shadeAmt = v / 100; }); })));
+    sb.append(slider('Opacity', Math.round((o.opacity ?? 1) * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.opacity = v / 100; }); })));
+    side.append(scr);
+  }
   const line = sec('The line of music'), lb = stBox(line), rows = el('div', 'set-rows');
   if (o.reviewed) {
     lb.append(el('p', 'hint', 'Stand found its bars and cleaned it when it was chosen. To see where each bar begins, or to wipe away something more:'));

@@ -5303,6 +5303,12 @@ function makeSelection(entry, idx) {
           if (hit != null) { clearSelection(); makeSelection(entry, [hit]); return; }
         }
       }
+      // a double tap on a table or a chart: its words and numbers open
+      { const its2 = entry.layer.items, bm = Sel.idx.map((i) => its2[i]).find((x) => x && x.t === 'shape' && (x.k === 'table' || x.k === 'chart'));
+        if ((d.mode === 'move' || d.mode === 'pan') && bm && Sel.idx.every((i) => its2[i] === bm || its2[i].blkOf === bm.bid)) {
+          if (performance.now() - (Sel.tapT || 0) < 450) { Sel.tapT = 0; openBlock(entry, bm.bid); return; }
+          Sel.tapT = performance.now();
+        } }
       // a double tap on a photo: crop it (move and zoom it inside its frame), as in Canva
       if ((d.mode === 'move' || d.mode === 'pan') && pic && pic.id) { if (performance.now() - (Sel.tapT || 0) < 400) { Sel.tapT = 0; setCrop(!Sel.crop); } else Sel.tapT = performance.now(); }
       if (Sel.crop && pic) cropGhost(entry, entry.layer.items[Sel.idx[0]], pageSize(entry.inner.getBoundingClientRect()));
@@ -6545,11 +6551,15 @@ async function insertHeading() {
   const e = addItems([it]); markAuto();
   if (e) { const i = e.layer.items.length - 1; setTimeout(() => { clearSelection(); startTextBox(e, null, i); }, 40); }
 }
-function insertContents() {
-  const it = measureTextBox({ ...tbFromStyle('body', 0.143, 0.085, 'Contents'), x: 0.143, y: 0.085, w: 0.738, ff: 'times', fs: PTu(18), b: 1, i: 0, c: '#141414', lh: 1.3, al: 'left', txt: tr('Contents'),
-    toc: { kind: 'contents', depth: 3, ff: 'times', fs: PTu(12), gap: 0.03, numW: 0.06, space: 0.012, indent: 0.04, leader: '#b8bcc6' } });
+async function insertContents() {
+  // the contents (the headings), or the list of the figures or of the tables (their captions)
+  const kind = await choose(tr('Contents'), [{ id: 'contents', title: tr('Contents'), sub: tr('The headings, with their pages') }, { id: 'fig', title: tr('List of Figures'), sub: tr('Every figure and chart, with its page') }, { id: 'tab', title: tr('List of Tables'), sub: tr('Every table, with its page') }]);
+  if (!kind) return;
+  const title = { contents: tr('Contents'), fig: tr('List of Figures'), tab: tr('List of Tables') }[kind];
+  const toc = kind === 'contents' ? { kind: 'contents', depth: 3, ff: 'times', fs: PTu(12), gap: 0.03, numW: 0.06, space: 0.012, indent: 0.04, leader: '#b8bcc6' } : { kind, ff: 'times', fs: PTu(12), gap: 0.025, capW: 0.12, leader: '#b8bcc6' };
+  const it = measureTextBox({ ...tbFromStyle('body', 0.143, 0.085, title), x: 0.143, y: 0.085, w: 0.738, ff: 'times', fs: PTu(18), b: 1, i: 0, c: '#141414', lh: 1.3, al: 'left', txt: title, toc });
   addItems([it]); markAuto();
-  inkHint(tr('The contents list the headings on the pages after this one, with their page numbers.'), 3200);
+  inkHint(tr(kind === 'contents' ? 'The contents list the headings on the pages after this one, with their page numbers.' : 'The list keeps itself up to date with the numbered captions and their pages.'), 3200);
 }
 async function insertPageNumber() {
   const how = await choose(tr('Page number'), [{ id: 'arabic', title: '1, 2, 3', sub: tr('From the Introduction on') }, { id: 'roman', title: 'i, ii, iii', sub: tr('For the pages before the first chapter') }]);
