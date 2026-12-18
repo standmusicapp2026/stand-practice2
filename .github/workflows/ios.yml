@@ -27,6 +27,13 @@ jobs:
           if [ -d examples ]; then cp -R examples ios/Stand/www/; fi
           if [ -d img ]; then cp -R img ios/Stand/www/; fi
 
+      - name: Which Xcodes are here (Xcode 27 and the iOS 27 SDK chosen when it is)
+        run: |
+          sw_vers; ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; fi
+          xcodebuild -version; xcodebuild -showsdks | grep -i ios
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen
