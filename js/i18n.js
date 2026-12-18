@@ -68,8 +68,52 @@ export async function loadLang() {
   } catch (err) { console.warn('language', err); }
 }
 
-// One piece of English in the language (or as it is, when it has no translation).
+// On Android the app says "tablet" and "phone" where the iPad's says "iPad" and "iPhone", in every
+// language (the words, and the few articles that change with them)
+const ANDROID = typeof window !== 'undefined' && !!(window.standCaps && window.standCaps.android);
+const DEVW = {
+  en: [[/\ban iPad\b/g, 'a tablet'], [/\bAn iPad\b/g, 'A tablet'], [/iPads/g, 'tablets'], [/iPad/g, 'tablet'], [/iPhones/g, 'phones'], [/iPhone/g, 'phone']],
+  pt: [[/iPads/g, 'tablets'], [/iPad/g, 'tablet'], [/iPhones/g, 'telemóveis'], [/iPhone/g, 'telemóvel']],
+  'pt-BR': [[/iPads/g, 'tablets'], [/iPad/g, 'tablet'], [/iPhones/g, 'celulares'], [/iPhone/g, 'celular']],
+  es: [[/\bel iPad/g, 'la tableta'], [/\bEl iPad/g, 'La tableta'], [/\bdel iPad/g, 'de la tableta'], [/\bun iPad/g, 'una tableta'], [/\beste iPad/g, 'esta tableta'], [/iPads/g, 'tabletas'], [/iPad/g, 'tableta'], [/iPhone/g, 'móvil']],
+  fr: [[/\b([nN])ouvel iPad/g, (m, n) => n + 'ouvelle tablette'], [/\b([nN])ouveau iPad/g, (m, n) => n + 'ouvelle tablette'], [/\b([aA])ncien iPad/g, (m, a) => a + 'ncienne tablette'], [/\bcet iPad/g, 'cette tablette'], [/\bCet iPad/g, 'Cette tablette'], [/\b([lL])[’']iPad/g, (m, l) => (l === 'L' ? 'La' : 'la') + ' tablette'], [/\bun iPad/g, 'une tablette'], [/\bvotre iPad/g, 'votre tablette'], [/iPads/g, 'tablettes'], [/iPad/g, 'tablette'], [/\b([lL])[’']iPhone/g, (m, l) => (l === 'L' ? 'Le' : 'le') + ' téléphone'], [/iPhone/g, 'téléphone']],
+  de: [[/iPads/g, 'Tablets'], [/iPad/g, 'Tablet'], [/iPhones/g, 'Handys'], [/iPhone/g, 'Handy']],
+  it: [[/\b([lL])[’']iPad/g, (m, l) => (l === 'L' ? 'Il' : 'il') + ' tablet'], [/\bdell[’']iPad/g, 'del tablet'], [/\bsull[’']iPad/g, 'sul tablet'], [/\bnell[’']iPad/g, 'nel tablet'], [/iPad/g, 'tablet'], [/\b([lL])[’']iPhone/g, (m, l) => (l === 'L' ? 'Il' : 'il') + ' telefono'], [/iPhone/g, 'telefono']],
+  nl: [[/iPads/g, 'tablets'], [/iPad/g, 'tablet'], [/iPhone/g, 'telefoon']],
+  pl: [[/iPadzie/g, 'tablecie'], [/iPada/g, 'tabletu'], [/iPadem/g, 'tabletem'], [/iPadów/g, 'tabletów'], [/iPady/g, 'tablety'], [/iPad/g, 'tablet'], [/iPhonie/g, 'telefonie'], [/iPhone[’']?a/g, 'telefonu'], [/iPhone/g, 'telefon']],
+  ru: [[/iPad/g, 'планшет'], [/iPhone/g, 'телефон']],
+  ja: [[/iPad/g, 'タブレット'], [/iPhone/g, 'スマートフォン']],
+  ko: [[/iPad/g, '태블릿'], [/iPhone/g, '휴대폰']],
+  zh: [[/iPad/g, '平板'], [/iPhone/g, '手机']],
+};
+// (the pen and the cloud are Android's own too: any pen, Google Drive)
+const PEN = { en: 'pen', pt: 'caneta', es: 'lápiz', fr: 'stylet', de: 'Stift', it: 'penna', nl: 'pen', pl: 'rysik', ru: 'стилус', ja: 'ペン', ko: '펜', zh: '手写笔' };
+function devWords(s) {
+  const L = String(LANG || 'en'); const rules = DEVW[L] || DEVW[L.split('-')[0]] || DEVW.en;
+  const pen = PEN[L.split('-')[0]] || PEN.en;
+  // ("Files › On My iPad › Stand": on Android the Stand folder is in Documents)
+  const DOCS = { en: [/On My iPad/g, 'Documents'], pt: [/No [mM]eu iPad|No iPad(?= ›)/g, 'Documentos'], es: [/En mi iPad/g, 'Documentos'], fr: [/Sur mon iPad/g, 'Documents'], de: [/Auf meinem iPad/g, 'Dokumente'], it: [/Sul mio iPad/g, 'Documenti'], nl: [/Op mijn iPad/g, 'Documenten'], pl: [/Na moim iPadzie/g, 'Dokumenty'], ru: [/На iPad(?= ›)/g, 'Документы'], ja: [/このiPad内/g, 'ドキュメント'], ko: [/나의 iPad/g, '문서'], zh: [/我的 iPad/g, '文档'] };
+  const dk = DOCS[L.split('-')[0]]; if (dk) s = s.replace(dk[0], dk[1]);
+  // ("Files › Stand": on Android the folder is Files › Documents › Stand, in every language)
+  const FS = { en: ['Files › ', 'Documents › '], de: ['Dateien › ', 'Dokumente › '], es: ['Archivos › ', 'Documentos › '], fr: ['Fichiers › ', 'Documents › '], it: ['File › ', 'Documenti › '], nl: ['Bestanden › ', 'Documenten › '], pl: ['Pliki › ', 'Dokumenty › '], 'pt-BR': ['Arquivos › ', 'Documentos › '], pt: ['Ficheiros › ', 'Documentos › '], ru: ['Файлы › ', 'Документы › '], ja: ['ファイル」›「', 'ドキュメント」›「'], ko: ['파일 › ', '문서 › '], zh: ['文件 › ', '文档 › '] };
+  const fs = FS[L] || FS[L.split('-')[0]];
+  if (fs) s = s.split(fs[0] + 'Stand').join(fs[0] + fs[1] + 'Stand');
+  // ("Settings › Stand › Microphone": on Android the switch is in Settings › Apps › Stand › Permissions)
+  const AP = { en: ['Apps', 'Permissions'], pt: ['Aplicações', 'Permissões'], 'pt-BR': ['Apps', 'Permissões'], es: ['Aplicaciones', 'Permisos'], fr: ['Applications', 'Autorisations'], de: ['Apps', 'Berechtigungen'], it: ['App', 'Autorizzazioni'], nl: ['Apps', 'Rechten'], pl: ['Aplikacje', 'Uprawnienia'], ru: ['Приложения', 'Разрешения'], ja: ['アプリ', '権限'], ko: ['애플리케이션', '권한'], zh: ['应用', '权限'] };
+  const ap = AP[L] || AP[L.split('-')[0]] || AP.en;
+  if (!/Backup|Scores|Document|Dokument|Документ|ドキュメント|문서|文档/.test(s)) s = s.replace(/› Stand › /g, `› ${ap[0]} › Stand › ${ap[1]} › `);
+  let out = s.replace(/\bthe Apple Pencil\b/g, 'a ' + PEN.en).replace(/Apple Pencil/g, pen).replace(/iCloud Drive/g, 'Google Drive').replace(/\biCloud\b/g, 'Google Drive').replace(/AirDrop/g, 'Quick Share'); for (const [re, to] of rules) out = out.replace(re, to);
+  // (a sentence that began with the word: still begins with a capital)
+  if (/^\s*iP(ad|hone)/.test(s)) out = out.replace(/^(\s*)(\p{Ll})/u, (m, sp, c) => sp + c.toUpperCase());
+  return out;
+}
 export function tr(s) {
+  const r = trLang(s);
+  return ANDROID && typeof r === 'string' && /iP(ad|hone)|Apple Pencil|iCloud|AirDrop|›「?Stand/.test(r) ? devWords(r) : r;
+}
+
+// One piece of English in the language (or as it is, when it has no translation).
+function trLang(s) {
   if (!DICT || s == null) return s;
   const str = String(s);
   const t = str.trim(); if (!t) return s;
@@ -125,7 +169,7 @@ function doText(n) {
   const v = n.nodeValue; if (!v || !/[A-Za-z]/.test(v)) return;
   // (a word that means something else in one place: "Bass" as a clef, not the voice — data-tr-ctx)
   const cx = p.closest('[data-tr-ctx]');
-  const inCtx = cx && DICT.get(cx.dataset.trCtx + '|' + v.trim());
+  const inCtx = cx && DICT && DICT.get(cx.dataset.trCtx + '|' + v.trim());
   const out = inCtx != null ? v.replace(v.trim(), inCtx) : tr(v);
   if (out !== v) {
     KEEP.add(n); n.nodeValue = out;
@@ -140,7 +184,7 @@ function doAttrs(el) {
   for (const a of ATTRS) {
     const v = el.getAttribute && el.getAttribute(a);
     if (!v || !/[A-Za-z]/.test(v)) continue;
-    const inCtx = cx && DICT.get(cx.dataset.trCtx + '|' + v.trim());
+    const inCtx = cx && DICT && DICT.get(cx.dataset.trCtx + '|' + v.trim());
     const out = inCtx != null ? inCtx : tr(v); if (out !== v) el.setAttribute(a, out);
   }
   // buttons that are inputs ("Done"), and option labels
@@ -158,7 +202,7 @@ function walk(root) {
   let n; while ((n = it.nextNode())) { if (n.nodeType === 3) doText(n); else doAttrs(n); }
 }
 export function translatePage() {
-  if (!DICT || typeof document === 'undefined') return;
+  if ((!DICT && !ANDROID) || typeof document === 'undefined') return;
   walk(document.body);
   document.title = tr(document.title);
   const mo = new MutationObserver((list) => {

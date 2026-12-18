@@ -458,7 +458,7 @@ export function liveInk(key) { const e = LIVE.get(key); return e ? e.items : nul
 
 // Told whenever a page's markings are drawn again (the whole page, a part, or one new thing added):
 // zoomed in, Stand shows the markings on a layer of its own lined up with the screen (see main.js).
-export const inkHooks = { changed: null, defer: null };
+export const inkHooks = { changed: null, defer: null, saved: null };
 const told = (L, item, area) => { if (inkHooks.changed) try { inkHooks.changed(L, item, area); } catch {} };
 export class InkLayer {
   constructor(ink, scoreId, page) {
@@ -487,6 +487,8 @@ export class InkLayer {
     if (old) clearTimeout(old.t);
     const e = { items: this.items, t: 0 };
     LIVE.set(key, e);
+    // (told: a page of a notebook changed — its contents page and page numbers may follow it)
+    if (inkHooks.saved) try { inkHooks.saved(this); } catch {}
     const t0 = performance.now();
     e.t = setTimeout(function go() { const w = idleWait(t0); if (w) { e.t = setTimeout(go, w); return; } e.t = 0; writeLive(key); }, 300);
   }

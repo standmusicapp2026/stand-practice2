@@ -17,7 +17,7 @@ const PIX_MAX = 7e6, PIX_SLOW = 120;
 // decoded, for one page). The reader shrinks every picture to a few million dots as it reads it
 // (sharper than the screen still), so a page never takes more than about 30 MB: the big scans
 // were what made iOS close Stand.
-const PHONE_UA = typeof navigator !== 'undefined' && /iPhone|iPod/.test(navigator.userAgent || '');
+const PHONE_UA = typeof navigator !== 'undefined' && (/iPhone|iPod/.test(navigator.userAgent || '') || (typeof screen !== 'undefined' && typeof matchMedia === 'function' && Math.min(screen.width, screen.height) < 500 && matchMedia('(pointer: coarse)').matches));
 const PDF_OPTS = {
   // (the names of a font's glyphs: LilyPond's music font is read by them, see pdf-music.js)
   fontExtraProperties: true,
@@ -779,7 +779,7 @@ export function findSplit(curCanvas, nextCanvas) {
 // ---------- page order (deleted pages are hidden, never destroyed) ----------
 // A page can also be cut into pieces (cuts: heights 0..1 where it is cut); each piece shows as
 // its own page. Markings stay with the original page, so nothing is lost.
-const ON_PHONE = typeof navigator !== 'undefined' && /iPhone|iPod/.test(navigator.userAgent || '');
+const ON_PHONE = typeof navigator !== 'undefined' && (/iPhone|iPod/.test(navigator.userAgent || '') || (typeof screen !== 'undefined' && typeof matchMedia === 'function' && Math.min(screen.width, screen.height) < 500 && matchMedia('(pointer: coarse)').matches));
 export function mapDoc(doc, map, cuts, glue) {
   const order = (map || [...Array(doc.pages).keys()]).filter((i) => i >= 0 && i < doc.pages);
   const pieces = [];

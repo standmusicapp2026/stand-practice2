@@ -291,7 +291,8 @@ export function openExamDialog(start) {
       g.save(); g.translate(W / 2, H / 2); drawMusic(g, m, W, H, '#1d1d1f'); g.restore();
       what.textContent = exName(ex);
       const bad = (ex.kind === 'rhythm' && (wrongBars(ex.r, ex.time) || [1]).length > 0) || (ex.kind === 'melody' && (melWrong(ex) || [1]).length > 0);
-      what.classList.toggle('warn', bad); keep.disabled = bad;
+      // (music with mistakes on purpose — a question that asks for them to be found — keeps them)
+      what.classList.toggle('warn', bad); keep.disabled = bad && !ex.mistakes;
     };
     const keep = el('button', 'btn primary', tr('Keep'));
     let geo = null, ed = null;

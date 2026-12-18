@@ -1,6 +1,7 @@
 // The notebook's drawing materials: pens of different kinds (fountain pen, ballpoint, pencil,
 // marker, brush, calligraphy nib, watercolour), photos you place, crop and adjust, and text boxes
 // for titles and notes. Everything is in page fractions, like the other markings.
+import { drawTable, drawChart, HIDE_BLK } from './edblocks.js';
 import { db } from './db.js';
 import { drawElement, ELEMENT_BY_KEY } from './elements.js';
 import { drawMusic } from './engrave.js';
@@ -1327,6 +1328,9 @@ export function drawShape(ctx, s, W, H) {
   ctx.translate(s.x * W, s.y * H); if (s.rot) ctx.rotate(s.rot); if (s.fx || s.fy) ctx.scale(s.fx ? -1 : 1, s.fy ? -1 : 1);
   ctx.globalAlpha = s.a ?? 1;
   if (s.k === 'glass') { drawGlass(ctx, s, w, h); return; }
+  // a table or a chart: drawn from its own words and numbers (hidden while its cells are typed in over it)
+  if (s.k === 'table') { if (s.tbl && !HIDE_BLK.has(s.bid)) drawTable(ctx, s.tbl, Math.abs(w), Math.abs(h)); return; }
+  if (s.k === 'chart') { if (s.ch) drawChart(ctx, s.ch, Math.abs(w), Math.abs(h)); return; }
   // engraved music (a scale, a worksheet's examples): drawn with the music font, once it is here
   if (s.k === 'mus') {
     if (document.fonts && !document.fonts.check('12px Bravura')) { if (!musWait) musWait = document.fonts.load('40px Bravura').then(() => { musWait = null; onReady && onReady(); }).catch(() => {}); }
