@@ -10,7 +10,7 @@ async function pdfLib() { if (!lib) lib = await import('../vendor/pdf-lib.mjs');
 
 // print quality: markings at 300 dpi over the original pages, and pages made into a picture
 // (photos, turned pages) at about 300 dpi for A4 (a little less on an iPhone, for its memory)
-const PHONE = typeof navigator !== 'undefined' && /iPhone|iPod/.test(navigator.userAgent);
+const PHONE = typeof navigator !== 'undefined' && (/iPhone|iPod/.test(navigator.userAgent || '') || (typeof screen !== 'undefined' && typeof matchMedia === 'function' && Math.min(screen.width, screen.height) < 500 && matchMedia('(pointer: coarse)').matches));
 const INK_K = 300 / 72, FLAT_LONG = PHONE ? 2600 : 3500;
 const canvasToBytes = (c, type, q) => new Promise((res) => c.toBlob(async (b) => res(new Uint8Array(await b.arrayBuffer())), type, q));
 

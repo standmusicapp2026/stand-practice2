@@ -3892,3 +3892,13 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .blk-chips button { padding: 6px 11px; border-radius: 999px; background: var(--sunk); font-size: 13px; font-weight: 500; color: var(--muted); }
 .blk-chips button.on { background: var(--accent); color: #fff; }
 .blk-refpv { font: 16px/1.5 "Times New Roman", Times, serif; padding: 10px 12px 10px 48px; text-indent: -36px; background: #fff; color: #161616; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line, rgba(0,0,0,.08)); margin: 12px 0 0; }
+/* Android's folder picker, drawn: a list of folders and its button at the bottom */
+.wl .fx-and .fx-top { justify-content: flex-start; gap: 14px; }
+.wl .fx-and .fx-menu { width: 18px; height: 12px; border-top: 2px solid var(--muted); border-bottom: 2px solid var(--muted); position: relative; }
+.wl .fx-and .fx-menu::after { content: ''; position: absolute; left: 0; right: 0; top: 3px; border-top: 2px solid var(--muted); }
+.wl .fx-rows { position: absolute; left: 0; right: 0; top: 56px; display: grid; gap: 4px; padding: 0 16px; }
+.wl .fx-rows i { display: flex; align-items: center; gap: 12px; height: 30px; color: color-mix(in srgb, var(--accent-text) 55%, var(--line)); }
+.wl .fx-rows svg { width: 24px; height: 22px; }
+.wl .fx-rows s { display: block; height: 8px; width: 46%; border-radius: 4px; background: var(--line); }
+.wl .fx-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--line); }
+.wl .fx-and .fx-done { background: var(--accent); color: #fff; border-radius: 20px; padding: 8px 22px; }

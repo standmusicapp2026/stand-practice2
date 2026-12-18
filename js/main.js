@@ -16962,6 +16962,12 @@ async function backupState() {
   const at = await getSetting('backupAt', 0), changed = Math.max(await lastChange(), dirtyAt());
   return { at, changed, stale: !at || changed > at, days: at ? (Date.now() - at) / 864e5 : Infinity };
 }
+// Android: the newest backup handed to Google Drive (Android's own sheet, Drive chosen in it)
+function driveCopy() {
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standDrive;
+  if (!h) { toast('Open the Files app, then Documents › Stand, and share the Backup folder to Google Drive.', 8000); return; }
+  h.postMessage({ folder: 'Backup', none: tr('There is no backup yet.') });
+}
 async function renderBackup() {
   const st = await backupState(), sz = await backupSizes();
   const box = $('#bkState');
@@ -16987,6 +16993,16 @@ async function renderBackup() {
     if (auto === 'week') $$('#bkAuto button').forEach((x) => x.classList.toggle('on', x.dataset.auto === 'day'));
     $('#bkWhere').innerHTML = 'Your backup is in <b>Files › On My iPad › Stand</b>: <b>Backup</b> (everything, to bring it all back) and <b>Scores</b> (your scores as PDFs, in your folders). It stays on this iPad, so if Stand is deleted it goes with it: from time to time copy the Stand folder to <b>iCloud Drive</b>.';
     $('#bkFiles').hidden = false; $('#bkList').textContent = ''; $('#bkSaveAll').hidden = true;
+  }
+  // (Android: the Stand folder is in Documents on the tablet; a copy to Google Drive keeps it safe)
+  if ((window.standCaps || {}).android) {
+    const P = $$('#panel-backup .bk-how > p');
+    if (P[0]) P[0].textContent = tr('Deleting Stand deletes everything inside it. A backup keeps it as files in the Stand folder of this tablet, and a copy in Google Drive keeps it safe even if the tablet is lost.');
+    const here = $('#panel-backup .bk-here > p'); if (here) here.innerHTML = tr('Everything goes in the <b>Stand</b> folder of this tablet (<b>Files › Documents › Stand</b>), already in order:');
+    if (fb) $('#bkWhere').innerHTML = tr('Your backup is in <b>Files › Documents › Stand</b> on this tablet: <b>Backup</b> (everything, to bring it all back) and <b>Scores</b> (your scores as PDFs, in your folders). To keep it safe even if the tablet is lost, tap <b>Copy to Google Drive</b> from time to time.');
+    let d = $('#bkDrive');
+    if (!d) { d = el('button', 'btn full'); d.id = 'bkDrive'; d.innerHTML = '<svg><use href="#i-cloud"/></svg><span>Copy to Google Drive</span>'; $('#bkMake').after(d); d.onclick = () => driveCopy(); }
+    d.hidden = !st.at;
   }
   const fresh = (await newTakeIds(false)).length; const nb = $('#bkTakesWhich button[data-which="new"]'); if (nb) nb.textContent = fresh ? `Only new ones (${fresh})` : 'Only new ones (none)';
 }
@@ -18578,10 +18594,17 @@ function welBringCard() {
     if (!h) { $('#welGo').click(); setTimeout(bringNow, 300); return; }
     // first, a moment: the Files screen drawn, the rest dimmed and Done lit up where it will be,
     // then Files itself (Stand can't light up Apple's own button, so it shows where it is before)
-    box.innerHTML = `<button class="wl-fx" id="wlFx" aria-label="${esc(tr('Open your app’s folder, then tap Done'))}"><span class="fx-scr">
+    // (Android's own folder picker: its button is at the bottom, "Use this folder", then "Allow")
+    const AND = !!(window.standCaps || {}).android, say = AND ? tr('Open your app’s folder, then tap Use this folder and Allow') : tr('Open your app’s folder, then tap Done');
+    box.innerHTML = AND ? `<button class="wl-fx" id="wlFx" aria-label="${esc(say)}"><span class="fx-scr fx-and">
+      <span class="fx-top"><i class="fx-menu"></i><i class="fx-ttl"><svg><use href="#i-folder"/></svg></i></span>
+      <span class="fx-rows">${'<i><svg><use href="#i-folder"/></svg><s></s></i>'.repeat(2)}</span>
+      <span class="fx-foot"><b class="fx-done">${tr('Use this folder')}</b></span><span class="fx-dim"></span></span>
+      <span class="fx-say">${say}</span></button>`
+    : `<button class="wl-fx" id="wlFx" aria-label="${esc(say)}"><span class="fx-scr">
       <span class="fx-top"><i class="fx-cancel">${tr('Cancel')}</i><i class="fx-ttl"><svg><use href="#i-folder"/></svg></i><b class="fx-done">${tr('Done')}</b></span>
       <span class="fx-grid">${'<i><svg><use href="#i-folder"/></svg></i>'.repeat(6)}</span><span class="fx-dim"></span></span>
-      <span class="fx-say">${tr('Open your app’s folder, then tap Done')}</span></button>`;
+      <span class="fx-say">${say}</span></button>`;
     let gone = false;
     const open = () => { if (gone) return; gone = true; clearTimeout(t); welOpenFiles(h, box); };
     const t = setTimeout(open, 2600); $('#wlFx').onclick = open;

@@ -1,0 +1,75 @@
+// Test builds only: walks through Stand by itself so the build workflow can take pictures and
+// read what happened ("STANDPROBE" lines in the device log). Never in the Google Play build.
+(async () => {
+  const say = (step, ok, more) => console.error('STANDPROBE ' + JSON.stringify({ step, ok: !!ok, more: more || '' }));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const $ = (s) => document.querySelector(s);
+  const errs = () => (window.__standErrs || []).slice(0, 5).join(' | ');
+  try {
+    say('loaded', !!$('#welcome') && !!$('#grid'), 'w=' + innerWidth + ' h=' + innerHeight + ' ua=' + navigator.userAgent.replace(/.*Chrome\//, 'Chrome/').slice(0, 20));
+    await sleep(4000);
+    say('welcome', $('#welcome') && !$('#welcome').hidden, errs());
+    window.__probeShot && 0;
+    await sleep(500); console.error('STANDSHOT welcome'); await sleep(2500);
+    $('#wlSkip') ? $('#wlSkip').click() : $('#welGo') && $('#welGo').click();
+    await sleep(1500); document.querySelector('.tour-skip')?.click(); await sleep(1000);
+    say('library', $('#welcome').hidden, errs());
+    console.error('STANDSHOT library'); await sleep(2500);
+    const sb = $('#sampleBtn'); say('sample button', !!sb);
+    if (sb) { sb.click(); }
+    for (let i = 0; i < 40 && !(document.querySelector('#score canvas') && document.querySelector('#score canvas').width > 300); i++) await sleep(500);
+    const c = document.querySelector('#score canvas');
+    say('score shown', c && c.width > 300, c ? c.width + 'x' + c.height : errs());
+    console.error('STANDSHOT score'); await sleep(2500);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, bubbles: true }));
+    await sleep(1500); say('page turned', true, errs());
+    console.error('STANDSHOT turned'); await sleep(2500);
+    // the backup, in the Stand folder of the tablet (Files › Documents › Stand)
+    document.querySelector('.tour-skip')?.click(); await sleep(500);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(800);
+    $('#backBtn')?.click(); await sleep(1500);
+    say('caps', true, JSON.stringify(window.standCaps));
+    $('[data-panel="app"]')?.click(); await sleep(800);
+    $('[data-panel="backup"]')?.click(); await sleep(1000);
+    $('#bkMake')?.click();
+    for (let i = 0; i < 180 && !/Backed up/.test(($('#bkStateTitle') || {}).textContent || ''); i++) await sleep(500);
+    say('backup made', /Backed up/.test(($('#bkStateTitle') || {}).textContent || ''), ($('#bkStateTitle') || {}).textContent);
+    console.error('STANDSHOT backup'); await sleep(2500);
+    // the tuner (the microphone: allowed beforehand by the test)
+    document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(800);
+    $('[data-tile="tuner"]')?.click(); await sleep(4000);
+    const toastT = (($('#toast') || {}).textContent || '').trim();
+    say('tuner', !/microphone/i.test(toastT), toastT);
+    console.error('STANDSHOT tuner'); await sleep(2500);
+    document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(800);
+    // a YouTube video, in Stand's own floating player
+    try {
+      window.__openMedia('https://www.youtube.com/watch?v=jNQXAC9IVRw', 'Test video');
+      await sleep(12000);
+      const fr = document.querySelector('.media-float iframe');
+      say('video', !!fr, fr ? fr.src.slice(0, 60) : 'no player');
+      console.error('STANDSHOT video'); await sleep(2500);
+    } catch (e) { say('video', false, String(e && e.message)); }
+    // Find a score: a Mutopia PDF comes straight onto the stand (the page over Stand, the file brought in)
+    try {
+      const before = document.querySelectorAll('#grid .card:not(.folder)').length;
+      window.webkit.messageHandlers.standOpen.postMessage({ url: 'https://www.mutopiaproject.org/ftp/BachJS/BWV1087/bwv-1087-01/bwv-1087-01-a4.pdf', title: '14 Canons - 1', composer: 'Johann Sebastian Bach' });
+      let ok = false;
+      for (let i = 0; i < 90 && !ok; i++) { await sleep(1000); ok = document.querySelectorAll('#grid .card:not(.folder)').length > before || !$('#score').hidden; }
+      say('score from Mutopia', ok, (($('#toast') || {}).textContent || '').slice(0, 80));
+      console.error('STANDSHOT mutopia'); await sleep(2500);
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(800); $('#backBtn')?.click(); await sleep(1500);
+    } catch (e) { say('score from Mutopia', false, String(e && e.message)); }
+    // the strips behind Android's bars take the page's colour
+    say('bar colour', !!window.__standBg, window.__standBg || 'not sent');
+    // sharing a file (a recording, a PDF): Android's share sheet opens (the test closes it with Back)
+    try { window.webkit.messageHandlers.standShare.postMessage({ name: 'Stand test.txt', data: btoa('Stand') }); } catch (e) { say('share', false, String(e.message)); }
+    await sleep(3000); console.error('STANDSHOT share'); await sleep(4000);
+    say('share closed by Back, Stand still open', document.visibilityState === 'visible');
+    // Back at the library with nothing open: Stand stays (a hint says Back again leaves)
+    document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(1500);
+    console.error('STANDSHOT backidle'); await sleep(5000);
+    say('one Back at the library keeps Stand open', document.visibilityState === 'visible', document.visibilityState);
+    say('done', !(window.__standErrs || []).length, errs());
+  } catch (e) { say('probe failed', false, String(e && e.message || e)); }
+})();

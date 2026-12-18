@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- light, the same look as Stand's start; the page draws everything else -->
+    <style name="StandTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/stand_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

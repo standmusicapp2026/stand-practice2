@@ -1,0 +1,5 @@
+soundpack/src/main/assets/
+.gradle/
+build/
+app/build/
+local.properties

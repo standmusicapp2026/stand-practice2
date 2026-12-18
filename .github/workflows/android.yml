@@ -1,0 +1,72 @@
+name: Android test
+
+# Stand on Android: builds the test version and walks through it on emulators of several sizes
+# and Android versions (tablet and phone, upright and sideways). Only on the android-test branch.
+on:
+  push:
+    branches: [android-test]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17', cache: gradle }
+      - name: Build the test app and the Google Play bundle
+        working-directory: android
+        env:
+          STAND_BUILD: ${{ github.run_number }}
+        run: ./gradlew --no-daemon -q assembleDebug bundleRelease
+      - name: Sizes
+        run: |
+          ls -la android/app/build/outputs/apk/debug/ android/app/build/outputs/bundle/release/
+          python3 -c "
+          import zipfile; z=zipfile.ZipFile('android/app/build/outputs/bundle/release/app-release.aab'); t={}
+          [t.__setitem__(i.filename.split('/')[0], t.get(i.filename.split('/')[0],0)+i.compress_size) for i in z.infolist()]
+          print({k: round(v/1e6,1) for k,v in t.items() if v>1e5})"
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: android/app/build/outputs/apk/debug/app-debug.apk, retention-days: 7 }
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      # (rot turns from the device's own way: tablets are sideways by nature, phones upright)
+      matrix:
+        include:
+          - { name: tablet-a36-landscape, api: 36, profile: pixel_tablet, rot: 0 }
+          - { name: tablet-a34-portrait,  api: 34, profile: pixel_tablet, rot: 1 }
+          - { name: tablet10-a33-landscape, api: 33, profile: pixel_c, rot: 0 }
+          - { name: phone-a35-portrait,   api: 35, profile: pixel_7, rot: 0 }
+          - { name: phone-a33-landscape,  api: 33, profile: pixel_4, rot: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: android/app/build/outputs/apk/debug/ }
+      - name: Let the emulator use the machine's speed
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          # (Android 16's tablet image needs more room than the default: with less it froze after Stand opened)
+          ram-size: 4096M
+          heap-size: 576M
+          disk-size: 6000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash android/ci/probe.sh ${{ matrix.name }} ${{ matrix.rot }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.name }}
+          path: shots/
+          retention-days: 7
