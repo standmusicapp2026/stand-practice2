@@ -55,7 +55,7 @@
       const before = document.querySelectorAll('#grid .card:not(.folder)').length;
       window.webkit.messageHandlers.standOpen.postMessage({ url: 'https://www.mutopiaproject.org/ftp/BachJS/BWV1087/bwv-1087-01/bwv-1087-01-a4.pdf', title: '14 Canons - 1', composer: 'Johann Sebastian Bach' });
       let ok = false;
-      for (let i = 0; i < 90 && !ok; i++) { await sleep(1000); ok = document.querySelectorAll('#grid .card:not(.folder)').length > before || !$('#score').hidden; }
+      for (let i = 0; i < 90 && !ok; i++) { await sleep(1000); ok = document.querySelectorAll('#grid .card:not(.folder)').length > before || !$('#score').hidden || /^Added:/.test((($('#toast') || {}).textContent || '')); }   // (on a phone the library is a list, not the grid: the message says it came in)
       say('score from Mutopia', ok, (($('#toast') || {}).textContent || '').slice(0, 80));
       console.error('STANDSHOT mutopia'); await sleep(2500);
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(800); $('#backBtn')?.click(); await sleep(1500);
