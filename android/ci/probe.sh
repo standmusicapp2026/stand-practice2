@@ -10,8 +10,8 @@ say() { echo "[probe $(date +%H:%M:%S)] $*"; }
 OUT="shots/$NAME"; mkdir -p "$OUT"
 say waiting; adb wait-for-device
 say installing; adb install -r android/app/build/outputs/apk/debug/app-debug.apk >/dev/null; say "installed ($?)"
-adb shell pm grant app.stand.android android.permission.RECORD_AUDIO || true
-adb shell pm grant app.stand.android android.permission.CAMERA || true
+adb shell pm grant com.paulo.stand android.permission.RECORD_AUDIO || true
+adb shell pm grant com.paulo.stand android.permission.CAMERA || true
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation "$ROT"
 adb shell cmd window user-rotation lock "$ROT" 2>/dev/null || true
@@ -19,7 +19,7 @@ adb shell wm size >> "$OUT/device.txt"; adb shell wm density >> "$OUT/device.txt
 adb shell dumpsys webviewupdate | grep -i "current webview package" >> "$OUT/device.txt" || true
 adb logcat -c
 say starting Stand
-adb shell am start -n app.stand.android/.MainActivity --ez probe true >/dev/null
+adb shell am start -n com.paulo.stand/app.stand.android.MainActivity --ez probe true >/dev/null
 seen=""
 for i in $(seq 1 300); do
   sleep 1
