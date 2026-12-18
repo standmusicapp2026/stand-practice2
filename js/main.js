@@ -27,6 +27,9 @@ import { gradePaperSets } from './edgradepapers.js';
 import { theoryWorksheets } from './edworksheets.js';
 import { bookSets } from './edbooks.js';
 import { paperSets } from './edpapers.js';
+import { thesisSets } from './edtheses.js';
+import { cvSets } from './edcvs.js';
+import { topicTests } from './edtests.js';
 import { moreSets } from './edsets4.js';
 import { workSets, groupOf, GROUP_ORDER } from './edsets.js';
 import { morePapers } from './edexams.js';
@@ -2105,6 +2108,7 @@ async function openScore(id, opts = {}) {
   if (base.sizes && !base.paper) { const k = sizesKey(file); if (!score.sizes || score.sizes.k !== k) score.sizes = { k, v: (base.rawSizes || base.sizes).map((x) => [Math.round(x[0] * 100) / 100, Math.round(x[1] * 100) / 100]) }; }
   if (V.base) try { V.base.destroy(); } catch {}
   V.score = score; V.file = file; V.base = base; V.doc = mapDoc(base, score.pageMap, score.cuts, score.glue);
+  autoSoon(1500);   // (a thesis's contents and page numbers, up to date)
   step0(() => droneListSwap(score.preview ? '' : score.id));
   applyScoreView(score);
   LY.active = ''; setActiveLayer(''); applyInkView(); syncLayerUi(); closeAllNotes();
@@ -4027,6 +4031,103 @@ function sharpDraw() {
 // Pages coming in while the pages fly past: each one's markings drawn in a frame of its own (several
 // in one frame held the moving pages up)
 const INKQ = { q: [], raf: 0 };
+// ---------- a document's contents and page numbers, kept up to date by themselves ----------
+// In a notebook made from a thesis or paper layout, a heading (a text box marked hd: 1, 2 or 3) is
+// listed on the contents page, with the number of the page it is on; captions (cap: 'fig' or 'tab')
+// are listed in the lists of figures and tables. A page number (pn: 'roman' or 'arabic') shows the
+// number of its page: the count starts on the first page with a number of that kind (at pn0, else 1)
+// and goes on through the pages after it, with a number shown or not. Change a heading, add a page,
+// move or delete one: the contents and the numbers follow a moment later. The lines of a contents
+// list are made by Stand (tocg) and made again each time; everything else on the page is yours.
+const AUTO = { t: 0, busy: false, again: false };
+const ROMAN = (n) => { let r = '', v = n; for (const [k, s] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) while (v >= k) { r += s; v -= k; } return r; };
+function autoSoon(ms = 700) { if (!V.file || V.file.kind !== 'paper' || !V.file.auto) return; clearTimeout(AUTO.t); AUTO.t = setTimeout(() => { refreshAuto().catch((e) => console.warn('contents', e)); }, ms); }
+globalThis.__refreshAuto = () => refreshAuto();
+// the lines of one list (contents, figures, tables), as text boxes under its heading
+function tocLines(anchor, entries, PW, PH) {
+  const o = anchor.toc || {}, x = o.x ?? anchor.x, w = o.w ?? anchor.w, out = [];
+  const base = { t: 'tb', ff: o.ff || anchor.ff, fs: o.fs || 0.0165, c: o.c || anchor.c || '#141414', b: 0, i: 0, u: 0, caps: 0, ls: 0, lh: o.lh || 1.25, bg: '', pad: 0, fx: '', fc: '', curve: 0, list: '', a: 1, tocg: 1, lock: 1 };
+  let y = (o.y ?? (anchor.y + anchor.h)) + (o.gap ?? 0.02);
+  const bottom = o.bottom ?? 0.9, numW = o.numW ?? 0.07, pgW = 0.07;
+  for (const e of entries) {
+    const lvl = e.lvl || 1, top = lvl === 1 && o.kind !== 'fig' && o.kind !== 'tab';
+    if (top && o.space !== 0) y += o.space ?? 0.009;
+    const ind = o.kind === 'fig' || o.kind === 'tab' ? 0 : (lvl - 1) * (o.indent ?? 0.035);
+    const m = /^((?:[0-9]+|[A-Z])(?:\.[0-9]+)*\.?|Chapter [0-9]+|Appendix [A-Z]|Figure [0-9.]+|Table [0-9.]+)\s+(.+)$/.exec(e.txt.replace(/\n/g, ' ').trim());
+    let num = m ? m[1] : '', title = m ? m[2] : e.txt.replace(/\n/g, ' ').trim();
+    // (a chapter or an appendix named in words: one line, "Appendix A: Interview Questions")
+    if (/^(Chapter|Appendix) /.test(num)) { title = num + ': ' + title; num = ''; }
+    const bold = top && o.boldTop !== 0 ? 1 : 0, cap = top && o.capsTop ? 1 : 0;
+    const look = { b: bold, caps: cap, ls: cap ? 0.06 : 0, c: top ? (o.cTop || base.c) : (o.cSub || base.c) };
+    const nw = o.kind === 'fig' || o.kind === 'tab' ? (o.capW ?? 0.11) : num ? numW + (lvl - 1) * 0.012 : 0;
+    const tTitle = measureTextBox({ ...base, ...look, x: x + ind + nw, y, w: Math.max(0.1, w - ind - nw - pgW - 0.02), txt: title, al: 'left' }, PW, PH);
+    if (y + tTitle.h > bottom) { out.push(measureTextBox({ ...base, x, y, w, txt: '…', al: 'left', i: 1 }, PW, PH)); break; }
+    if (num) out.push(measureTextBox({ ...base, ...look, x: x + ind, y, w: nw, txt: num, al: 'left' }, PW, PH));
+    out.push(tTitle, measureTextBox({ ...base, ...look, x: x + w - pgW, y, w: pgW, txt: e.label || '', al: 'right' }, PW, PH));
+    if (o.leader) out.push({ t: 'shape', k: 'line', x: x + ind + nw + (w - ind - nw - pgW) / 2, y: y + tTitle.h * 0.78, w: w - ind - nw - pgW - 0.02, h: 0.01, lc: o.leader, lw: 0.0007, a: 1, rot: 0, tocg: 1, lock: 1 });
+    y += tTitle.h + (o.step ?? 0.006);
+  }
+  return out;
+}
+// the contents, lists and page numbers of a whole document (pages: lists of items in reading order;
+// land: which pages are sideways). Gives back each page (a new list where it changed, else null)
+function autoPages(pages, land = []) {
+  const labels = []; let mode = null, c = 0;
+  pages.forEach((its, i) => {
+    const p = its && its.find((x) => x.t === 'tb' && x.pn);
+    if (p && p.pn !== mode) { mode = p.pn; c = p.pn0 ?? 1; } else if (mode) c++;
+    labels[i] = mode ? (mode === 'roman' ? ROMAN(c) : String(c)) : '';
+  });
+  // the headings and captions, page by page, top to bottom (the contents list what comes after it)
+  const tocAt = pages.findIndex((its) => its && its.some((x) => x.t === 'tb' && x.toc && (x.toc.kind || 'contents') === 'contents'));
+  const heads = [], caps = { fig: [], tab: [] };
+  pages.forEach((its, i) => {
+    if (!its) return;
+    for (const x of its.filter((q) => q.t === 'tb' && !q.tocg && (q.hd || q.cap)).sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const txt = String(x.txt || '').replace(/[*_]/g, '').trim(); if (!txt) continue;
+      if (x.hd && i > tocAt) heads.push({ lvl: x.hd, txt: (x.hdNum ? x.hdNum + '  ' : '') + txt, label: labels[i] });
+      // (a caption: its number and title, the two lines APA sets it in joined — not the note after it)
+      if (x.cap && caps[x.cap]) caps[x.cap].push({ lvl: 1, txt: txt.split('\n').slice(0, 2).join('  ').split(/(?<=\.)\s+(?=[A-Z])/)[0], label: labels[i] });
+    }
+  });
+  return pages.map((its, i) => {
+    if (!its) return null;
+    const PW = land[i] ? 1414 : 1000, PH = land[i] ? 1000 : 1414;
+    let out = its, changed = false;
+    if (its.some((x) => x.t === 'tb' && x.pn && x.txt !== labels[i])) { out = out.map((x) => (x.t === 'tb' && x.pn && x.txt !== labels[i] ? measureTextBox({ ...x, txt: labels[i] }, PW, PH) : x)); changed = true; }
+    const anchors = out.filter((x) => x.t === 'tb' && x.toc);
+    if (anchors.length) {
+      const gen = anchors.flatMap((a) => tocLines(a, (a.toc.kind === 'fig' ? caps.fig : a.toc.kind === 'tab' ? caps.tab : heads).filter((e) => e.lvl <= (a.toc.depth || 2)), PW, PH));
+      const old = out.filter((x) => x.tocg), sig = (l) => JSON.stringify(l.map((x) => [x.t, x.txt || '', +x.x.toFixed(4), +x.y.toFixed(4)]));
+      if (sig(old) !== sig(gen)) { out = [...out.filter((x) => !x.tocg), ...gen]; changed = true; }
+    }
+    return changed ? out : null;
+  });
+}
+// (the layouts: their pages with the contents and numbers filled in, as they will be)
+const autoFill = (pages, land = false) => { const r = autoPages(pages, pages.map(() => land)); return pages.map((p, i) => r[i] || p); };
+globalThis.__autoFill = (pages) => { const r = autoFill(pages); r.forEach((p, i) => { pages[i] = p; }); return pages; };
+async function refreshAuto() {
+  if (!V.score || !V.file || V.file.kind !== 'paper' || !V.file.auto || !V.doc) return;
+  if (AUTO.busy) { AUTO.again = true; return; }
+  AUTO.busy = true;
+  try {
+    const sid = V.score.id, n = V.doc.pages, keys = [], land = [];
+    for (let i = 0; i < n; i++) { keys.push(V.doc.composite && V.doc.composite(i) ? null : sid + ':' + V.doc.orig(i)); land.push(!!(V.file.pagesLand && V.file.pagesLand[V.doc.orig(i)])); }
+    const pages = await Promise.all(keys.map((k) => (k ? loadItems(k).catch(() => null) : null)));
+    const res = autoPages(pages, land);
+    for (let i = 0; i < n; i++) {
+      const out = res[i]; if (!out || !keys[i]) continue;
+      const live = (V.pages || []).find((e) => e.layer && e.layer.key === keys[i]);
+      if (live && live.layer.ready) { live.layer.items = out; live.layer.redraw(); live.layer.save(); }
+      else await saveItems(keys[i], out);
+    }
+  } finally {
+    AUTO.busy = false;
+    if (AUTO.again) { AUTO.again = false; autoSoon(400); }
+  }
+}
+inkHooks.saved = (L) => { if (!AUTO.busy && V.score && L.scoreId === V.score.id) autoSoon(); };
 inkHooks.defer = (L) => {
   if (!(SCROLL() && (SC.mom || (GS && GS.kind === 'nav')))) return false;
   INKQ.q.push(L);
@@ -7660,23 +7761,29 @@ LAYOUTS.unshift(...studioPages({ tbP, tbD, box, rule, vrule }));
 // (the graded papers, Grades 1–8, and the worksheets on one subject, first among the theory pages;
 // the books and the academic papers and theses first in their sections)
 { const TK = { tbP, rule, rbox, box, mus, musBottom, ansBox, question, TH };
-  const fresh = [...gradePaperSets(TK), ...morePapers(TK), ...theoryWorksheets(TK)], keys = new Set(fresh.map((L) => L.k));
+  const fresh = [...gradePaperSets(TK), ...morePapers(TK), ...topicTests(TK), ...theoryWorksheets(TK)], keys = new Set(fresh.map((L) => L.k));
   // (the papers made first, at levels 1, 3 and 5, are made again here with their answers, under the same names)
   for (let i = LAYOUTS.length - 1; i >= 0; i--) if (keys.has(LAYOUTS[i].k)) LAYOUTS.splice(i, 1);
   const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...fresh);
   const bk = LAYOUTS.findIndex((L) => L.cat === 'books'); LAYOUTS.splice(bk < 0 ? LAYOUTS.length : bk, 0, ...bookCovers({ tbP, box, rule, mus, musBottom }), ...bookSets({ tbP, box, rule, vrule, mus, musBottom }));
   LAYOUTS.push(...paperSets({ tbP, box, rule, vrule }));
+  // (the whole theses, their contents and page numbers keeping themselves up to date, first among the
+  // papers; the older ten-page thesis is one of them now)
+  { const i0 = LAYOUTS.findIndex((L) => L.k === 'pp-thesis'); if (i0 >= 0) LAYOUTS.splice(i0, 1);
+    const at = LAYOUTS.findIndex((L) => L.cat === 'papers'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...thesisSets({ tbP, box, rule, vrule, autoFill: (pages) => autoFill(pages) })); }
+  // (the newer CVs first among the CVs)
+  { const at = LAYOUTS.findIndex((L) => L.cat === 'career'); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at, 0, ...cvSets({ tbP, box, rule, vrule })); }
   // (the songbook page whose two staves fell one on another is gone; the songbook among the books has its place)
   const sb = LAYOUTS.findIndex((L) => L.k === 'ed2-songbook'); if (sb >= 0) LAYOUTS.splice(sb, 1); }
 // The theory pages in groups: the papers of each grade, the worksheets, and the other sheets
 // (the papers at levels 1, 3 and 5 are the third paper of their grade)
 { for (const L of LAYOUTS) if (L.cat === 'theory' && !L.grp) L.grp = /^th-/.test(L.k) ? 'Worksheets' : 'More sheets';
   // (each grade's papers together, in order: A, B, then C)
-  const th = LAYOUTS.filter((L) => L.cat === 'theory'), order = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'School and entrance', 'Worksheets', 'More sheets'];
+  const th = LAYOUTS.filter((L) => L.cat === 'theory'), order = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Tests by topic', 'School and entrance', 'Worksheets', 'More sheets'];
   const sorted = th.slice().sort((a, b) => order.indexOf(a.grp) - order.indexOf(b.grp) || (a.grp.startsWith('Grade') ? a.label.localeCompare(b.label) : th.indexOf(a) - th.indexOf(b)));
   const at = LAYOUTS.findIndex((L) => L.cat === 'theory'); for (let i = LAYOUTS.length - 1; i >= 0; i--) if (LAYOUTS[i].cat === 'theory') LAYOUTS.splice(i, 1);
   LAYOUTS.splice(at, 0, ...sorted); }
-const THEORY_GROUPS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'School and entrance', 'Worksheets', 'More sheets'];
+const THEORY_GROUPS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Tests by topic', 'School and entrance', 'Worksheets', 'More sheets'];
 // (the pages for concerts, career, practice and teaching: after the others of their section, and every
 // page of those sections in a group by what it is for, edsets.js)
 { for (const L of [...workSets({ tbP, tbD, box, rule, vrule }), ...moreSets({ tbP, tbD, box, rule, vrule })]) { let at = -1; LAYOUTS.forEach((x, i) => { if (x.cat === L.cat) at = i; }); LAYOUTS.splice(at < 0 ? LAYOUTS.length : at + 1, 0, L); } }
@@ -7869,7 +7976,8 @@ async function useLayout(L, want = '') {
     const more = L.more ? L.more().map(pageItems) : [];
     await addPaperPage('plain', { ...pageOpt(key), items: [...bg.map((x) => ({ c2: '', pat: '', ...x })), ...rest], more, quiet: true });
     // (the design is remembered: pages added later come in its paper, colours and type)
-    if (V.file) { V.file.design = { k: L.k, pal: layPal, font: layFont, key }; await db.put('files', V.file).catch(() => {}); }
+    if (V.file) { V.file.design = { k: L.k, pal: layPal, font: layFont, key }; if (L.auto) V.file.auto = 1; await db.put('files', V.file).catch(() => {}); }
+    if (L.auto) autoSoon(200);
     await freshDesignDone(L, 1 + more.length).catch((e) => console.warn(e));
     if (!V.inking) setInking(true);
     inkHint(tr(L.label) + ': ' + (more.length ? tr('new pages. Tap anything to change it.') : tr('a new page. Tap anything to change it.')), 2800);
@@ -10287,6 +10395,7 @@ async function reopenDoc() {
   updateScrub();
   await refreshCover(V.score, V.doc);
   await db.put('scores', V.score);
+  autoSoon(300);
 }
 // the small picture in the library: made again when the first page is no longer the same one
 // (deleted, moved, turned, joined or cut)

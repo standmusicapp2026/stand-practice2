@@ -255,7 +255,7 @@ const GROUPS = {
   career: [['CV and résumé', /cv|initial|resume|letter/], ['Biography', /bio|epk|meet/], ['Repertoire', /repertoire/], ['Auditions', /audition/], ['Portfolios', /portfolio|pfslides|presskit|press|pitch|album/], ['Cards and certificates', /cards|cert/]],
   practice: [['Practice plans', /session|plan|week|ed2-week/], ['Logs', /log|journal|month/], ['Goals', /goal|year|vision|wish|countdown|audition/], ['Technique', /scales|ladder|technique/], ['Pieces', /piece|repertoire|analysis/], ['Lessons', /lesson|masterclass|elegant/], ['Planners', /planner|notebookcover/]],
   books: [['Books with a cover', /^bk2-/], ['Whole books', /^bk-/], ['Book pages', /ed2-|bk3-/]],
-  papers: [['Essays and papers', /pp-(apa|mla|chicago|harvard)|pp3-/], ['Theses', /pp-thesis|pp-cover/]],
+  papers: [['Essays and papers', /pp-(apa|mla|chicago|harvard)|pp3-/], ['Theses', /pp-thesis|pp-cover|^thx-/]],
   games: [['Games', /^g-(bingo|path|dice|memory|character)|gm3-/], ['Flash cards', /g-flash|g-rhythm|^r-/], ['Cards to print', /ed2-|cd3-/]],
   social: [['Stories', null], ['Posts', null], ['Square posts', null], ['Boards and covers', null]],
   teach: [['Lesson notes', /lessonplan|assign|ed3-lesson|steps/], ['Student progress', /report|progress|stars|star$|^student$|ed3-student|jar|feelings/], ['For parents', /parents|newsletter|welcome|term/], ['Studio', /brochure|lessons|showcase|meet|cert|camp|parts|students/]],

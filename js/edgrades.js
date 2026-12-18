@@ -100,7 +100,8 @@ export function gradeKit(H) {
   const T = () => tbP(false);
   const ex = (x, y, w, e) => mus(x, y, w, exMusic(e), { ex: e });
   const sub = (t, y, txt) => t('body', 0.125, y, txt, { w: 0.8, i: 1, fs: 0.0148, c: TH.soft });
-  const head = (t, P) => {
+  // (a paper can come in a look of its own: its head, page tops and answers' head given with H)
+  const head = H.head ? (t, P) => H.head(t, P) : (t, P) => {
     const out = [{ t: 'bg', c: '#ffffff', pat: '', a: 1 }, box(0, 0, 1, 0.13, TH.ink),
       t('spaced', 0.07, 0.03, P.kicker, { w: 0.6, al: 'left', c: '#e9b48f', fs: 0.0135 }),
       t('heading', 0.07, 0.05, P.title, { w: 0.62, ff: 'baskerville', b: 0, fs: 0.042, c: '#ffffff' }),
@@ -111,10 +112,10 @@ export function gradeKit(H) {
     fields.forEach(([lab, x, w]) => out.push(t('spaced', x, 0.145, lab, { w, al: 'left', c: TH.soft, fs: 0.0095 }), rule(x, 0.185, w - 0.02, TH.line, 0.0012)));
     return out;
   };
-  const pageTop = (t, P, n, ans = false) => [{ t: 'bg', c: '#ffffff', pat: '', a: 1 },
+  const pageTop = H.pageTop ? (t, P, n, ans = false) => H.pageTop(t, P, n, ans) : (t, P, n, ans = false) => [{ t: 'bg', c: '#ffffff', pat: '', a: 1 },
     t('spaced', 0.07, 0.035, P.foot + (ans ? ' · answers' : ''), { w: 0.6, al: 'left', c: TH.acc, fs: 0.0115 }), t('spaced', 0.6, 0.035, 'Page ' + n, { w: 0.33, al: 'right', c: TH.soft, fs: 0.0115 }), rule(0.07, 0.058, 0.86, TH.rule, 0.0012)];
   // the first page of the answers: a band in the accent colour
-  const ansHead = (t, P) => [{ t: 'bg', c: '#ffffff', pat: '', a: 1 }, box(0, 0, 1, 0.1, TH.acc),
+  const ansHead = H.ansHead ? (t, P) => H.ansHead(t, P) : (t, P) => [{ t: 'bg', c: '#ffffff', pat: '', a: 1 }, box(0, 0, 1, 0.1, TH.acc),
     t('spaced', 0.07, 0.025, P.foot + ' · for the teacher', { w: 0.7, al: 'left', c: '#fbe7da', fs: 0.0125 }),
     t('heading', 0.07, 0.045, 'Answers', { w: 0.6, ff: 'baskerville', b: 0, fs: 0.038, c: '#ffffff' }),
     t('body', 0.07, 0.12, 'Where a question has more than one good answer, one is given. If you change a question on the paper, change its answer here too.', { w: 0.86, i: 1, fs: 0.0142, c: TH.soft })];
