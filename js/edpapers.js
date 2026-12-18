@@ -38,7 +38,7 @@ export function paperSets(H) {
   const para = (txt, o = {}) => [txt, { pi: 0.5 * IN_W, ...o }];
   const H1 = (txt) => [txt, { al: 'center', b: 1 }], H2 = (txt) => [txt, { b: 1 }], H3 = (txt) => [txt, { b: 1, i: 1 }];
   const H4 = (head, txt) => ['*' + head + '* ' + txt, { pi: 0.5 * IN_W, md: 1 }], H5 = (head, txt) => ['*_' + head + '_* ' + txt, { pi: 0.5 * IN_W, md: 1 }];
-  const APA_TITLE = 'Slow Practice and Accuracy in Intermediate Cello Students';
+  const APA_TITLE = 'Title of the Paper in Title Case';
   const apaRefs = [
     'Author, A. A., & Author, B. B. (2024). Title of the article in sentence case: With the subtitle after a colon. _Title of the Journal in Title Case, 12_(3), 45–67. https://doi.org/10.0000/0000000',
     'Author, C. C. (2021). _Title of the book in italic and in sentence case_ (2nd ed.). Publisher Name.',
@@ -56,12 +56,12 @@ export function paperSets(H) {
       para('Then review the research that came before, citing each source by its author and year (Author & Author, 2024), and show the gap your study fills. End the introduction with your question and what you expected to find.'),
       H1('Method'),
       H2('Participants'),
-      para('Describe who took part, how they were found and what they agreed to. Give the numbers: for example, 24 students aged 12 to 17, who had played the cello for three to six years.'),
+      para('Describe who took part, how they were found and what they agreed to. Give the numbers: for example, 24 students aged 12 to 17, who had played their instrument for three to six years.'),
       H2('Materials and Procedure'),
       para('Describe each step in the order it happened, so that another researcher could repeat the study. Name the pieces played, the tempi, and how the recordings were made and scored.')]).items];
     const p3 = [...apaHead(t, 3), ...col(t, L, TOP, Wd, [H1('Results'),
       para('Report what you found, without explaining it yet. Each statistic is given with its test, for example a paired comparison of accuracy before and after two weeks of practice.'),
-      H2('Accuracy of Intonation'),
+      H2('First Result'),
       H3('Shifts Between Positions'),
       para('A third-level heading is flush left, bold and italic, in title case, with the text starting as a new paragraph under it.'),
       H4('Fourth-Level Heading.', 'A fourth-level heading is set in like a paragraph, bold, in title case, and ends with a full stop; the text runs on after it on the same line.'),
@@ -73,7 +73,7 @@ export function paperSets(H) {
       para('Say honestly where the study falls short: the number of students, the length of the practice, or the way accuracy was measured.')]).items];
     return [p1, p2, p3, p4, refsPage(t, 5)];
   };
-  const RH = 'SLOW PRACTICE AND ACCURACY';
+  const RH = 'SHORTENED TITLE';
   const apaPro = () => {
     const t = T();
     const p1 = [...apaHead(t, 1, RH), ...col(t, L, TOP + 3 * 0.0328, Wd, [[APA_TITLE, { al: 'center', b: 1 }], 0.0328,
@@ -83,8 +83,8 @@ export function paperSets(H) {
         para('We have no known conflict of interest to disclose. This study was supported by a grant from the name of the fund.'),
         para('Correspondence concerning this article should be addressed to First Author, Department of Music, University Name, Street Address, City, Postcode. Email: name@example.org')]).items];
     const p2 = [...apaHead(t, 2, RH), ...col(t, L, TOP, Wd, [['Abstract', { al: 'center', b: 1 }],
-      ['The abstract is one paragraph, not set in, of no more than 250 words. It says in brief what the study asked, who took part, what was done, what was found and what it means. For example: twenty-four intermediate cello students practised two études for two weeks, one at a slow tempo and one at the performance tempo. Accuracy of intonation and rhythm was scored from recordings made before and after. Slow practice improved intonation in shifts more than practice at tempo, while rhythm improved in both. The findings support a common teaching habit and suggest how long slow practice should last before the tempo is raised.'],
-      ['_Keywords:_ slow practice, intonation, cello, music education, deliberate practice', { pi: 0.5 * IN_W, md: 1 }]]).items];
+      ['The abstract is one paragraph, not set in, of no more than 250 words. It says in brief what the study asked, who took part, what was done, what was found and what it means.'],
+      ['_Keywords:_ keyword one, keyword two, keyword three, keyword four', { pi: 0.5 * IN_W, md: 1 }]]).items];
     const p3 = [...apaHead(t, 3, RH), ...col(t, L, TOP, Wd, [[APA_TITLE, { al: 'center', b: 1 }],
       para('The introduction starts here, on the page after the abstract, under the full title. Present the problem, the studies before yours (Author, 2021; Author & Author, 2019) and your question.'),
       H1('Method'), H2('Participants'),
@@ -108,7 +108,7 @@ export function paperSets(H) {
   const mla = () => {
     const t = T();
     const p1 = [...mlaHead(t, 1), ...col(t, L, TOP, Wd, [['Your Name\nProfessor Name\nMusic 2150: Music and Literature\n29 November 2026'],
-      ['The Voice of the Cello in Romantic Song', { al: 'center' }],
+      ['Title of the Paper', { al: 'center' }],
       para('Begin the essay on the line after the title. Introduce the subject, then end the first paragraph with your claim, the thesis that the essay will argue. Every line is double spaced, with no extra space between paragraphs.'),
       para('Quote and paraphrase with a short citation in brackets: the author’s surname and the page, with no comma between them (Surname 45). When the author is named in the sentence, the page alone is enough (112). A work with no page numbers is cited by its author only.'),
       para('Quotations of more than four lines of prose are set as a block, half an inch in from the left margin, without quotation marks, the citation after the final full stop.')]).items];
@@ -139,7 +139,7 @@ export function paperSets(H) {
   };
   const chicago = () => {
     const t = T();
-    const p1 = [paper(), ...col(t, L, 0.3, Wd, [['The Voice of the Cello in Romantic Song: Brahms, Schumann and the Art of the Obbligato', { al: 'center', lh: DOUBLE }]]).items,
+    const p1 = [paper(), ...col(t, L, 0.3, Wd, [['Title of the Paper: A Subtitle That Says What It Is About', { al: 'center', lh: DOUBLE }]]).items,
       ...col(t, L, 0.62, Wd, [['Your Name\nMUS 3300: Nineteenth-Century Music\nProfessor Name\nNovember 29, 2026', { al: 'center' }]]).items];
     const p2 = [...chiNum(t, 2), ...col(t, L, TOP, Wd, [
       para('Begin the paper here. A source is cited with a raised note number at the end of the sentence or clause, after the punctuation.¹ The note itself sits at the foot of the same page.'),
@@ -184,7 +184,7 @@ export function paperSets(H) {
   };
 
   // ======================= covers =======================
-  const coverText = { uni: 'University Name', fac: 'Faculty of Music · Department of Performance', title: 'The Voice of the Cello', subtitle: 'Obbligato writing in the songs of Brahms and Schumann', degree: 'Master’s thesis submitted for the degree of\nMaster of Arts in Music Performance', who: 'Your Name', sup: 'Supervisor: Prof. Dr. Name Surname', when: 'City, June 2027' };
+  const coverText = { uni: 'University Name', fac: 'Faculty of Music · Department of Performance', title: 'Title of the Thesis', subtitle: 'A subtitle that says, in a few words, what the thesis is about', degree: 'Master’s thesis submitted for the degree of\nMaster of Arts in Music Performance', who: 'Your Name', sup: 'Supervisor: Prof. Dr. Name Surname', when: 'City, June 2027' };
   const C = coverText;
   const covers = {
     classic: (t) => [{ t: 'bg', c: '#fbf8f1', pat: '', a: 1 },
@@ -252,13 +252,13 @@ export function paperSets(H) {
       body('I agree that the thesis may be checked for plagiarism by electronic means.', { pi: 0 }), 0.08,
       ['City, date', { lh: HALF }], 0.06, ['………………………………………………\nSignature', { lh: HALF }]]).items, tfoot(t, 'i')];
     const abs = [paper(), ...col(t, TL, TT, TW, [['Abstract', { b: 1, fs: PT(16), lh: HALF }], 0.015,
-      body('In one paragraph of 200 to 300 words, say what the thesis asks, why it matters, how you went about it and what you found. The abstract is read before anything else, often alone, so it must make sense without the thesis beside it. For example: this thesis studies the cello obbligato in the songs of Brahms and Schumann, where the instrument does not accompany the voice so much as sing beside it. Twelve songs are analysed for the way the two lines share the melody, and three are compared in historical recordings. The study finds that the cello is given the voice’s own phrases in answer, and that performers of the early twentieth century shaped them with a freedom of time that later recordings lost.', { pi: 0 }), 0.02,
-      ['*Keywords:* cello, Lied, obbligato, Brahms, Schumann, performance practice', { lh: HALF, md: 1 }], 0.05,
+      body('In one paragraph of 200 to 300 words, say what the thesis asks, why it matters, how you went about it and what you found. The abstract is read before anything else, often alone, so it must make sense without the thesis beside it. Write it last: the question in one sentence, the sources and the method in one or two, the main findings in two or three, and what they mean in the last.', { pi: 0 }), 0.02,
+      ['*Keywords:* keyword one, keyword two, keyword three, keyword four', { lh: HALF, md: 1 }], 0.05,
       ['Zusammenfassung', { b: 1, fs: PT(16), lh: HALF }], 0.015,
       body('Many universities ask for the abstract in a second language as well; write it here.', { pi: 0 })]).items, tfoot(t, 'ii')];
     const ack = [paper(), ...col(t, TL, TT, TW, [['Acknowledgements', { b: 1, fs: PT(16), lh: HALF }], 0.015,
       body('Thank the people who helped: your supervisor, your teachers, the libraries and archives you used, your fellow students, your family. Keep it warm and short.', { pi: 0 })]).items, tfoot(t, 'iii')];
-    const toc = [['1', 'Introduction', '1'], ['1.1', 'The question', '1'], ['1.2', 'Sources and method', '3'], ['2', 'The obbligato before Brahms', '6'], ['2.1', 'Schumann’s songs with cello', '7'], ['2.2', 'The voice and its partner', '11'], ['3', 'Brahms, Op. 91', '15'], ['3.1', 'Two songs for alto, viola and piano', '15'], ['3.2', 'Shared phrases', '19'], ['4', 'Early recordings', '24'], ['5', 'Conclusion', '31'], ['', 'Bibliography', '34'], ['A', 'Appendix A: List of songs studied', '37']];
+    const toc = [['1', 'Introduction', '1'], ['1.1', 'The question', '1'], ['1.2', 'Sources and method', '3'], ['2', 'The background', '6'], ['2.1', 'What has been written', '7'], ['2.2', 'What is still open', '11'], ['3', 'The main study', '15'], ['3.1', 'The first part', '15'], ['3.2', 'The second part', '19'], ['4', 'Discussion', '24'], ['5', 'Conclusion', '31'], ['', 'Bibliography', '34'], ['A', 'Appendix A: Title of the appendix', '37']];
     const contents = [paper(), tx(t, TL, TT, TW, 'Contents', { b: 1, fs: PT(16), lh: HALF })];
     { let y = TT + 0.05;
       for (const [n, h, p] of toc) {
@@ -276,7 +276,7 @@ export function paperSets(H) {
       body('Describe the music, the editions, the recordings and the documents you used, and how you studied them. A reader should be able to follow your steps and check them.')]).items, tfoot(t, 1)];
     // a figure (a photo place) and a table, each numbered and with its caption
     const tab = [];
-    { const x = TL, y0 = 0.62, cw = [0.33, 0.2, 0.2], rows = [['Song', 'Year', 'Key'], ['Gestillte Sehnsucht, Op. 91 No. 1', '1884', 'D major'], ['Geistliches Wiegenlied, Op. 91 No. 2', '1864', 'F major'], ['A song of your choice', '0000', '—']];
+    { const x = TL, y0 = 0.62, cw = [0.33, 0.2, 0.2], rows = [['Work', 'Year', 'Key'], ['First work studied', '1884', 'D major'], ['Second work studied', '1864', 'F major'], ['A work of your choice', '0000', '—']];
       tab.push(tx(t, x, y0 - 0.042, TW, 'Table 1.1  Songs studied in chapter 3', { lh: SINGLE, fs: PT(11), b: 1 }), rule(x, y0, 0.73, INK, 0.0012));
       rows.forEach((r, i) => { let cx = x; r.forEach((c, j) => { tab.push(tx(t, cx, y0 + 0.008 + i * 0.03, cw[j] - 0.01, c, { lh: SINGLE, fs: PT(11), b: i ? 0 : 1 })); cx += cw[j]; }); if (!i) tab.push(rule(x, y0 + 0.034, 0.73, INK, 0.0006)); });
       tab.push(rule(x, y0 + 0.008 + rows.length * 0.03 + 0.004, 0.73, INK, 0.0012), tx(t, x, y0 + 0.02 + rows.length * 0.03, TW, 'Source: your own list, or the work it comes from.', { lh: SINGLE, fs: PT(10), i: 1 })); }

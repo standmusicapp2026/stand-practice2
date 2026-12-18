@@ -9,6 +9,7 @@ import { ScalePlayer, SCALE_TYPES } from './scales.js';
 import { Recorder, Player, computePeaks, peakOf, ROOMS } from './recorder.js';
 import { VideoRecorder, decodeVideoAudio, videoThumb, devShape } from './video.js';
 import { paintCover, COVER_PHOTOS, PHOTO_CATS, photoById } from './covers.js';
+import { newTable, newChart, ROW, tableCols, tableSerif, isNum, TABLE_LOOKS, CHART_KINDS, CHART_COLOURS, chartColours, tableIcon, chartIcon, HIDE_BLK } from './edblocks.js';
 import { drawNotebookPage, drawCover, PAPER_GROUPS, PAPER_TYPES, RASTRAL, COVER_STYLES, COVER_COLORS, systemsPerPage, PAGE_W as NB_PW, PAGE_H as NB_PH, PAGE_SHAPES, shapeOf } from './notebook.js';
 import { usableFiles, filesAsPictures } from './addpages.js';
 import { initNotes, renderNotes, noteId, openNote, closeAllNotes } from './notes.js';
@@ -4989,8 +4990,12 @@ function makeSelection(entry, idx) {
     mk('Position', () => openPosPop(), '', 'position'),
     mk('Duplicate', duplicateSelection, '', 'duplicate'), mk('Delete', deleteSelection, 'danger', 'trash'),
   ];
+  // a table or a chart (with its number and title): Edit opens its words and numbers
+  const blkM = (() => { const its = idx.map((i) => entry.layer.items[i]); const m = its.filter((s) => s && s.t === 'shape' && (s.k === 'table' || s.k === 'chart')); return m.length === 1 && its.every((s) => s === m[0] || s.blkOf === m[0].bid) ? m[0] : null; })();
   if (locked) {
     bar.append(mk('Unlock', () => lockSelection(false), '', 'unlock'));
+  } else if (blkM) {
+    bar.append(mk('Edit', () => openBlock(entry, blkM.bid), 'accent', 'text'), ...common());
   } else if (pic) {
     bar.append(
       pic.id ? mk('Replace', () => { placeFor = { entry, i: idx[0] }; $('#insPlace').click(); }, '', 'replace', true) : mk('Add photo', () => { placeFor = { entry, i: idx[0] }; $('#insPlace').click(); }, 'accent', 'replace', true),
@@ -5648,15 +5653,15 @@ function openPosPop() {
   sec(many ? 'Align' : 'Align to page', btn('Left', 'aleft', () => alignSelection('left')), btn('Centre', 'acentre', () => alignSelection('centre')), btn('Right', 'aright', () => alignSelection('right')),
     btn('Top', 'atop', () => alignSelection('top')), btn('Middle', 'amiddle', () => alignSelection('middle')), btn('Bottom', 'abottom', () => alignSelection('bottom')));
   if (units.length > 2) sec('Even spacing', btn('Across', 'spacex', () => distributeSelection('x')), btn('Down', 'spacey', () => distributeSelection('y')));
-  if (one && (one.t === 'img' || (one.t === 'shape' && one.k !== 'mus'))) sec('Flip', btn('Horizontal', 'fliph', () => editSelection((s) => ({ ...s, fx: s.fx ? 0 : 1 }), true)), btn('Vertical', 'flipv', () => editSelection((s) => ({ ...s, fy: s.fy ? 0 : 1 }), true)));
+  if (one && (one.t === 'img' || (one.t === 'shape' && one.k !== 'mus' && one.k !== 'table' && one.k !== 'chart'))) sec('Flip', btn('Horizontal', 'fliph', () => editSelection((s) => ({ ...s, fx: s.fx ? 0 : 1 }), true)), btn('Vertical', 'flipv', () => editSelection((s) => ({ ...s, fy: s.fy ? 0 : 1 }), true)));
   // turning in quarter turns, or back to straight
-  if (one && (one.t === 'img' || one.t === 'tb' || (one.t === 'shape' && one.k !== 'mus'))) {
+  if (one && (one.t === 'img' || one.t === 'tb' || (one.t === 'shape' && one.k !== 'mus' && one.k !== 'table' && one.k !== 'chart'))) {
     const turn = (f) => editSelection((s) => ({ ...s, rot: +f(s.rot || 0).toFixed(4) }), true);
     sec('Rotate', btn('Turn left', 'rotl', () => turn((r) => r - Math.PI / 2)), btn('Turn right', 'rotr', () => turn((r) => r + Math.PI / 2)), btn('Straighten', 'straight', () => turn(() => 0)));
   }
   sec('Lock', btn('Lock', 'lock', () => { lockSelection(true); $('#posPop').hidden = true; }), btn('Copy', 'copy', () => copySelection()), ...(many ? [Sel.idx.every((i) => Sel.entry.layer.items[i].grp && Sel.entry.layer.items[i].grp === Sel.entry.layer.items[Sel.idx[0]].grp) ? btn('Ungroup', 'ungroup', () => groupSelection(false)) : btn('Group', 'group', () => groupSelection(true))] : []));
   // a shape's corners: keeping its proportions, or free (as Shift does with a keyboard)
-  if (one && one.t === 'shape' && one.k !== 'mus' && one.k !== 'line') {
+  if (one && one.t === 'shape' && one.k !== 'mus' && one.k !== 'table' && one.k !== 'chart' && one.k !== 'line') {
     const row = el('label', 'check pos-free'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !INK.freeSize;
     cb.addEventListener('change', () => { INK.freeSize = !cb.checked; });
     row.append(cb, document.createTextNode(' ' + tr('Corners keep the proportions'))); p.append(row);
@@ -5894,6 +5899,7 @@ window.__ed = {
   pixels: (it, W, H, pts) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); drawItem(g, it, W, H, false); return pts.map(([x, y]) => [...g.getImageData(Math.round(x * W), Math.round(y * H), 1, 1).data.slice(0, 3)]); },
 };
 window.__nbCount = () => V.pages.map((p) => (p.layer ? p.layer.items.filter((x) => x.t !== 'bg').map((x) => x.t).join('+') || '-' : '?')).join(' , ');
+window.__nbTexts = () => V.pages.map((p) => (p.layer ? p.layer.items.filter((x) => x.t === 'tb').map((x) => (x.hd ? 'H' + x.hd + ':' : '') + String(x.txt || '').slice(0, 30)) : []));   // (tests)
 // the page in the middle of the screen
 let lastEntry = null;
 function centreEntry() {
@@ -5996,12 +6002,46 @@ function insTab(t) {
   // (the size of the page on show, in a notebook)
   if (t === 'bg') { const row = $('#insSizeRow'), e = centreEntry(), k = e && V.file ? e.orig - (V.file.cover ? 1 : 0) : -1; row.hidden = !NBK() || k < 0;
     if (!row.hidden) { const cur = pageKeyOf(V.file, k); if (!INS.sizer) INS.sizer = sizePicker($('#insSize'), cur, (key) => { resizePage(key); }); else INS.sizer.set(cur); } }
+  if (t === 'bg') coverTiles();
+  if (t === 'text') $('#insPaperRow').hidden = !NBK();
+  if (t === 'shapes') { $('#insTable').hidden = !NBK(); $('#insChart').hidden = !NBK(); }
   $$('#insTabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === t));
   $$('#insertPop .ins-pane').forEach((p) => { p.hidden = p.dataset.pane !== t; });
 }
+// The notebook's cover changed, from the covers it could be made with (only a notebook that has one:
+// its pages stay exactly where they are)
+function coverTiles() {
+  const row = $('#insCoverRow'); const c = NBK() && V.file.cover; row.hidden = !c; if (!c) return;
+  const cur = V.file.cover, cat = INS.coverCat || (cur.style === 'photo' ? (photoById(cur.photo) || {}).cat || 'records' : 'classic');
+  INS.coverCat = cat;
+  const cats = $('#insCoverCats'); cats.textContent = '';
+  for (const [id, label] of [...PHOTO_CATS, ['classic', 'Classic']]) { const b = el('button', id === cat ? 'on' : '', tr(label)); b.addEventListener('click', () => { INS.coverCat = id; coverTiles(); }); cats.append(b); }
+  const box = $('#insCovers'); box.textContent = '';
+  const list = cat === 'classic' ? COVER_STYLES.map((st) => ({ style: st.id, color: cur.color || '#1d2f6f' })) : COVER_PHOTOS.filter((x) => x.cat === cat).map((p) => ({ style: 'photo', photo: p.id }));
+  for (const cv of list) {
+    const b = el('button', (cv.style === cur.style && (cv.style !== 'photo' || cv.photo === cur.photo)) ? 'on' : ''); const k = el('canvas'); k.width = 200; k.height = 283; b.append(k); box.append(b);
+    paintCover(k.getContext('2d'), { title: V.file.title, cover: { ...cur, ...cv } }, k.width, k.height, true);
+    b.addEventListener('click', () => setCover(cv));
+  }
+}
+async function setCover(cv) {
+  const file = V.file; if (!file || !file.cover || setCover.busy) return;
+  setCover.busy = true;
+  try {
+    file.cover = { ...file.cover, ...cv }; if (cv.style !== 'photo') delete file.cover.photo;
+    await db.put('files', file);
+    try { V.base.destroy(); } catch {}
+    V.base = await openDocument(file); PG.thumbs.clear();
+    await reopenDoc(); layout(); coverTiles();
+    // (its picture in the library too)
+    try { const thumb = await makeThumb(V.doc, { dark: true }); if (thumb) { V.score.thumb = thumb; V.score.thumbAt = Date.now(); V.score.thumbTitle = V.score.title; await db.put('scores', V.score); const m = scores.find((x) => x.id === V.score.id); if (m) Object.assign(m, { thumb, thumbAt: V.score.thumbAt, thumbTitle: V.score.thumbTitle }); } } catch {}
+  } finally { setCover.busy = false; }
+}
+window.__setCover = (cv) => setCover(cv);   // (tests)
 $$('#insTabs button').forEach((b) => b.addEventListener('click', () => insTab(b.dataset.v)));
 // put a new thing on the page in the middle of the screen, and choose it
 function addItems(items, select = true) {
+  try { finishTextBox(); } catch {}   // (words being typed are kept first)
   const entry = centreEntry(); if (!entry) return null;
   if (!V.inking) setInking(true);
   closeInkPops(); clearSelection();
@@ -6244,6 +6284,325 @@ async function editScale(entry, i) {
   L.setItems(after); pushUndo(L.key, before, after.slice()); makeSelection(entry, [i]);
 }
 $('#insScale').addEventListener('click', insertScale);
+// =====================================================================
+// Tables and charts (Insert › Elements) and the pieces of a thesis (Insert › Text): headings that go
+// into the contents, the contents themselves, page numbers that count, references in APA 7
+// =====================================================================
+const PTu = (pt) => (pt * 25.4) / 72 / 210;
+const BLK = { entry: null, bid: null, cell: null, undo: null, ov: null, ro: null };
+const blkItems = (entry, bid) => entry.layer.items.map((s, i) => [s, i]).filter(([s]) => s.bid === bid || s.blkOf === bid);
+const blkMain = (entry, bid) => { const r = entry.layer.items.findIndex((s) => s.bid === bid); return r; };
+function blkCount(kind) {
+  let n = 0; for (const p of V.pages || []) if (p.layer && p.layer.items) n += p.layer.items.filter((s) => s.t === 'shape' && s.k === kind && s.cap).length;
+  return n;
+}
+function capBox(txt, x, y, w, extra) {
+  return measureTextBox({ ...tbFromStyle('body', x, y, txt), x, y, w, ff: 'times', fs: PTu(11.5), b: 0, i: 0, c: '#141414', lh: 1.15, al: 'left', md: 1, ...extra });
+}
+// the captions sit just above a table (just below a chart), its note just under it
+function blkPlace(items, bid) {
+  const main = items.find((s) => s.bid === bid); if (!main) return items;
+  const top = main.y - main.h / 2, bot = main.y + main.h / 2, x = main.x - main.w / 2;
+  return items.map((s) => {
+    if (s.blkOf !== bid) return s;
+    if (s.role === 'cap' && main.k === 'table') return measureTextBox({ ...s, x, w: main.w, y: +(top - (s.h || 0.03) - 0.008).toFixed(5) });
+    if (s.role === 'cap') return measureTextBox({ ...s, x, w: main.w, y: +(bot + 0.01).toFixed(5) });
+    if (s.role === 'note') return measureTextBox({ ...s, x, w: main.w, y: +(bot + 0.008).toFixed(5) });
+    return s;
+  });
+}
+function insertBlock(kind) {
+  const entry = centreEntry(); if (!entry) return;
+  const bid = uid(), grp = 'g' + bid, w = 0.72, x = 0.5;
+  let main, caps = [];
+  if (kind === 'table') {
+    const tbl = newTable(), rowH = (PTu(11.5) * 1000 * ROW) / 1414, h = +(rowH * tbl.rows.length).toFixed(5);
+    main = { t: 'shape', k: 'table', bid, grp, tbl, x, y: 0.36, w, h, rot: 0, a: 1, cap: 1 };
+    const n = blkCount('table') + 1;
+    caps = [capBox(`*${tr('Table')} ${n}*\n_${tr('Title of the Table')}_`, x - w / 2, 0.2, w, { role: 'cap', blkOf: bid, grp, cap: 'tab' }), capBox(`_${tr('Note.')}_ ${tr('Where the numbers come from.')}`, x - w / 2, 0.5, w, { role: 'note', blkOf: bid, grp, fs: PTu(10) })];
+  } else {
+    const ch = newChart(), h = +((w * 1000 * 0.48) / 1414).toFixed(5);
+    main = { t: 'shape', k: 'chart', bid, grp, ch, x, y: 0.4, w, h, rot: 0, a: 1, cap: 1 };
+    const n = blkCount('chart') + 1;
+    caps = [capBox(`*${tr('Figure')} ${n}*\n_${tr('Title of the Figure')}_`, x - w / 2, 0.6, w, { role: 'cap', blkOf: bid, grp, cap: 'fig' })];
+  }
+  // (under what is already on the page, when there is room; otherwise in the middle)
+  { let low = 0.08; for (const q of entry.layer.items) { if (q.t === 'bg' || q.tocg || q.pn) continue; const bb = itemBounds(q); if (bb && isFinite(bb.y1) && bb.y1 < 0.97) low = Math.max(low, bb.y1); }
+    const need = main.h + 0.12, top = low + (main.k === 'table' ? 0.07 : 0.03);
+    main.y = +(top + need < 0.95 ? top + main.h / 2 : main.k === 'table' ? 0.36 : 0.4).toFixed(5); }
+  const items = blkPlace([main, ...caps], bid);
+  const e = addItems(items, false);
+  if (e) { markAuto(); setTimeout(() => openBlock(e, bid), 30); }
+}
+function markAuto() { if (V.file && V.file.kind === 'paper' && !V.file.auto) { V.file.auto = 1; db.put('files', V.file).catch(() => {}); } autoSoon(500); }
+$('#insTable').addEventListener('click', () => insertBlock('table'));
+$('#insChart').addEventListener('click', () => insertBlock('chart'));
+window.__insertBlock = insertBlock;   // (tests)
+// a change to the block (the table or chart and its captions), kept as one step for Undo when the
+// editor closes
+function blkChange(fn) {
+  const entry = BLK.entry; if (!entry) return;
+  const L = entry.layer, i = blkMain(entry, BLK.bid); if (i < 0) return closeBlock();
+  let items = L.items.slice(); const r = fn(items[i], items);
+  if (r && r.items) items = r.items; else if (r) items[i] = r;
+  items = blkPlace(items, BLK.bid);
+  L.setItems(items);
+  if (BLK.ov) blkOverlayPlace();
+}
+function openBlock(entry, bid) {
+  closeBlock(true); try { finishTextBox(); } catch {}
+  const i = blkMain(entry, bid); if (i < 0) return;
+  clearSelection(); closeInkPops();
+  if (!V.inking) setInking(true);
+  BLK.entry = entry; BLK.bid = bid; BLK.cell = null; BLK.undo = entry.layer.items.slice();
+  const pop = el('div', 'blk-pop'); pop.id = 'blkPop';
+  for (const t of ['pointerdown', 'pointerup', 'click', 'touchstart']) pop.addEventListener(t, (e) => e.stopPropagation());
+  document.body.append(pop); document.body.classList.add('blk-open');
+  blkRoom(entry);
+  if (entry.layer.items[i].k === 'table' && !entry.layer.items[i].rot) blkOverlay();
+  renderBlockPop();
+}
+// (the page made a little smaller while the editor is open, so the editor never covers it)
+function blkRoom(entry) {
+  const st = $('#stage'); if (!st) return;
+  st.style.transform = ''; const pr = entry.inner.getBoundingClientRect(), sr = st.getBoundingClientRect(), room = innerWidth - 292 - 30;
+  if (pr.right <= room) return;
+  const k = clamp((room - sr.left) / Math.max(1, pr.right - sr.left), 0.55, 1);
+  st.style.transformOrigin = '0 0'; st.style.transition = 'transform .22s'; st.style.transform = `scale(${k})`;
+}
+function closeBlock(quiet) {
+  const pop = $('#blkPop'); if (pop) pop.remove(); document.body.classList.remove('blk-open');
+  { const st = $('#stage'); if (st && st.style.transform) { st.style.transform = ''; setTimeout(() => { st.style.transition = ''; }, 260); } }
+  if (BLK.ov) { BLK.ov.remove(); BLK.ov = null; } if (BLK.ro) { BLK.ro.disconnect(); BLK.ro = null; }
+  const entry = BLK.entry, bid = BLK.bid;
+  HIDE_BLK.delete(bid);
+  if (entry) {
+    entry.layer.redraw && entry.layer.redraw();
+    if (BLK.undo && JSON.stringify(BLK.undo) !== JSON.stringify(entry.layer.items)) { pushUndo(entry.layer.key, BLK.undo, entry.layer.items.slice()); autoSoon(400); }
+  }
+  BLK.entry = null; BLK.bid = null; BLK.undo = null;
+  if (!quiet && entry) { const i = blkMain(entry, bid); if (i >= 0) { INK.tool = 'select'; syncInkBar(); makeSelection(entry, [i]); } }
+}
+window.__openBlock = (bid) => { const e = (V.pages || []).find((p) => p.layer && p.layer.items.some((s) => s.bid === bid)); if (e) openBlock(e, bid); };
+// the table's cells typed in right where they are on the page: words over the page in the same
+// place, size and look as the table drawn there (which is hidden meanwhile)
+function blkOverlay() {
+  const entry = BLK.entry, bid = BLK.bid;
+  HIDE_BLK.add(bid); entry.layer.redraw && entry.layer.redraw();
+  const ov = el('div', 'blk-ov'); BLK.ov = ov;
+  for (const t of ['pointerdown', 'pointerup', 'touchstart']) ov.addEventListener(t, (e) => e.stopPropagation());
+  entry.inner.append(ov);
+  BLK.ro = new ResizeObserver(() => blkOverlayPlace()); BLK.ro.observe(entry.inner);
+  blkOverlayBuild();
+}
+function blkOverlayBuild() {
+  const ov = BLK.ov, entry = BLK.entry; if (!ov) return;
+  const s = entry.layer.items[blkMain(entry, BLK.bid)]; if (!s) return;
+  const t = s.tbl; ov.textContent = '';
+  const tab = el('table', 'blk-T ' + t.look + (tableSerif(t.look) ? ' serif' : '')); const cg = el('colgroup');
+  for (const c of tableCols(t, 20)) { const col = el('col'); col.style.width = (c * 100) + '%'; cg.append(col); }
+  tab.append(cg);
+  t.rows.forEach((r, i) => {
+    const tr = el('tr');
+    r.forEach((c, j) => {
+      const td = el(i ? 'td' : 'th'); td.textContent = c; td.contentEditable = 'true'; td.spellcheck = false;
+      if (j > 0 && t.rows.slice(1).every((rr) => !String(rr[j] || '').trim() || isNum(rr[j])) && t.rows.slice(1).some((rr) => String(rr[j] || '').trim())) td.classList.add('n');
+      td.addEventListener('focus', () => { BLK.cell = [i, j]; renderBlockPop(); });
+      td.addEventListener('input', () => { const v = td.textContent; blkChange((m) => { const rows = m.tbl.rows.map((q) => q.slice()); rows[i][j] = v; return { ...m, tbl: { ...m.tbl, rows } }; }); });
+      td.addEventListener('blur', () => setTimeout(() => { if (BLK.ov && !BLK.ov.contains(document.activeElement)) blkOverlayBuild(); }, 0));
+      td.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); const nx = e.shiftKey ? [i, j - 1] : j + 1 < r.length ? [i, j + 1] : [i + 1, 0]; const c2 = ov.querySelectorAll('tr')[nx[0]]?.children[nx[1]]; if (c2) c2.focus(); else td.blur(); } });
+      tr.append(td);
+    });
+    tab.append(tr);
+  });
+  ov.append(tab);
+  const addR = el('button', 'blk-add r', '+'); addR.setAttribute('aria-label', 'Add a row');
+  const addC = el('button', 'blk-add c', '+'); addC.setAttribute('aria-label', 'Add a column');
+  addR.addEventListener('click', () => { blkRows((rows) => [...rows, rows[0].map(() => '')]); focusCell(-1, 0); });
+  addC.addEventListener('click', () => { blkRows((rows) => rows.map((q, k) => [...q, k ? '' : 'New'])); focusCell(0, -1); });
+  ov.append(addR, addC);
+  blkOverlayPlace();
+}
+function focusCell(i, j) { const trs = BLK.ov && BLK.ov.querySelectorAll('tr'); if (!trs) return; const tr = trs[i < 0 ? trs.length - 1 : i]; const c = tr && tr.children[j < 0 ? tr.children.length - 1 : j]; if (c) c.focus(); }
+// rows or columns added or taken away: the table keeps its top and the height of a row
+function blkRows(fn) {
+  blkChange((m) => { const rows = fn(m.tbl.rows.map((q) => q.slice())); const rh = m.h / m.tbl.rows.length, top = m.y - m.h / 2, h = +(rh * rows.length).toFixed(5); return { ...m, tbl: { ...m.tbl, rows }, h, y: +(top + h / 2).toFixed(5) }; });
+  BLK.cell = null; blkOverlayBuild(); renderBlockPop();
+}
+async function blkContinue() {
+  const entry = BLK.entry, bid = BLK.bid; if (!entry) return;
+  const m = entry.layer.items[blkMain(entry, bid)]; if (!m) return;
+  const rh = m.h / m.tbl.rows.length, top = m.y - m.h / 2;
+  const note = entry.layer.items.find((q) => q.blkOf === bid && q.role === 'note');
+  const fit = Math.max(2, Math.floor((0.94 - (note ? (note.h || 0.02) + 0.01 : 0) - top) / rh));
+  if (fit >= m.tbl.rows.length) return;
+  const head = m.tbl.rows[0], keep = m.tbl.rows.slice(0, fit), rest = m.tbl.rows.slice(fit);
+  // the next page (a new one, the same paper, when this is the last)
+  let next = (V.pages || []).find((p) => p.index === entry.index + 1);
+  if (!next) { toast(tr('Add a page after this one first.')); return; }
+  await next.layer.loaded;
+  blkRows(() => keep);
+  const nbid = uid(), grp = 'g' + nbid, cap = entry.layer.items.find((q) => q.blkOf === bid && q.role === 'cap');
+  const rows = [head.slice(), ...rest], h = +(rh * rows.length).toFixed(5);
+  const main2 = { ...m, bid: nbid, grp, tbl: { ...m.tbl, rows }, y: +(0.08 + 0.05 + h / 2).toFixed(5), h, cap: 0 };
+  const capTxt = cap ? String(cap.txt || '').split('\n')[0].replace(/\*$/, '') + ' (' + tr('continued') + ')*' : '';
+  const items2 = blkPlace([main2, ...(cap ? [{ ...cap, blkOf: nbid, grp, txt: capTxt, cap: undefined }] : [])], nbid);
+  const before = next.layer.items.slice(), after = [...before, ...items2];
+  next.layer.setItems(after); pushUndo(next.layer.key, before, after.slice());
+  closeBlock(true);
+  goTo(next.index, true);
+  inkHint(tr('The rest of the table is on the next page.'), 2400);
+}
+function blkOverlayPlace() {
+  const ov = BLK.ov, entry = BLK.entry; if (!ov || !entry) return;
+  const s = entry.layer.items[blkMain(entry, BLK.bid)]; if (!s) return;
+  ov.style.left = ((s.x - s.w / 2) * 100) + '%'; ov.style.top = ((s.y - s.h / 2) * 100) + '%';
+  ov.style.width = (s.w * 100) + '%'; ov.style.height = (s.h * 100) + '%';
+  const ph = entry.inner.offsetHeight || pageSize(entry.inner.getBoundingClientRect())[1], rowPx = (s.h * ph) / s.tbl.rows.length;
+  ov.style.setProperty('--fs', (rowPx / ROW) + 'px'); ov.style.setProperty('--rh', rowPx + 'px');
+  const tab = ov.querySelector('table'); if (tab) tab.className = 'blk-T ' + s.tbl.look + (tableSerif(s.tbl.look) ? ' serif' : '');
+}
+// the editor beside the page
+function renderBlockPop() {
+  const pop = $('#blkPop'), entry = BLK.entry; if (!pop || !entry) return;
+  const i = blkMain(entry, BLK.bid); if (i < 0) { closeBlock(true); return; }
+  const s = entry.layer.items[i], isT = s.k === 'table';
+  const grpOf = () => entry.layer.items.filter((q) => q.blkOf === BLK.bid);
+  pop.textContent = '';
+  const hd = el('div', 'blk-h'); hd.append(el('b', '', tr(isT ? 'Table' : 'Chart')));
+  const del = el('button', 'btn small blk-del', tr('Delete')); del.addEventListener('click', () => { const bid = BLK.bid; const before = BLK.undo; const after = entry.layer.items.filter((q) => q.bid !== bid && q.blkOf !== bid); BLK.undo = null; closeBlock(true); entry.layer.setItems(after); pushUndo(entry.layer.key, before, after.slice()); autoSoon(400); });
+  const done = el('button', 'btn small primary', tr('Done')); done.addEventListener('click', () => closeBlock());
+  hd.append(del, done); pop.append(hd);
+  const body = el('div', 'blk-b'); pop.append(body);
+  const sec = (t) => body.append(el('div', 'blk-sec', tr(t)));
+  const hint = (t) => body.append(el('p', 'hint', tr(t)));
+  const thumbs = (list, cur, icon, fn) => { const g = el('div', 'blk-thumbs'); for (const [k, n] of list) { const b = el('button', k === cur ? 'on' : ''); const ic = icon(k); if (typeof ic === 'string') b.insertAdjacentHTML('beforeend', ic); else b.append(ic); b.append(el('span', '', tr(n))); b.addEventListener('click', () => { fn(k); renderBlockPop(); }); g.append(b); } body.append(g); };
+  const toggle = (label, on, fn) => { const r = el('label', 'set-row'); r.append(el('span', '', tr(label))); const sw = el('span', 'switch'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!on; cb.addEventListener('change', () => { fn(cb.checked); renderBlockPop(); }); sw.append(cb, el('span')); r.append(sw); const box = el('div', 'set-rows'); box.append(r); body.append(box); };
+  const field = (label, val, ph, fn) => { body.append(el('div', 'blk-fl', tr(label))); const f = el('input', 'blk-fld'); f.value = val; f.placeholder = ph; f.addEventListener('input', () => fn(f.value)); body.append(f); return f; };
+  // the caption's words: its number line and its title (the number kept as it is)
+  const capOf = () => grpOf().find((q) => q.role === 'cap'), noteOf = () => grpOf().find((q) => q.role === 'note');
+  const capTitle = () => { const c = capOf(); if (!c) return ''; const ls = String(c.txt || '').split('\n'); return (ls[1] || '').replace(/^_|_$/g, ''); };
+  const setCap = (title) => blkChange((m, items) => ({ items: items.map((q) => (q.blkOf === BLK.bid && q.role === 'cap' ? { ...q, txt: String(q.txt || '').split('\n')[0] + '\n_' + title.replace(/_/g, '') + '_' } : q)) }));
+  const toggleCap = (on) => blkChange((m, items) => {
+    if (!on) return { items: items.filter((q) => !(q.blkOf === BLK.bid && (q.role === 'cap' || q.role === 'note'))).map((q) => (q.bid === BLK.bid ? { ...q, cap: 0 } : q)) };
+    const n = blkCount(m.k) + 1, isTab = m.k === 'table';
+    return { items: [...items.map((q) => (q.bid === BLK.bid ? { ...q, cap: 1 } : q)), capBox(isTab ? `*${tr('Table')} ${n}*\n_${tr('Title of the Table')}_` : `*${tr('Figure')} ${n}*\n_${tr('Title of the Figure')}_`, m.x - m.w / 2, m.y, m.w, { role: 'cap', blkOf: BLK.bid, grp: m.grp, cap: isTab ? 'tab' : 'fig' })] };
+  });
+  if (isT) {
+    const t = s.tbl;
+    sec('Look'); thumbs(TABLE_LOOKS, t.look, tableIcon, (k) => blkChange((m) => ({ ...m, tbl: { ...m.tbl, look: k } })));
+    if (BLK.cell) {
+      const [ci, cj] = BLK.cell; sec(ci === 0 ? 'Header row' : tr('Row {0} · column {1}').replace('{0}', ci).replace('{1}', cj + 1));
+      const ops = el('div', 'blk-ops'); const op = (label, fn) => { const b = el('button', '', tr(label)); b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('click', fn); ops.append(b); };
+      op('Row above', () => blkRows((rows) => { rows.splice(Math.max(1, ci), 0, rows[0].map(() => '')); return rows; }));
+      op('Row below', () => blkRows((rows) => { rows.splice(ci + 1, 0, rows[0].map(() => '')); return rows; }));
+      if (ci > 0 && t.rows.length > 2) op('Delete row', () => blkRows((rows) => { rows.splice(ci, 1); return rows; }));
+      if (t.rows[0].length > 2) op('Delete column', () => blkRows((rows) => rows.map((q) => { q.splice(cj, 1); return q; })));
+      body.append(ops);
+    }
+    sec('Label');
+    toggle('Number and title', !!capOf(), toggleCap);
+    if (capOf()) {
+      field('Title', capTitle(), 'Title of the Table', setCap);
+      toggle('Note underneath', !!noteOf(), (on) => blkChange((m, items) => (on ? { items: [...items, capBox(`_${tr('Note.')}_ ${tr('Where the numbers come from.')}`, m.x - m.w / 2, m.y, m.w, { role: 'note', blkOf: BLK.bid, grp: m.grp, fs: PTu(10) })] } : { items: items.filter((q) => !(q.blkOf === BLK.bid && q.role === 'note')) })));
+      if (noteOf()) field('Note', String(noteOf().txt || '').replace(/^_[^_]*_\s*/, ''), 'Where the numbers come from.', (v) => blkChange((m, items) => ({ items: items.map((q) => (q.blkOf === BLK.bid && q.role === 'note' ? { ...q, txt: `_${tr('Note.')}_ ` + v } : q)) })));
+    }
+    // (past the foot of the page: the rows that do not fit go on to the next page, under the same
+    // header, as "Table 1 (continued)")
+    { const bottom = Math.max(s.y + s.h / 2, ...grpOf().filter((q) => q.role === 'note').map((q) => q.y + (q.h || 0)));
+      if (bottom > 0.94 && t.rows.length > 2) { const b = el('button', 'btn small primary blk-cont', tr('Continue on the next page')); b.addEventListener('click', () => blkContinue()); body.append(el('p', 'hint blk-warn', tr('The table runs past the end of the page.')), b); } }
+    hint(s.rot ? 'Turn the table straight to type in its cells.' : 'Tap a cell on the page and type. The blue + add a row (below) or a column (right). Numbers line up on the right by themselves.');
+  } else {
+    const c = s.ch;
+    sec('Kind'); thumbs(CHART_KINDS, c.kind, chartIcon, (k) => blkChange((m) => ({ ...m, ch: { ...m.ch, kind: k } })));
+    sec('Colours');
+    const pals = el('div', 'blk-pals');
+    for (const [k, n] of CHART_COLOURS) { const b = el('button', k === c.col ? 'on' : ''); const dots = el('i'); for (const col of chartColours(k).slice(0, 4)) { const d = el('span'); d.style.background = col; dots.append(d); } b.append(dots, el('span', '', tr(n))); b.addEventListener('click', () => { blkChange((m) => ({ ...m, ch: { ...m.ch, col: k } })); renderBlockPop(); }); pals.append(b); }
+    body.append(pals);
+    sec('Numbers');
+    c.data.forEach((r, k) => {
+      const row = el('div', 'blk-drow'); const a = el('input'), v = el('input'), x = el('button', '', '×');
+      a.value = r[0]; v.value = r[1]; v.inputMode = 'decimal'; x.setAttribute('aria-label', 'Remove');
+      a.addEventListener('input', () => blkChange((m) => { const data = m.ch.data.map((q) => q.slice()); data[k][0] = a.value; return { ...m, ch: { ...m.ch, data } }; }));
+      v.addEventListener('input', () => blkChange((m) => { const data = m.ch.data.map((q) => q.slice()); data[k][1] = v.value; return { ...m, ch: { ...m.ch, data } }; }));
+      x.addEventListener('click', () => { if (c.data.length > 1) { blkChange((m) => ({ ...m, ch: { ...m.ch, data: m.ch.data.filter((_, q) => q !== k) } })); renderBlockPop(); } });
+      row.append(a, v, x); body.append(row);
+    });
+    const add = el('button', 'blk-link', '+ ' + tr('Add a row')); add.addEventListener('click', () => { blkChange((m) => ({ ...m, ch: { ...m.ch, data: [...m.ch.data, [tr('New'), '1']] } })); renderBlockPop(); }); body.append(add);
+    field('Unit', c.unit || '', 'hours, %, pupils…', (v) => blkChange((m) => ({ ...m, ch: { ...m.ch, unit: v } })));
+    sec('Label');
+    toggle('Figure number and caption', !!capOf(), toggleCap);
+    if (capOf()) field('Caption', capTitle(), 'Title of the Figure', setCap);
+  }
+}
+document.addEventListener('pointerdown', (e) => { if (BLK.entry && !e.target.closest('#blkPop, .blk-ov, .ask-back')) closeBlock(); }, true);
+// ---------- the pieces of a thesis ----------
+async function insertHeading() {
+  const lvl = await choose(tr('Heading'), [{ id: 1, title: tr('Chapter'), sub: tr('Level 1 · large') }, { id: 2, title: tr('Section'), sub: tr('Level 2') }, { id: 3, title: tr('Subsection'), sub: tr('Level 3 · italic') }]);
+  if (!lvl) return;
+  const txt = { 1: tr('Introduction'), 2: tr('A section'), 3: tr('A smaller part') }[lvl];
+  const it = measureTextBox({ ...tbFromStyle('body', 0.143, 0.12, txt), x: 0.143, y: 0.12, w: 0.738, ff: 'times', fs: PTu({ 1: 18, 2: 14, 3: 12 }[lvl]), b: 1, i: lvl === 3 ? 1 : 0, c: '#141414', lh: 1.3, al: 'left', hd: lvl });
+  const e = addItems([it]); markAuto();
+  if (e) { const i = e.layer.items.length - 1; setTimeout(() => { clearSelection(); startTextBox(e, null, i); }, 40); }
+}
+function insertContents() {
+  const it = measureTextBox({ ...tbFromStyle('body', 0.143, 0.085, 'Contents'), x: 0.143, y: 0.085, w: 0.738, ff: 'times', fs: PTu(18), b: 1, i: 0, c: '#141414', lh: 1.3, al: 'left', txt: tr('Contents'),
+    toc: { kind: 'contents', depth: 3, ff: 'times', fs: PTu(12), gap: 0.03, numW: 0.06, space: 0.012, indent: 0.04, leader: '#b8bcc6' } });
+  addItems([it]); markAuto();
+  inkHint(tr('The contents list the headings on the pages after this one, with their page numbers.'), 3200);
+}
+async function insertPageNumber() {
+  const how = await choose(tr('Page number'), [{ id: 'arabic', title: '1, 2, 3', sub: tr('From the Introduction on') }, { id: 'roman', title: 'i, ii, iii', sub: tr('For the pages before the first chapter') }]);
+  if (!how) return;
+  const it = measureTextBox({ ...tbFromStyle('body', 0.3, 0.945, ''), x: 0.3, y: 0.945, w: 0.4, ff: 'times', fs: PTu(11), b: 0, i: 0, c: '#444444', lh: 1.15, al: 'center', txt: '', pn: how });
+  addItems([it]); markAuto();
+  inkHint(tr('Put it on one page: the pages after it count on by themselves.'), 3000);
+}
+// references written out in APA 7 from what is filled in
+const REF_TYPES = [['book', 'Book'], ['article', 'Article'], ['chapter', 'Chapter'], ['score', 'Score'], ['rec', 'Recording'], ['web', 'Web page']];
+const REF_FIELDS = { book: [['au', 'Authors', 'Surname, A. A., & Surname, B. B.'], ['yr', 'Year', '2019'], ['ti', 'Title', 'Title of the book'], ['ed', 'Edition', '2nd ed.'], ['pub', 'Publisher', 'Publisher']], article: [['au', 'Authors', 'Surname, A. A.'], ['yr', 'Year', '2023'], ['ti', 'Title of the article', 'Title of the article'], ['jo', 'Journal', 'Journal of Music Studies'], ['vol', 'Volume (issue)', '41(2)'], ['pp', 'Pages', '115–138'], ['doi', 'DOI or address', 'https://doi.org/10.0000/000']], chapter: [['au', 'Authors', 'Surname, C. C.'], ['yr', 'Year', '2021'], ['ti', 'Chapter', 'Title of the chapter'], ['eds', 'Editors', 'D. D. Editor & E. E. Editor'], ['bk', 'Book', 'Title of the book'], ['pp', 'Pages', '45–67'], ['pub', 'Publisher', 'Publisher']], score: [['au', 'Composer', 'Composer, F. F.'], ['yr', 'Year of the edition', '2004'], ['ti', 'Work', 'Title of the work'], ['ed', 'Editor', 'G. G. Editor'], ['pub', 'Publisher', 'Publisher'], ['orig', 'First published', '1885']], rec: [['au', 'Performer', 'Performer, H. H.'], ['yr', 'Year', '2016'], ['ti', 'Album', 'Title of the album'], ['pub', 'Label', 'Label']], web: [['au', 'Author or organisation', 'Organisation Name'], ['yr', 'Date', '2024, March 5'], ['ti', 'Title of the page', 'Title of the page'], ['site', 'Site', 'Site Name'], ['url', 'Address', 'https://www.example.org']] };
+function refText(type, f) {
+  const g = (k) => String(f[k] || '').trim().replace(/[_*]/g, ''), it = (s) => (s ? '_' + s + '_' : ''), end = (s) => (s && !/[.?!]$/.test(s) ? s + '.' : s);
+  switch (type) {
+    case 'book': return `${end(g('au'))} (${g('yr')}). ${it(g('ti'))}${g('ed') ? ' (' + g('ed') + ')' : ''}. ${end(g('pub'))}`;
+    case 'article': { const m = /^(\d+)\s*(\(.+\))?$/.exec(g('vol')); return `${end(g('au'))} (${g('yr')}). ${end(g('ti'))} ${it(g('jo') + (g('vol') ? ', ' + (m ? m[1] : g('vol')) : ''))}${m && m[2] ? m[2] : ''}${g('pp') ? ', ' + g('pp') : ''}. ${g('doi')}`.trim(); }
+    case 'chapter': return `${end(g('au'))} (${g('yr')}). ${end(g('ti'))} In ${g('eds')} (Eds.), ${it(g('bk'))}${g('pp') ? ' (pp. ' + g('pp') + ')' : ''}. ${end(g('pub'))}`;
+    case 'score': return `${end(g('au'))} (${g('yr')}). ${it(g('ti'))}${g('ed') ? ' (' + g('ed') + ', Ed.)' : ''} [Score]. ${end(g('pub'))}${g('orig') ? ' (Original work published ' + g('orig') + ')' : ''}`;
+    case 'rec': return `${end(g('au'))} (${g('yr')}). ${it(g('ti'))} [Album]. ${end(g('pub'))}`;
+    case 'web': return `${end(g('au'))} (${g('yr')}). ${it(g('ti'))}. ${end(g('site'))} ${g('url')}`.trim();
+  }
+  return '';
+}
+function insertReference() {
+  const back = el('div', 'ask-back'), box = el('div', 'ask blk-ref'); box.setAttribute('role', 'dialog');
+  const R = { type: 'book', f: {} };
+  const draw = () => {
+    box.textContent = '';
+    box.append(el('p', 'ask-title', tr('Reference · APA 7')));
+    const chips = el('div', 'blk-chips'); for (const [k, n] of REF_TYPES) { const b = el('button', k === R.type ? 'on' : '', tr(n)); b.addEventListener('click', () => { R.type = k; R.f = {}; draw(); }); chips.append(b); } box.append(chips);
+    const pv = el('p', 'blk-refpv');
+    const show = () => { const t = refText(R.type, Object.fromEntries(REF_FIELDS[R.type].map(([k, , ph]) => [k, R.f[k] || ph]))); pv.innerHTML = t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/_([^_]+)_/g, '<i>$1</i>'); };
+    for (const [k, lab, ph] of REF_FIELDS[R.type]) { box.append(el('div', 'blk-fl', tr(lab))); const f = el('input', 'blk-fld'); f.placeholder = ph; f.value = R.f[k] || ''; f.addEventListener('input', () => { R.f[k] = f.value; show(); }); box.append(f); }
+    box.append(pv); show();
+    box.append(el('p', 'hint', tr('Stand puts it in APA 7 order, with the full stops, italics and hanging indent.')));
+    const row = el('div', 'ask-row'); const no = el('button', 'btn', tr('Cancel')), ok = el('button', 'btn primary', tr('Add to the page'));
+    no.addEventListener('click', () => back.remove());
+    ok.addEventListener('click', () => {
+      back.remove();
+      const txt = refText(R.type, Object.fromEntries(REF_FIELDS[R.type].map(([k, , ph]) => [k, R.f[k] || ph])));
+      addItems([measureTextBox({ ...tbFromStyle('body', 0.143, 0.2, txt), x: 0.143, y: 0.2, w: 0.738, ff: 'times', fs: PTu(12), b: 0, i: 0, c: '#141414', lh: 1.5, al: 'left', md: 1, hang: 0.0605, txt })]);
+    });
+    row.append(no, ok); box.append(row);
+  };
+  draw(); back.append(box); document.body.append(back);
+  back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+}
+$('#insHead').addEventListener('click', () => { closeInkPops(); insertHeading(); });
+$('#insToc').addEventListener('click', () => { closeInkPops(); insertContents(); });
+$('#insPn').addEventListener('click', () => { closeInkPops(); insertPageNumber(); });
+$('#insRef').addEventListener('click', () => { closeInkPops(); insertReference(); });
+window.__refText = refText;   // (tests)
+
 window.__insertScale = insertScale;   // (tests)
 // music stickers, drawn with the music font
 (function buildMusicStickers() {
@@ -8523,8 +8882,9 @@ function finishTextBox() {
   if (t.hit >= 0) { after = txt ? t.before.map((s, i) => (i === t.hit ? measureTextBox({ ...t.item, txt }) : s)) : t.before.filter((_, i) => i !== t.hit); idx = txt ? t.hit : -1; }
   // (a box opened and left as it was: no step to undo — the next undo takes back what was done before)
   if (t.hit >= 0 && txt && JSON.stringify(after[t.hit]) === JSON.stringify(t.before[t.hit])) { L.setItems(after); makeSelection(t.entry, [t.hit]); return; }
-  else if (txt) { after = [...t.before, measureTextBox({ ...t.item, txt })]; idx = after.length - 1; }
-  else { L.redraw(); return; }
+  // (a new box: added; an existing one changed: put back in its place, never a second copy of it)
+  else if (t.hit < 0 && txt) { after = [...t.before, measureTextBox({ ...t.item, txt })]; idx = after.length - 1; }
+  else if (t.hit < 0) { L.redraw(); return; }
   L.setItems(after); pushUndo(L.key, t.before, after.slice());
   // the box stays chosen, to move it or change its look
   if (idx >= 0) makeSelection(t.entry, [idx]);

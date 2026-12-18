@@ -183,6 +183,9 @@ function lsStart() {
   // (very long recordings: their own sound, as before; the copy for the sound system would be too big)
   if (ST.pcm.length > ST.sr * 60 * 15) { m.muted = false; return; }
   const ctx = lsGraph();
+  // (the sound system asleep — after a call, another app, the iPad locked: woken; if it stays asleep,
+  // the video's own sound is heard instead of none)
+  if (ctx.state !== 'running') { try { ctx.resume(); } catch {} if (ctx.state === 'closed') { m.muted = false; return; } setTimeout(() => { if (LS.src === src && ctx.state !== 'running' && !m.paused) { lsStop(); m.muted = false; } }, 600); }
   if (!LS.buf || LS.buf.sampleRate !== ST.sr || LS.bufFor !== ST.pcm) { LS.buf = ctx.createBuffer(1, Math.max(1, ST.pcm.length), ST.sr); LS.buf.copyToChannel(ST.pcm, 0); LS.bufFor = ST.pcm; }
   m.muted = true;
   const src = ctx.createBufferSource(); src.buffer = LS.buf; src.playbackRate.value = m.playbackRate || 1; src.connect(LS.level);
@@ -285,7 +288,7 @@ function stackLines() {
 // wider of the two, so bar 10 of one part stands right over bar 10 of the other, and the page moves
 // for both together. (Not when the bars differ in number: then each line goes its own way.)
 // (two lines set alike: the same way of moving, as many bars on screen, the same width and size)
-const sameSet = (a, b) => a.mode === b.mode && a.perView === b.perView && !!a.band === !!b.band && Math.abs((a.size ?? 1) - (b.size ?? 1)) < 0.005;
+const sameSet = (a, b) => togetherOn() && a.mode === b.mode && a.perView === b.perView && !!a.band === !!b.band && Math.abs((a.size ?? 1) - (b.size ?? 1)) < 0.005;
 function jointOf(o) {
   const ls = scoreLines(); if (ls.length !== 2 || !ls.includes(o)) return null;
   const [a, b] = ls, n = a.layout.bars.length;
@@ -321,7 +324,18 @@ function shownBars(o) {
 }
 // a change to a line's settings: that line only (each line has its own — the second line starts as a
 // copy of the first, then goes its own way)
-function sharedChange(o, fn) { fn(o); }
+// (two lines moving together — one system: the way of moving, the bars on screen, the full width and
+// the size are the same for both, and one red line runs through both; switched off, each its own)
+function togetherOn() {
+  // (a project from before: together when its two lines were already set alike)
+  if (ST.P.together === undefined) { const [a, b] = scoreLines(); if (!a || !b) return true; ST.P.together = ['mode', 'perView', 'band', 'size'].every((k) => a[k] === b[k]); }
+  return ST.P.together !== false;
+}
+const together = () => scoreLines().length === 2 && togetherOn();
+function sharedChange(o, fn, sys = false) { fn(o); if (sys && together()) for (const x of scoreLines()) if (x !== o) fn(x); }
+// (the size of a full-width line: the music made bigger or smaller as a whole — fewer or more bars
+// on screen — never squashed or stretched)
+const zoomOf = (o) => (o.band && o.mode === 'scroll' ? clamp((o.size || 0.96) / 0.96, 0.25, 2) : 1);
 // Bars in reading order: each system cut at its barlines; later systems without their clef.
 const s0Of = (sts) => sts[0];
 function stripLayout(A, W, H, canvas) {
@@ -3356,7 +3370,7 @@ function eqScale(o, W) {
   if (!sameSet(ls[0], ls[1])) return null;
   const hOf = (L) => { const hs = (L.segs || []).map((q) => q.h).sort((p, q) => p - q); return hs[hs.length >> 1] || L.height; };
   // (the height of a staff on the picture, for each line as it would be drawn alone)
-  const one = (x) => { const L = x.layout, [a, z] = shownBars(x), n = z - a + 1, w = Math.max(1, Math.min(L.width, L.bars[z].x1) - Math.max(0, L.bars[a].x0)), vw = Math.min(w, (w / n) * Math.max(1, x.perView)); return ((x.band ? W : W * x.size) / vw) * hOf(L); };
+  const one = (x) => { const L = x.layout, [a, z] = shownBars(x), n = z - a + 1, w = Math.max(1, Math.min(L.width, L.bars[z].x1) - Math.max(0, L.bars[a].x0)), vw = Math.min(w, (w / n) * Math.max(1, x.perView)); return ((x.band ? W * zoomOf(x) : W * x.size) / vw) * hOf(L); };
   const target = Math.min(one(ls[0]), one(ls[1]));
   return target / hOf(o.layout);
 }
@@ -3407,10 +3421,12 @@ function drawScore(g, W, H, o, t) {
     // (the bars kept by either line: from the first kept by one to the last kept by the other)
     const ls2 = scoreLines(), sa = Math.min(...ls2.map((x) => shownBars(x)[0])), sz = Math.max(...ls2.map((x) => shownBars(x)[1]));
     const J0 = J.cx[sa] ?? 0, J1 = sz >= 0 ? (J.cx[sz] ?? 0) + (J.cw[sz] ?? 0) : J.width, JW = Math.max(1, J1 - J0);
-    const per = Math.max(1, o.perView), vw = Math.min(JW, (JW / Math.max(1, sz - sa + 1)) * per);
+    const per = Math.max(1, o.perView), vw = Math.min(JW, (JW / Math.max(1, sz - sa + 1)) * per) / zoomOf(o);
     const smooth = J.viewAt(t);
     vx0 = softClamp(smooth - vw * (o.band ? 0.22 : 0.32), J0, Math.max(J0, J1 - vw), vw * 0.12); vx1 = vx0 + vw;
-    if (inShow) cursor = J.toCommon(o, posAt(o, t), cb);
+    // (the red line where the page is: it stays still while the music slides, and only moves at the
+    // start and the end, where the page stops)
+    if (inShow) cursor = smooth;
     else if (b > bz && bz === n - 1) cursor = J1 - 1;   // (at the end it stays on the last barline)
     paint(vx0, vx1, 1, cursor, null, 1, J);
     return;
@@ -3424,22 +3440,23 @@ function drawScore(g, W, H, o, t) {
     // (two lines: the music the same size in both — the line whose picture was taken larger shows
     // a little more of its bars, the other a little fewer — never one line big and one small)
     const eq = eqScale(o, W);
-    const vw = eq ? Math.max(avg * 0.5, (o.band ? W : W * o.size) / eq) : Math.min(Lw, avg * per);
+    const vw = eq ? Math.max(avg * 0.5, (o.band ? W * zoomOf(o) : W * o.size) / eq) / (o.band ? zoomOf(o) : 1) : Math.min(Lw, avg * per) / zoomOf(o);
     const pos = posAt(o, t), smooth = viewAt(o, t);
     // the score slides under a still line, like a film; at the very start and end the music stays
     // put and the line moves instead, so there is never paper without music (or an empty band)
     vx0 = softClamp(smooth - vw * (o.band ? 0.22 : 0.32), Lx0, Math.max(Lx0, Lx1 - vw), vw * 0.12);
     vx1 = vx0 + vw;
-    if (inShow) cursor = pos;
+    if (inShow) cursor = o.times ? smooth : pos;
   }
   paint(vx0, vx1, 1, cursor, null);
   function paint(vx0, vx1, alpha, cursor, fullW, inkA = 1, joint = null) {
+  if (cursor !== null) cursor = clamp(cursor, vx0 + (vx1 - vx0) * 0.004, vx1 - (vx1 - vx0) * 0.004);   // (never off the music at the very start or end)
   o._motion = { vx0, cursor };   // (where the page and the line are: for the tests)
   // (the music made bigger smoothly, never in squares)
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
   const vw = vx1 - vx0, vh = L.height, SK = st.k || 1;
   const band = !!o.band && o.mode === 'scroll';
-  const boxW0 = band ? W : W * o.size, scale = boxW0 / (fullW || vw), boxW = vw * scale, boxH = vh * scale * (joint ? joint.r(o) : 1) * (band ? o.size / 0.96 : 1);
+  const boxW0 = band ? W : W * o.size, scale = boxW0 / (fullW || vw), boxW = vw * scale, boxH = vh * scale * (joint ? joint.r(o) : 1);
   const pad = band ? Math.round(boxH * 0.06) : o.look === 'lines' ? 0 : Math.round(boxW * 0.025);
   const cx = band ? W / 2 : clamp(o.pos.x * W, boxW / 2 + pad, W - boxW / 2 - pad), cy = clamp(o.pos.y * H, boxH / 2 + pad, H - boxH / 2 - pad);
   const x = cx - boxW / 2, y = cy - boxH / 2;
@@ -3506,7 +3523,13 @@ function drawScore(g, W, H, o, t) {
     const cxp = x + (cursor - vx0) * scale;
     g.fillStyle = o.look === 'lines' ? (o.ink === '#000000' ? 'rgba(216,52,58,0.9)' : 'rgba(255,90,95,0.95)') : 'rgba(216,52,58,0.85)';
     const lw = Math.max(2, boxW * 0.003);
-    if (o.band) g.fillRect(cxp - lw / 2, y - boxH * 0.06, lw, boxH * 1.12); else g.fillRect(cxp - lw / 2, y + boxH * 0.12, lw, boxH * 0.76);
+    const t0 = o.band ? y - boxH * 0.06 : y + boxH * 0.12, t1 = o.band ? y + boxH * 1.06 : y + boxH * 0.88;
+    if (joint) {
+      // (two lines as one system: one red line from the top of the first to the bottom of the second)
+      const ls = scoreLines();
+      if (o === ls[0]) ST._jc = { x: cxp, y0: t0, y1: t1 };
+      else { const q = ST._jc; ST._jc = null; const a0 = q ? Math.min(q.y0, t0) : t0, a1 = q ? Math.max(q.y1, t1) : t1; g.fillRect(cxp - lw / 2, a0, lw, a1 - a0); }
+    } else g.fillRect(cxp - lw / 2, t0, lw, t1 - t0);
   }
   g.restore();
   }
@@ -4115,6 +4138,15 @@ function renderScoreTab(side) {
   side.append(el('h3', '', two ? 'Score: two lines' : 'Score'));
   // (two lines: which one these settings are for — each line has its own)
   if (two) side.append(seg(ls.map((x, i) => [x.id, i === 0 ? 'Line 1 (top)' : 'Line 2 (under)']), o.id, (v) => { ST.sel = { id: v }; renderSide(); frame(); }));
+  if (two) {
+    const tg = el('div', 'set-rows st-together');
+    tg.append(switchRow('Move together', 'One size and one red line for both', together(), (v) => change(() => {
+      ST.P.together = v;
+      if (v) for (const x of ls) if (x !== o) for (const k of ['mode', 'perView', 'band', 'size']) x[k] = o[k];
+      stackLines();
+    }, true)));
+    side.append(tg);
+  }
   side.append(el('p', 'hint', `${o.title} · ${o.layout.bars.length} bars`));
   // (each group in its own grey box; the switches and the line's tools as rows inside it)
   const look = sec('Look'), lk = stBox(look);
@@ -4130,16 +4162,16 @@ function renderScoreTab(side) {
   lk.append(slider('Opacity', Math.round((o.opacity ?? 1) * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.opacity = v / 100; }); })));
   side.append(look);
   const scr = sec('On screen'), sb = stBox(scr);
-  sb.append(seg([['scroll', 'Endless line'], ['lines', 'Line by line'], ['bars', 'Bars'], ['static', 'All']], o.mode, (v) => change(() => { sharedChange(o, (x) => { x.mode = v; }); stackLines(); }, true)));
+  sb.append(seg([['scroll', 'Endless line'], ['lines', 'Line by line'], ['bars', 'Bars'], ['static', 'All']], o.mode, (v) => change(() => { sharedChange(o, (x) => { x.mode = v; }, true); stackLines(); }, true)));
   sb.lastChild.classList.add('st-four');
-  if (o.mode !== 'static' && o.mode !== 'lines') sb.append(slider('Bars', o.perView, 1, Math.min(8, o.layout.bars.length), 1, (x) => String(x), (v) => change(() => { sharedChange(o, (x) => { x.perView = v; }); stackLines(); })));
+  if (o.mode !== 'static' && o.mode !== 'lines') sb.append(slider('Bars', o.perView, 1, Math.min(8, o.layout.bars.length), 1, (x) => String(x), (v) => change(() => { sharedChange(o, (x) => { x.perView = v; }, true); stackLines(); })));
   const sw = el('div', 'set-rows');
-  if (o.mode === 'scroll') sw.append(switchRow('Full width', 'Sliding under a still line', o.band, (v) => change(() => { sharedChange(o, (x) => { x.band = v; }); stackLines(); }, true)));
+  if (o.mode === 'scroll') sw.append(switchRow('Full width', 'Sliding under a still line', o.band, (v) => change(() => { sharedChange(o, (x) => { x.band = v; }, true); stackLines(); }, true)));
   sw.append(o.mode === 'scroll' ? switchRow('Show where you are', 'A red line', o.highlight !== false, (v) => change(() => { o.highlight = v; })) : switchRow('Light up the bar being played', '', o.highlight !== false, (v) => change(() => { o.highlight = v; })));
   sb.append(sw);
   side.append(scr);
   const place = sec('Place'), pb = stBox(place);
-  pb.append(slider('Size', Math.round(o.size * 100), 30, 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.size = v / 100; }); stackLines(); })));
+  pb.append(slider('Size', Math.round(o.size * 100), 30, o.band && o.mode === 'scroll' ? 150 : 100, 1, (x) => x + '%', (v) => change(() => { sharedChange(o, (x) => { x.size = v / 100; }, true); stackLines(); })));
   pb.append(seg([['0.16', 'Top'], ['0.5', 'Middle'], ['0.82', 'Bottom']], String((two ? ls[0] : o).pos.y), (v) => change(() => { (two ? ls[0] : o).pos = { x: 0.5, y: +v }; stackLines(); }, true)));
   pb.append(el('p', 'hint', 'Or drag the score on the picture.'));
   side.append(place);
@@ -5096,6 +5128,11 @@ async function exportVideo() {
     try { if (await exportNative()) return; }
     catch (err) { console.error(err); try { D.log && D.log('studio export (native): ' + (err && err.message)); } catch {} }
     if (ST.exportCancelled) { ST.exportCancelled = false; return; }
+    // (once more the same way, simpler: the old way, played and recorded, could come out without
+    // its sound on the iPad)
+    try { if (await exportNative({ noOver: true })) return; }
+    catch (err) { console.error(err); try { D.log && D.log('studio export (native, again): ' + (err && err.message)); } catch {} }
+    if (ST.exportCancelled) { ST.exportCancelled = false; return; }
     // (if it could not be made that way, it is made the old way: played once and recorded)
   }
   return exportRealtime();
@@ -5121,7 +5158,7 @@ async function exportRealtime() {
     const room = ROOMS[ST.P.sound.room];
     if (room) { const conv = ctx.createConvolver(); conv.buffer = makeImpulse(ctx, room); const wet = ctx.createGain(); wet.gain.value = (ST.P.sound.wet ?? 0.18) * 0.9; level.connect(conv).connect(wet).connect(dest); }
   } else if (ST.take.kind === 'video') {
-    try { mediaSrc = ctx.createMediaElementSource(ST.media); mediaSrc.connect(dest); mediaSrc.connect(ctx.destination); } catch { /* no sound */ }
+    try { /* (a video's sound can be taken only once: kept for the next video made) */ mediaSrc = ST.media._src && ST.media._src.context === ctx ? ST.media._src : (ST.media._src = ctx.createMediaElementSource(ST.media)); try { mediaSrc.disconnect(); } catch {} mediaSrc.connect(dest); mediaSrc.connect(ctx.destination); } catch { /* no sound */ }
   }
   const stream = canvas.captureStream(30);
   for (const t of dest.stream.getAudioTracks()) stream.addTrack(t);
@@ -5163,7 +5200,7 @@ async function exportRealtime() {
   await done;
   ST.media.pause(); ST.media.muted = false; ST.exporting = false;
   if (src) try { src.stop(); } catch {}
-  if (mediaSrc) try { mediaSrc.disconnect(); } catch {}
+  if (mediaSrc) try { mediaSrc.disconnect(); mediaSrc.connect(ctx.destination); } catch {}   // (the video heard again in Studio)
   busy(null);
   if (cancelled) { D.toast('Export cancelled.'); return; }
   const blob = new Blob(chunks, { type: (type || 'video/mp4').split(';')[0] });
@@ -5319,6 +5356,10 @@ async function exportNative({ share = true, noOver = false } = {}) {
       busy('Making the video…', 'Making the sound.', 0.01);
       await outUpload(id, 'wav', await studioSound(a, b));
       audio = 'wav';
+    } else if (isVideo && srcInfo && srcInfo.hasAudio) {
+      // (a room chosen but no sound of the recording kept to make it with: the video's own sound, as
+      // it is — never a film without sound)
+      audio = 'src';
     }
     if (cancelled) return false;
     // Over the original video itself: only what Studio draws over it is made here (see-through), and

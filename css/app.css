@@ -1572,6 +1572,13 @@ body.lib-dragging .card:not(.folder) { opacity: .55; }
 .ins-layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .ins-layout { display: flex; flex-direction: column; gap: 5px; align-items: center; font: 600 12px var(--font); color: var(--muted); }
 .ins-layout canvas { width: 100%; aspect-ratio: 200 / 283; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.18); background: #fff; }
+.ins-cover-cats { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 10px; scrollbar-width: none; }
+.ins-cover-cats button { flex: none; padding: 7px 12px; border-radius: 999px; background: var(--chip, #eef0f6); font-size: 13.5px; color: #5d6478; border: 0; }
+.ins-cover-cats button.on { background: #141824; color: #fff; }
+.ins-covers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 6px; }
+.ins-covers button { padding: 0; border: 2px solid transparent; border-radius: 10px; background: none; overflow: hidden; line-height: 0; }
+.ins-covers button.on { border-color: var(--accent, #1f3a8f); }
+.ins-covers canvas { width: 100%; height: auto; aspect-ratio: 200 / 283; display: block; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
 .ins-bgs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
 .ins-bg { aspect-ratio: 1 / 1.3; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
 #insPats button { font-size: 12px; }
@@ -2840,6 +2847,7 @@ body:not(.phone) .dock .media-pill { flex: 1 1 280px; max-width: 660px; }
 /* ---------- engraved scales: the button in Elements and the chooser ---------- */
 .insert-pop .ins-scale { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; margin-bottom: 10px; border-radius: 14px; background: var(--sunk); text-align: left; }
 .ins-scale-art { font: 34px/1 Bravura, serif; width: 34px; height: 44px; display: grid; place-items: center; overflow: hidden; color: var(--ink); padding-top: 18px; box-sizing: border-box; }
+.ins-blk-art { font: inherit; padding-top: 0; color: var(--ink); }
 .ins-scale-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ins-scale-t b { font: 600 14px var(--font); }
 .ins-scale-t small { font-size: 12px; color: var(--muted); }
@@ -3838,3 +3846,49 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 @media (prefers-reduced-motion: reduce) { .tp-stk i { transition: none; } }
 .tp-more { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center; }
 .tp-more svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+/* ---------- tables and charts: the editor beside the page, and the cells typed in on the page ---------- */
+.blk-pop { position: fixed; right: max(14px, env(safe-area-inset-right)); top: calc(var(--topbar-h, 64px) + 14px); width: 292px; max-height: calc(100vh - 120px); z-index: 60; background: color-mix(in srgb, var(--panel, #fff) 97%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 22px; box-shadow: 0 12px 40px rgba(20,30,60,.16), 0 0 0 1px rgba(20,30,60,.05); display: flex; flex-direction: column; overflow: hidden; }
+.blk-h { display: flex; align-items: center; gap: 8px; padding: 14px 14px 8px 18px; }
+.blk-h b { flex: 1; font: 600 17px Georgia, "Iowan Old Style", serif; }
+.blk-h .blk-del { color: #b4232b; }
+.blk-b { overflow: auto; padding: 0 16px 16px; -webkit-overflow-scrolling: touch; }
+.blk-sec { font-size: 11px; letter-spacing: .08em; color: var(--muted); font-weight: 600; margin: 14px 0 7px; text-transform: uppercase; }
+.blk-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.blk-thumbs button { border-radius: 12px; background: var(--sunk); padding: 7px 4px 6px; font-size: 11.5px; font-weight: 500; color: var(--muted); border: 1.5px solid transparent; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.blk-thumbs button canvas { width: 54px; height: 30px; }
+.blk-thumbs button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 8%, var(--sunk)); }
+.blk-pals { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.blk-pals button { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--sunk); font-size: 12.5px; font-weight: 500; border: 1.5px solid transparent; }
+.blk-pals button.on { border-color: var(--accent); }
+.blk-pals i { display: flex; } .blk-pals i span { width: 11px; height: 11px; border-radius: 50%; margin-right: -3px; box-shadow: 0 0 0 1.5px #fff; }
+.blk-ops { display: flex; gap: 6px; flex-wrap: wrap; } .blk-ops button { padding: 6px 10px; border-radius: 9px; background: var(--sunk); font-size: 12.5px; font-weight: 500; }
+.blk-fl { font-size: 11.5px; color: var(--muted); margin: 8px 2px 3px; }
+.blk-fld { display: block; width: 100%; box-sizing: border-box; border: 0; background: var(--sunk); border-radius: 10px; padding: 8px 10px; font: 15px var(--font); color: var(--ink); }
+.blk-drow { display: flex; gap: 6px; align-items: center; margin-bottom: 5px; }
+.blk-drow input { border: 0; background: var(--sunk); border-radius: 9px; padding: 7px 9px; font: 15px var(--font); color: var(--ink); min-width: 0; }
+.blk-drow input:first-child { flex: 1; } .blk-drow input:nth-child(2) { width: 68px; text-align: right; }
+.blk-drow button { width: 28px; height: 28px; border-radius: 50%; color: var(--muted); font-size: 17px; }
+.blk-link { color: var(--accent); font-weight: 600; font-size: 13.5px; padding: 6px 0; }
+.blk-pop .set-rows { margin: 0; }
+.blk-pop .hint { font-size: 12.5px; margin: 10px 0 0; }
+.blk-ov { position: absolute; z-index: 6; box-sizing: border-box; }
+.blk-T { width: 100%; height: 100%; border-collapse: collapse; table-layout: fixed; font: 400 calc(var(--fs) * .9) "Inter", -apple-system, "Helvetica Neue", Arial, sans-serif; color: #161616; }
+.blk-T.serif { font: 400 var(--fs) "Times New Roman", Times, Georgia, serif; }
+.blk-T th, .blk-T td { height: var(--rh); padding: 0 calc(var(--fs) * .55); text-align: left; white-space: nowrap; overflow: hidden; outline: none; vertical-align: middle; box-sizing: border-box; line-height: 1; }
+.blk-T th { font-weight: 700; }
+.blk-T .n { text-align: right; font-variant-numeric: tabular-nums; }
+.blk-T th:focus, .blk-T td:focus { background: rgba(46,100,230,.08); box-shadow: inset 0 0 0 1.5px rgba(46,100,230,.6); }
+.blk-T.apa { border-top: calc(var(--fs) * .085) solid #161616; border-bottom: calc(var(--fs) * .085) solid #161616; } .blk-T.apa th { border-bottom: calc(var(--fs) * .05) solid #161616; }
+.blk-T.lined th { border-bottom: calc(var(--fs) * .085) solid #161616; } .blk-T.lined td { border-bottom: 1px solid #d4d7de; }
+.blk-T.band th { font-weight: 600; color: #2a3550; border-bottom: calc(var(--fs) * .085) solid #2a3550; } .blk-T.band tr:nth-child(odd):not(:first-child) td { background: #f2f4f8; }
+.blk-T.box td, .blk-T.box th { border: 1px solid #8a909c; } .blk-T.box th { background: #f4f5f7; }
+.blk-T.accent th { background: #24365e; color: #fff; font-weight: 600; } .blk-T.accent td { border-bottom: 1px solid #e0e3eb; }
+.blk-T.mini th { color: #7a7f8c; font-weight: 600; font-size: .82em; text-transform: uppercase; } .blk-T.mini tr:nth-child(2) td { border-top: 1px solid #161616; } .blk-T.mini tr:nth-child(n+3) td { border-top: 1px solid #e6e8ed; }
+.blk-add { position: absolute; width: 26px; height: 26px; border-radius: 50%; background: #2e64e6; color: #fff; font: 600 18px/26px var(--font); text-align: center; padding: 0; box-shadow: 0 2px 6px rgba(46,100,230,.35); }
+.blk-add.r { left: 50%; margin-left: -13px; bottom: -36px; } .blk-add.c { right: -36px; top: 50%; margin-top: -13px; }
+.blk-ref { max-width: 460px; width: calc(100vw - 40px); max-height: 86vh; overflow: auto; text-align: left; }
+.blk-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.blk-chips button { padding: 6px 11px; border-radius: 999px; background: var(--sunk); font-size: 13px; font-weight: 500; color: var(--muted); }
+.blk-chips button.on { background: var(--accent); color: #fff; }
+.blk-refpv { font: 16px/1.5 "Times New Roman", Times, serif; padding: 10px 12px 10px 48px; text-indent: -36px; background: #fff; color: #161616; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line, rgba(0,0,0,.08)); margin: 12px 0 0; }

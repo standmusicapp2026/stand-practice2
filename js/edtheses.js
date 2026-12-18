@@ -68,11 +68,11 @@ export function thesisSets(H) {
   // ---------- what every thesis says, in its own words ----------
   const C = {
     uni: 'University Name', school: 'School of Music', dept: 'Department of Performance',
-    title: 'Singing on the Cello', sub: 'Vocal models in the teaching of phrasing, from the nineteenth century to today',
+    title: 'Title of the Thesis', sub: 'A subtitle that says, in a few words, what the thesis is about',
     degree: 'Master of Arts in Music Performance', who: 'Your Name', sid: 'Student number 00000000',
     sup: 'Prof. Dr. Name Surname', sup2: 'Dr. Name Surname', when: 'City, June 2027',
   };
-  const absText = 'In one paragraph of 150 to 300 words, say what the thesis asks, why it matters, how you went about it, what you found and what it means. The abstract is read before anything else, often on its own, so it must make sense without the thesis beside it: no references, no abbreviations left unexplained. For example: this thesis asks how cello teachers have used singing as a model for phrasing. Treatises and methods from 1840 to 1960 were read for what they say about the voice, and twelve teachers were interviewed about their teaching today. The writings point again and again to breath, words and the shape of a sung line; the teachers use the same images, but rarely know where they come from. The thesis proposes four exercises that bring the singer’s phrase back into the lesson, and tests them with six students.';
+  const absText = 'In one paragraph of 150 to 300 words, say what the thesis asks, why it matters, how you went about it, what you found and what it means. The abstract is read before anything else, often on its own, so it must make sense without the thesis beside it: no references, no abbreviations left unexplained. Write it last, when the rest is done: the question in one sentence, the sources and the method in one or two, the main findings in two or three, and what they mean in the last.';
   const refsAPA = [
     'Surname, A. A. (2019). _Title of the book in italic, in sentence case: And its subtitle_ (2nd ed.). Publisher.',
     'Surname, A. A., & Surname, B. B. (2023). Title of the article in sentence case. _Title of the Journal in Title Case, 41_(2), 115–138. https://doi.org/10.0000/00000000',
@@ -111,7 +111,7 @@ export function thesisSets(H) {
       P0('I agree that the thesis may be checked for plagiarism by electronic means, and that a copy may be kept in the library of the university.'), 0.09,
       ['City, date'], 0.07, ['……………………………………………\nSignature']]).items, num(2, true)];
     const abs = [paper(), ...col(TOP, [FH('Abstract'), P0(absText), 0.012,
-      ['*Keywords:* cello, phrasing, singing, pedagogy, performance practice', { md: 1 }]]).items, num(0, true)];
+      ['*Keywords:* keyword one, keyword two, keyword three, keyword four', { md: 1 }]]).items, num(0, true)];
     const abs2 = [paper(), ...col(TOP, [FH('Resumo'),
       P0('Many universities ask for the abstract in a second language too — the language of the country, or English when the thesis is written in another language. It says the same as the abstract, in the same length; write it here and give it the title of that language: Resumo, Résumé, Zusammenfassung, Riassunto.'), 0.012,
       ['*Palavras-chave:* violoncelo, fraseado, canto, pedagogia, prática interpretativa', { md: 1 }]]).items, num(0, true)];
@@ -128,53 +128,53 @@ export function thesisSets(H) {
     // (the chapter's number above its title; the contents give both: "1  Introduction")
     const chap = (n, name) => [['Chapter ' + n, { fs: PT(12), caps: 1, ls: 0.12, c: S.soft, after: 0.006 }], [name, { ff: S.head, b: 1, fs: PT(22), lh: 1.2, hd: 1, hdNum: String(n), after: 0.034 }]];
     const ch1 = [paper(), ...col(0.16, [...chap(1, 'Introduction'),
-      P0('The first chapter leads the reader into the subject. Begin with what is known, then what is not: the gap the thesis fills. Cello teachers have long asked their students to “sing” on the instrument, yet what they mean by it has hardly been studied. This thesis follows the image of the singing voice through the history of cello teaching, and asks what it can still offer a student today.'),
+      P0('The first chapter leads the reader into the subject. Begin with what is known, then what is not: the gap the thesis fills. Then say in a sentence or two what this thesis does about it, and why it matters to the people in your field.'),
       H2('1.1  Background'),
-      P0('Give the context the reader needs, and no more: the history, the people, the earlier work that the question rests on. Cite each source by its author and year, as APA 7 asks (Surname, 2019), and give the page when you quote: the voice was called “the model of every instrument” (Surname & Surname, 2023, p. 117).'),
+      P0('Give the context the reader needs, and no more: the history, the people, the earlier work that the question rests on. Cite each source by its author and year, as APA 7 asks (Surname, 2019), and give the page when you quote: a short quotation looks “like this, in quotation marks” (Surname & Surname, 2023, p. 117).'),
       H2('1.2  Research questions'),
       P0('State the questions the thesis answers, as questions, numbered if there are several:'),
-      ['(1) How do the cello treatises of 1840–1960 describe the voice as a model for phrasing?\n(2) How do teachers use singing in their lessons today?\n(3) Which exercises can bring the singer’s phrase into the cello lesson?', { x: L + 1.25 * CM_W, w: W - 1.25 * CM_W, after: 0.008 }]]).items, num(1, false)];
+      ['(1) The first research question, as one clear sentence?\n(2) The second research question?\n(3) The third research question, if there is one?', { x: L + 1.25 * CM_W, w: W - 1.25 * CM_W, after: 0.008 }]]).items, num(1, false)];
     const ch1b = [paper(), ...run('Chapter 1 · Introduction'), ...col(TOP + 0.01, [H2('1.3  Method and sources'),
-      P0('Say in brief how the questions were answered — the full method has a chapter of its own — and which sources were used: treatises, methods, recordings, interviews.'),
+      P0('Say in brief how the questions were answered — the full method has a chapter of its own — and which sources were used: books, articles, scores, recordings, interviews.'),
       H2('1.4  Structure of the thesis'),
-      P0('End the introduction with a map of what follows, a sentence or two for each chapter. Chapter 2 reviews what has been written on the voice as a model for instrumentalists. Chapter 3 describes the sources and the interviews. Chapter 4 presents what they show, and Chapter 5 discusses it, proposes four exercises and draws the thesis together.'),
+      P0('End the introduction with a map of what follows, a sentence or two for each chapter. Chapter 2 reviews what has been written on the subject. Chapter 3 describes the sources and the method. Chapter 4 presents the findings, and Chapter 5 discusses them and draws the thesis together.'),
       P('Keep the introduction to a tenth of the thesis or less. Write it last: only then do you know exactly what the thesis does.')]).items, num(0, false)];
     const ch2 = [paper(), ...col(0.16, [...chap(2, 'Literature Review'),
       P0('A literature review is not a list of summaries. Group the sources by the questions they answer, show where they agree and where they do not, and lead the reader to the gap that your thesis fills.'),
-      H2('2.1  The voice in nineteenth-century treatises'),
+      H2('2.1  The first theme of the literature'),
       P0('Report what each author argues, in your own words, and cite them. When a quotation runs to 40 words or more, set it as a block, indented, without quotation marks, with its citation after the final full stop:'),
-      block('The pupil who would phrase well must first learn to breathe as a singer breathes, for the bow is to the cellist what the breath is to the singer: it begins the phrase, carries it, and gives it its end. Without that breath the notes may be right, but the music is not there. (Surname, 2019, p. 54)'),
+      block('A quotation of forty words or more is set apart like this: on a new line, indented from the left, without quotation marks, and with the source and page after the full stop at its end. Use it only when the exact words matter, and say in your own text why they do. (Surname, 2019, p. 54)'),
       H2('2.2  Twentieth-century methods'),
       P0('Compare the later methods with the earlier ones. Two or more sources making the same point are cited together, in alphabetical order, separated by a semicolon (Surname, 2021; Surname & Surname, 2023).'),
-      H3('2.2.1  The influence of the voice teachers'),
+      H3('2.2.1  A narrower question within it'),
       P0('A third level of heading is used only when a section has parts of its own.')]).items, num(0, false)];
     const ch3a = col(0.16, [...chap(3, 'Method'),
       P0('Describe what you did so exactly that another researcher could do it again, and why you did it that way.'),
       H2('3.1  Sources'),
-      P0('Twenty-four treatises and methods were read in their first editions where these could be found (Table 3.1). Each passage on the voice, the breath or singing was copied out and coded.')]);
-    const t31 = table(ch3a.y + 0.012, '*Table 3.1*\n_Treatises and Methods Read, by Period_', [0.4, 0.2, 0.2, 0.2], [['Period', 'Treatises', 'Methods', 'Passages'], ['1840–1879', '4', '3', '38'], ['1880–1919', '5', '4', '52'], ['1920–1960', '3', '5', '41'], ['Total', '12', '12', '131']], '_Note._ A treatise explains how to play; a method teaches it through exercises. Passages: those on the voice, breath or singing.');
+      P0('Say which sources were used, how they were found and how they were read (Table 3.1), so that someone else could do the same.')]);
+    const t31 = table(ch3a.y + 0.012, '*Table 3.1*\n_Sources Used, by Period_', [0.4, 0.2, 0.2, 0.2], [['Period', 'Books', 'Articles', 'Passages'], ['1900–1949', '4', '3', '38'], ['1950–1999', '5', '4', '52'], ['2000–2025', '3', '5', '41'], ['Total', '12', '12', '131']], '_Note._ Explain here anything in the table a reader might not understand at once.');
     const ch3 = [paper(), ...ch3a.items, ...t31.items, ...col(t31.y, [H2('3.2  Interviews'),
-      P0('Twelve teachers were interviewed for 40 to 60 minutes each. Say how they were chosen, what they were asked (Appendix A), how the interviews were recorded and analysed, and that they agreed to take part.')]).items, num(0, false)];
+      P0('If people were interviewed, say how many and for how long, how they were chosen, what they were asked (Appendix A), how the interviews were recorded and analysed, and that they agreed to take part.')]).items, num(0, false)];
     const ch4a = col(0.16, [...chap(4, 'Results'),
       P0('Present what you found, in the order of your questions, without discussing it yet. Refer to every table and figure in the text before it appears (Figure 4.1).'),
-      H2('4.1  The voice in the treatises')]);
-    const f41 = figure(ch4a.y + 0.006, 0.17, '*Figure 4.1*\n_Passages on the Voice per Treatise, 1840–1960_');
-    const ch4 = [paper(), ...ch4a.items, ...f41.items, ...col(f41.y, [P0('The image of the singer appears in every period, but its meaning changes: first the breath, then the words, then the shape of the line.'),
-      H2('4.2  The voice in today’s lessons'),
-      P0('Report what the teachers said, with short quotations that speak for the others. Name no one: call them Teacher A, Teacher B.')]).items, num(0, false)];
+      H2('4.1  What the sources show')]);
+    const f41 = figure(ch4a.y + 0.006, 0.17, '*Figure 4.1*\n_Title of the Figure, in Italics and Title Case_');
+    const ch4 = [paper(), ...ch4a.items, ...f41.items, ...col(f41.y, [P0('Describe what the figure shows in a sentence or two; the reader should not have to work it out alone.'),
+      H2('4.2  What the interviews show'),
+      P0('Report what the people said, with short quotations that speak for the others. Name no one: call them Participant A, Participant B.')]).items, num(0, false)];
     const ch5 = [paper(), ...col(0.16, [...chap(5, 'Discussion and Conclusion'),
       P0('Answer the research questions one by one, and say what your findings mean in the light of the literature of Chapter 2: where they confirm it, where they go further, where they disagree.'),
       H2('5.1  Four exercises'),
       P0('Present what the thesis proposes, with the reasons for each part of it.'),
       H2('5.2  Limitations'),
-      P0('Say honestly what the study could not show: twelve teachers in one country cannot speak for all; the treatises are those that could be found.'),
+      P0('Say honestly what the study could not show: a small group cannot speak for everyone; the sources are those that could be found.'),
       H2('5.3  Conclusion'),
       P0('End with the answer to the main question in a few sentences, what it means for teachers and students, and what a next study might do. Bring in nothing new.')]).items, num(0, false)];
     const refs = [paper(), ...col(TOP, [['References', { ff: S.head, b: 1, fs: PT(18), lh: 1.3, hd: 1, after: 0.02 }], ...refsAPA.map(ref), 0.012,
       ['In alphabetical order of the first author’s surname, each entry with a hanging indent of 1.27 cm. Give the DOI of an article whenever it has one.', { i: 1, fs: PT(10.5), lh: SINGLE, c: S.soft }]]).items, num(0, false)];
     const appA = [paper(), ...col(0.16, [['Appendix A', { fs: PT(12), caps: 1, ls: 0.12, c: S.soft, after: 0.004 }], ['Interview Questions', { ff: S.head, b: 1, fs: PT(22), lh: 1.2, hd: 1, hdNum: 'Appendix A', after: 0.034 }],
       P0('An appendix holds what supports the thesis but would interrupt it: the questions of an interview, transcriptions, long tables, letters of consent. Number appendices A, B, C, refer to each in the text, and list them in the contents.'),
-      ['1. How did you learn to phrase, and from whom?\n2. Do you ask your students to sing? When, and how?\n3. Which singers do you listen to, or ask your students to hear?\n4. What does a “singing” tone mean to you?', { after: 0.01 }]]).items, num(0, false)];
+      ['1. The first question, as it was asked\n2. The second question\n3. The third question\n4. The fourth question', { after: 0.01 }]]).items, num(0, false)];
     return [cover, title, decl, abs, abs2, ack, contents, lists, abbr, ch1, ch1b, ch2, ch3, ch4, ch5, refs, appA];
   };
 
@@ -199,7 +199,7 @@ export function thesisSets(H) {
       ['submitted to the ' + C.school + ' of ' + C.uni + '\nin fulfilment of the requirements for the degree of\nDoctor of Musical Arts', { al: 'center' }], 0.05,
       [C.who, { al: 'center', b: 1, fs: PT(14) }], [C.sid, { al: 'center' }], 0.07,
       ['Supervisor: ' + C.sup + '\nCo-supervisor: ' + C.sup2 + '\nExternal examiner: Prof. Name Surname', { al: 'center' }], 0.08, [C.when, { al: 'center' }]]).items];
-    const abs = [paper(), ...col(TOP, [FH('Abstract'), P0(absText), 0.012, ['*Keywords:* cello, phrasing, singing, pedagogy, performance practice', { md: 1 }], 0.03,
+    const abs = [paper(), ...col(TOP, [FH('Abstract'), P0(absText), 0.012, ['*Keywords:* keyword one, keyword two, keyword three, keyword four', { md: 1 }], 0.03,
       FH('Declaration', { fs: PT(14) }),
       P0('I declare that this thesis is my own work, that it contains no material previously submitted for a degree at this or any other university, and that every source used is acknowledged.'), 0.04, ['Signed ……………………………     Date ………………']]).items, num(2, true)];
     const contents = [paper(), tx(L, TOP, W, 'Contents', { ff: 'inter', b: 1, fs: PT(20), lh: 1.3, c: A, toc: { kind: 'contents', depth: 3, ff: 'times', fs: PT(11.5), gap: 0.03, numW: 0.065, space: 0.014, indent: 0.035, cTop: A } }), num(0, true)];
@@ -212,16 +212,16 @@ export function thesisSets(H) {
         H2('1.2  Research questions'), P0('State the main question and the questions under it. Say what the thesis does not cover, and why.'),
         H2('1.3  Structure of the thesis'), P0('A sentence or two for each chapter that follows.')]).items, num(1, false)];
     const ch2 = [...opener(2, 'Sources and Method', 'Describe the sources and the way they were studied, so that another researcher could follow every step.'),
-      ...col(0.42, [H2('2.1  The treatises'), P0('Which ones, in which editions, found where.'), H3('2.1.1  Selection'), P0('The rules by which a source was kept or left out.'), H3('2.1.2  Coding'), P0('How each passage was read and classed.')]).items];
-    const t21 = table(0.69, '*Table 2.1*\n_Interviews, by Teacher’s Years of Experience_', [0.4, 0.2, 0.2, 0.2], [['Experience', 'Teachers', 'Women', 'Minutes'], ['5–14 years', '4', '2', '186'], ['15–29 years', '5', '3', '241'], ['30 years or more', '3', '1', '157']]);
+      ...col(0.42, [H2('2.1  The sources'), P0('Which ones, in which editions, found where.'), H3('2.1.1  Selection'), P0('The rules by which a source was kept or left out.'), H3('2.1.2  Coding'), P0('How each passage was read and classed.')]).items];
+    const t21 = table(0.69, '*Table 2.1*\n_Participants, by Years of Experience_', [0.4, 0.2, 0.2, 0.2], [['Experience', 'People', 'Women', 'Minutes'], ['5–14 years', '4', '2', '186'], ['15–29 years', '5', '3', '241'], ['30 years or more', '3', '1', '157']]);
     ch2.push(...t21.items, num(0, false));
-    const ch3 = [...opener(3, 'Findings', 'Present the findings question by question. In a long thesis this part is often several chapters.'), ...col(0.4, [H2('3.1  Breath and bow')]).items];
-    const f31 = figure(0.44, 0.17, '*Figure 3.1*\n_The Bow Divided Like a Breath: Four Teachers Compared_');
-    ch3.push(...f31.items, ...col(f31.y, [H2('3.2  Words and phrase'), P0('Report what was found, illustrated with quotations from the teachers, and refer to the figures in the text.')]).items, num(0, false));
+    const ch3 = [...opener(3, 'Findings', 'Present the findings question by question. In a long thesis this part is often several chapters.'), ...col(0.4, [H2('3.1  The first finding')]).items];
+    const f31 = figure(0.44, 0.17, '*Figure 3.1*\n_Title of the Figure, in Italics and Title Case_');
+    ch3.push(...f31.items, ...col(f31.y, [H2('3.2  The second finding'), P0('Report what was found, illustrated with quotations from the participants, and refer to the figures in the text.')]).items, num(0, false));
     const ch4 = [...opener(4, 'Conclusion', 'Answer the research questions, say what the thesis has added to what was known, and what should be studied next.'),
       ...col(0.42, [H2('4.1  Contribution'), P0('What is new, in a few clear sentences.'), H2('4.2  Further research'), P0('The questions the thesis leaves open.')]).items, num(0, false)];
     const refs = [paper(), ...col(TOP, [['References', { ff: 'inter', b: 1, fs: PT(20), lh: 1.3, c: A, hd: 1, after: 0.02 }], ...refsAPA.map(ref)]).items, num(0, false)];
-    const app = [paper(), ...col(TOP, [['Appendix A  Consent Form', { ff: 'inter', b: 1, fs: PT(16), lh: 1.3, c: A, hd: 1, after: 0.02 }], P0('The form each teacher signed before the interview. Every appendix is listed in the contents.')]).items, num(0, false)];
+    const app = [paper(), ...col(TOP, [['Appendix A  Consent Form', { ff: 'inter', b: 1, fs: PT(16), lh: 1.3, c: A, hd: 1, after: 0.02 }], P0('The form each participant signed before the interview. Every appendix is listed in the contents.')]).items, num(0, false)];
     return [cover, title, abs, contents, lists, ch1, ch2, ch3, ch4, refs, app];
   };
 
@@ -233,7 +233,7 @@ export function thesisSets(H) {
     const S = termS, K = kit(S), { tx, col, paper, P, P0, H2, num, FH, ref } = K;
     const H1 = (txt) => [txt, { ff: S.head, b: 1, fs: PT(14), lh: 1.3, hd: 1, after: 0.012 }];
     const cover = [paper(), ...col(TOP, [[C.uni + '\n' + C.school + ' · ' + C.dept, { lh: SINGLE + 0.1 }], 0.012,
-      ['Course: MUS 3420 Music and the Voice\nLecturer: Prof. Dr. Name Surname\nWinter semester 2026/27', { lh: SINGLE + 0.1, c: S.soft }]]).items,
+      ['Course: Course Number and Name\nLecturer: Prof. Dr. Name Surname\nWinter semester 2026/27', { lh: SINGLE + 0.1, c: S.soft }]]).items,
       rule(L, 0.31, W, '#141414', 0.0012),
       ...col(0.34, [['Bachelor’s thesis', { caps: 1, ls: 0.12, fs: PT(11), c: S.soft, al: 'center' }], 0.01,
         [C.title, { al: 'center', b: 1, fs: PT(22), lh: 1.2 }], 0.012, [C.sub, { al: 'center', i: 1, fs: PT(13), lh: 1.35 }]]).items,
@@ -243,9 +243,9 @@ export function thesisSets(H) {
     const p1 = [paper(), ...col(TOP, [H1('1  Introduction'),
       P0('Say what the paper is about and why the question is worth asking, then state the question itself. A term paper argues one clear point; say what it is here. End with a sentence on how the paper is built.'),
       P('Cite every source by its author and year (Surname, 2019, p. 54). Quotations of fewer than 40 words stay in the text, in quotation marks.'),
-      H1('2  The voice as a model'),
+      H1('2  The main part'),
       P0('The main part develops the argument in two to four sections. Each section makes one step of the argument, and the reader should always know why it comes where it does.'),
-      H2('2.1  In the treatises'),
+      H2('2.1  A first section'),
       P0('Present the evidence and discuss it: what the authors say, and what it means for your question (Surname & Surname, 2023).'),
       H2('2.2  In the lesson today'),
       P0('Compare the earlier sources with what teachers do now.')]).items, num(1, false)];

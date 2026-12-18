@@ -121,9 +121,10 @@ export function topicTests(H0) {
         const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
         const at = (r) => [cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.707];
         const [x1, y1] = at(R * 0.8), [x2, y2] = at(R * 0.39);
-        if (blankMaj.includes(i)) out.push(rbox(x1 - 0.04, y1 - 0.013, 0.08, 0.026, '#ffffff', { lc: TH.line, lw: 0.0012 }));
+        // (a short line to write on, where a key is left out)
+        if (blankMaj.includes(i)) out.push(rule(x1 - 0.03, y1 + 0.008, 0.06, TH.ink, 0.0011));
         else out.push(t('heading', x1 - 0.05, y1 - 0.011, MAJ5[i], { w: 0.1, al: 'center', fs: 0.016, b: 1, c: TH.ink, ff: F }));
-        if (blankMin.includes(i)) out.push(rbox(x2 - 0.03, y2 - 0.011, 0.06, 0.022, '#ffffff', { lc: TH.line, lw: 0.0012 }));
+        if (blankMin.includes(i)) out.push(rule(x2 - 0.022, y2 + 0.007, 0.044, TH.soft, 0.001));
         else out.push(t('body', x2 - 0.04, y2 - 0.009, MIN5[i], { w: 0.08, al: 'center', fs: 0.0132, i: 1, c: TH.soft, ff: F }));
       }
       out.push(t('body', 0.125, cy + R * 0.707 + 0.012, 'Outside: major keys · inside: their relative minors (small letters)', { w: 0.75, al: 'center', i: 1, fs: 0.0125, c: TH.soft, ff: F }));
@@ -160,7 +161,7 @@ export function topicTests(H0) {
   const keys = (K) => {
     const { paper, Q, S, ROW, LINES, BLANK, ans } = K, X = more(K);
     return paper(P('Keys and the Circle of Fifths', 'Key signatures, relative keys and a scale', 50, 6), [
-      Q(1, 'The circle of fifths', '10', 'Fill in the empty boxes: major keys outside, minor keys inside.'),
+      Q(1, 'The circle of fifths', '10', 'Write the missing keys on the lines: major keys outside, minor keys inside.'),
       X.CIRCLE5([2, 4, 8, 10, 11], [1, 3, 5, 9, 11]),
       Q(2, 'Major keys', '8', 'Name the major key of each key signature.'),
       ROW([ks('treble', 4), ks('bass', -3), ks('treble', 2), ks('bass', -5)], { w: 0.13, bw: 0.16, span: 0.75, how: 'maj', p: '(a)' }),
