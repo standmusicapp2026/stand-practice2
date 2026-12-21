@@ -10256,6 +10256,16 @@ function endInk(cancelled) {
     if (flick) { turn(dx < 0 ? 1 : -1); return; }
     const x0 = R.left + a[0] * W, edge = Math.max(44, innerWidth * 0.06);
     if (len < 10 && dur < 320 && (x0 < edge || x0 > innerWidth - edge)) { turn(x0 < edge ? -1 : 1); return; }
+    // · put down at the very edge and pulled inwards, at any speed, it turns too, as a page is turned
+    //   by its edge (from the right edge: on; from the left: back) — nothing to write there either
+    if ((x0 < edge && dx > 60 || x0 > innerWidth - edge && dx < -60) && Math.abs(dy) < Math.abs(dx) * 0.5 && len < Math.abs(dx) * 1.4) { turn(dx < 0 ? 1 : -1); return; }
+    // · a tap at the top, where the bar lives, while the tools have stepped aside: they come back
+    //   (never a dot there)
+    const y0 = (R.top || 0) + a[1] * H;
+    if (len < 10 && dur < 320 && y0 < stage.getBoundingClientRect().top + 80 && $('#score').classList.contains('chrome-off')) {
+      if (!NBK() && $('#inkbar').classList.contains('away')) { inkBarBack(); inkBarAwaySoon(); } else showChrome(true);
+      return;
+    }
   }
   const L = g.entry && g.entry.layer;
   if (g.kind === 'erase') {
@@ -10543,7 +10553,11 @@ function pointerEnd(e) {
       // also move the page, only a quick, clearly sideways one)
       const nbp = NBPAN();
       // a tap with two fingers (down and up together, hardly moving) on a score: the writing tools
-      if (!V.inking && !nbp && !NBK() && now() - g.t0 < 320 && Math.abs((g.lastDs ?? 1) - 1) < 0.04 && Math.abs(g.lastDx || 0) < 14 && Math.abs(g.lastDy || 0) < 14 && Math.abs(Z.s - g.base.s) < 0.02) { setInking(true); return; }
+      const tap2 = now() - g.t0 < 320 && Math.abs((g.lastDs ?? 1) - 1) < 0.04 && Math.abs(g.lastDx || 0) < 14 && Math.abs(g.lastDy || 0) < 14 && Math.abs(Z.s - g.base.s) < 0.02;
+      if (!V.inking && !nbp && !NBK() && tap2) { setInking(true); return; }
+      // writing with the finger on a score (where one finger writes, a dot too): a two-finger tap
+      // shows or hides the writing tools, as one finger does when the Pencil writes
+      if (V.inking && INK.finger && !NBK() && tap2) { if ($('#inkbar').classList.contains('away')) { inkBarBack(); inkBarAwaySoon(); } else inkBarAwayNow(); return; }
       if (!scrollReady() && (nbp ? g.base.s === 1 : Z.s === 1) && Math.abs(g.lastDs - 1) < 0.08 && Math.abs(g.lastDx || 0) > (nbp ? 140 : 90) && now() - g.t0 < (nbp ? 450 : 700) && (!nbp || Math.abs(g.lastDy || 0) < Math.abs(g.lastDx) * 0.5)) turn(g.lastDx < 0 ? 1 : -1);
     }
     return;
@@ -10597,6 +10611,9 @@ function pointerEnd(e) {
     if (Z.s !== 1) {
       if (g.moved) { scheduleSharpen(); return; }
     } else if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3 && dt < 800) { turn(dx < 0 ? 1 : -1); return; }
+    // writing with the finger: put down at the very edge (off the music) and pulled inwards, at any
+    // speed, the page turns, as a page is turned by its edge
+    else if (V.inking && INK.finger && Z.s === 1) { const edge = Math.max(44, innerWidth * 0.06); if ((g.x < edge && dx > 60 || g.x > innerWidth - edge && dx < -60) && Math.abs(dy) < Math.abs(dx) * 0.5) { turn(dx < 0 ? 1 : -1); return; } }
     if (Math.hypot(dx, dy) > 12 || dt > 600) return;
     if (g.place && V.inking) { const entry = entryAt(e.clientX, e.clientY); if (entry) { startInk(e, entry); if (GS && GS.kind === 'done') GS = null; return; } }
     // a tap at the very side of the page (or of the screen) turns the page, even over a photo
