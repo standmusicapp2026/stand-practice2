@@ -32,6 +32,13 @@ jobs:
           P12="$RUNNER_TEMP/upload.p12"; export PASS
           echo "Key file: $(wc -c < "$P12") bytes; password: ${#PASS} characters"
           kt() { keytool -list -storetype pkcs12 -keystore "$P12" -storepass:env PASS > "$RUNNER_TEMP/kl.txt" 2>&1; grep -qi "upload" "$RUNNER_TEMP/kl.txt"; }
+          # (a phone can change the first letter to a capital, or back, when the text is pasted: try that too)
+          if ! kt; then
+            P0="$PASS"; F="${P0:0:1}"; R="${P0:1}"
+            for C in "$(printf '%s' "$F" | tr a-zA-Z A-Za-z)$R" "$(printf '%s' "$P0" | tr a-z A-Z)"; do
+              PASS="$C"; echo "::add-mask::$PASS"; if kt; then echo "Opened once one letter's capital was put right"; break; fi; PASS="$P0"
+            done
+          fi
           if ! kt; then
             # (this Java may not read the older way the key file is locked: open it with openssl instead and
             # lock it again the newer way, with the same password and name — the key itself stays the same)
