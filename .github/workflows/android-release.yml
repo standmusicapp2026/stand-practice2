@@ -30,7 +30,7 @@ jobs:
           echo "::add-mask::$PASS"
           printf '%s' "$B64" | base64 -d > "$RUNNER_TEMP/upload.p12" 2>/dev/null || { echo "::error::The key part is not valid base64"; exit 1; }
           P12="$RUNNER_TEMP/upload.p12"; export PASS
-          echo "Key file: $(wc -c < "$P12") bytes; password: ${#PASS} characters"
+          echo "Key file: $(wc -c < "$P12") bytes; password: ${#PASS} characters; key code: $(sha256sum "$P12" | cut -c1-8 | tr a-f A-F | sed 's/..../&-/')"
           kt() { keytool -list -storetype pkcs12 -keystore "$P12" -storepass:env PASS > "$RUNNER_TEMP/kl.txt" 2>&1; grep -qi "upload" "$RUNNER_TEMP/kl.txt"; }
           # (a phone can change the first letter to a capital, or back, when the text is pasted: try that too)
           if ! kt; then
