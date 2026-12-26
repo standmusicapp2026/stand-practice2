@@ -29,8 +29,21 @@ jobs:
           if [ -z "$PASS" ] || [ "$PASS" = "$KEY" ] || [ -z "$B64" ]; then echo "::error::ANDROID_UPLOAD_KEY should be the password, a colon, then the key"; exit 1; fi
           echo "::add-mask::$PASS"
           printf '%s' "$B64" | base64 -d > "$RUNNER_TEMP/upload.p12" 2>/dev/null || { echo "::error::The key part is not valid base64"; exit 1; }
-          keytool -list -storetype pkcs12 -keystore "$RUNNER_TEMP/upload.p12" -storepass "$PASS" > "$RUNNER_TEMP/kl.txt" 2>&1 || true
-          grep -qi "upload" "$RUNNER_TEMP/kl.txt" || { echo "::error::The key could not be opened with its password"; rm -f "$RUNNER_TEMP/kl.txt" "$RUNNER_TEMP/upload.p12"; exit 1; }
+          P12="$RUNNER_TEMP/upload.p12"; export PASS
+          echo "Key file: $(wc -c < "$P12") bytes; password: ${#PASS} characters"
+          kt() { keytool -list -storetype pkcs12 -keystore "$P12" -storepass:env PASS > "$RUNNER_TEMP/kl.txt" 2>&1; grep -qi "upload" "$RUNNER_TEMP/kl.txt"; }
+          if ! kt; then
+            # (this Java may not read the older way the key file is locked: open it with openssl instead and
+            # lock it again the newer way, with the same password and name — the key itself stays the same)
+            echo "Java could not open it: $(grep -iv 'picked up' "$RUNNER_TEMP/kl.txt" | head -1 | cut -c1-160)"
+            if openssl pkcs12 -in "$P12" -passin env:PASS -nodes -out "$RUNNER_TEMP/k.pem" 2>/dev/null || openssl pkcs12 -legacy -in "$P12" -passin env:PASS -nodes -out "$RUNNER_TEMP/k.pem" 2>/dev/null; then
+              openssl pkcs12 -export -in "$RUNNER_TEMP/k.pem" -name upload -passout env:PASS -out "$P12" && echo "Opened with openssl and locked again the newer way"
+            else
+              echo "openssl could not open it with this password either"
+            fi
+            rm -f "$RUNNER_TEMP/k.pem"
+            kt || { echo "::error::The key could not be opened with its password"; rm -f "$RUNNER_TEMP/kl.txt" "$P12"; exit 1; }
+          fi
           rm -f "$RUNNER_TEMP/kl.txt"
           { echo "STAND_KEYSTORE=$RUNNER_TEMP/upload.p12"; echo "STAND_KEYSTORE_PASSWORD=$PASS"; echo "STAND_KEY_PASSWORD=$PASS"; echo "STAND_KEY_ALIAS=upload"; } >> "$GITHUB_ENV"
       - name: Build the bundle for Google Play
