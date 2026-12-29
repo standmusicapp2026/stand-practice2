@@ -75,8 +75,8 @@ import { loadLang, translatePage, tr, LANG, LANGS, chosenLang, setChosenLang } f
 import { setupSliders } from './sliders.js';
 setupSliders();
 // The Android app (it says so before anything runs): a few things are done its way — its own scrolling
-// without the stretch at the ends, no frosted glass (heavy for many Android tablets), and the finger
-// writing until a pen is used. The iPad and iPhone are not touched by any of it.
+// without the stretch at the ends and no frosted glass (heavy for many Android tablets). Writing works as
+// on the iPad. The iPad and iPhone are not touched by any of it.
 const ANDROID = !!(window.standCaps && window.standCaps.android);
 document.documentElement.classList.toggle('android', ANDROID);
 // (what the screen was touched with lately and the moments Stand was busy: for a problem report, so a
@@ -4282,7 +4282,7 @@ function drawLasso(pts) {
 const WHEEL = { el: null, closing: 0 };
 const RULER = { on: false, el: null, cx: 0, cy: 0, ang: 0, len: 0, h: 78, g: null };
 const INK = {
-  tool: 'pen', finger: ANDROID, stamp: 'p', erase: 'smart', penKind: 'fountain', recent: [], kinds: {}, eraser: { size: 3, whole: false }, tape: { pat: 'stripes', size: 4 }, shapeFill: false, steady: 0,
+  tool: 'pen', finger: false, stamp: 'p', erase: 'smart', penKind: 'fountain', recent: [], kinds: {}, eraser: { size: 3, whole: false }, tape: { pat: 'stripes', size: 4 }, shapeFill: false, steady: 0,
   slots: [COLORS[0], COLORS[2]], slot: 0,
   hlSlots: [COLORS[4], COLORS[5]], hlSlot: 0,
   pen: { size: 3, a: 1 }, hl: { c: COLORS[4], size: 5, a: 0.4 }, stampStyle: { size: 5, a: 1 }, white: { size: 6 },
@@ -4637,7 +4637,7 @@ function syncErasePop() { $('#esSize').value = INK.white.size; $('#esSizeVal').t
 let erasePopT;
 $('#esSize').addEventListener('input', (e) => { INK.white.size = +e.target.value; $('#esSizeVal').textContent = e.target.value; persistInk(); });
 $$('#eraseMode button').forEach((b) => b.addEventListener('click', () => { INK.erase = b.dataset.mode; syncErasePop(); persistInk(); clearTimeout(erasePopT); if (INK.erase === 'smart') erasePopT = setTimeout(() => { $('#erasePop').hidden = true; }, 350); inkHint(INK.erase === 'smart' ? 'Smart: scribble over a slur, a fingering or a word.' : 'Brush: paint over anything to cover it.', 1800); }));
-$('#fingerBtn').addEventListener('click', () => { INK.finger = !INK.finger; if (!S.fingerChosen) { S.fingerChosen = true; saveSettings(); } syncInkBar(); persistInk(); inkHint(INK.finger ? 'Finger writing on. Two fingers zoom; swipe with two fingers to turn.' : 'Finger writing off. The Pencil writes, your finger turns pages.'); });
+$('#fingerBtn').addEventListener('click', () => { INK.finger = !INK.finger; syncInkBar(); persistInk(); inkHint(INK.finger ? 'Finger writing on. Two fingers zoom; swipe with two fingers to turn.' : 'Finger writing off. The Pencil writes, your finger turns pages.'); });
 $('#inkBtn').addEventListener('click', () => setInking(!V.inking));
 // Hide the markings to see the clean score (the markings stay where they are)
 // The eye: which markings are on the score — your own, another set kept beside them (a lesson, a
@@ -9508,7 +9508,7 @@ function startInk(e, entry) {
   // (the pressure chosen for this kind of pen, when set)
   if (pk && typeof st.pv === 'number') item.pv = st.pv;
   if (tool === 'text') wordPenDown();
-  GS = { kind: 'ink', id: e.pointerId, entry, rect, before, item, type: e.pointerType, t0: now(), x0: e.clientX, y0: e.clientY, predicted: null, word: tool === 'text' };
+  GS = { kind: 'ink', id: e.pointerId, entry, rect, before, item, type: e.pointerType, t0: now(), predicted: null, word: tool === 'text' };
   if (RULER.on) rulerStart(GS, e);
   scheduleLive();
 }
@@ -10450,9 +10450,6 @@ stage.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'pen' || e.pointerType === 'mouse') {
     if (GS && GS.type === 'touch' && (GS.kind === 'ink' || GS.kind === 'smart' || GS.kind === 'erase')) endInk(true);
     if (e.pointerType === 'pen') { penDown = true; for (const p of PT.values()) if (p.type === 'touch') p.palm = true; palmUndo(); }
-    // (Android: the first time a pen writes, the finger goes back to turning pages, as on the iPad —
-    // unless the finger writing was set by hand)
-    if (e.pointerType === 'pen' && ANDROID && !S.penSeen) { S.penSeen = true; saveSettings(); if (!S.fingerChosen && INK.finger) { INK.finger = false; syncInkBar(); persistInk(); } }
     // the Apple Pencil on a page opens the markings tools and starts writing straight away
     if (e.pointerType === 'pen' && !V.inking && !V.perform && S.penOpens !== false && entryAt(e.clientX, e.clientY)) {
       // the first touch only opens the markings (nothing is written by it); the next touch writes —
@@ -10559,12 +10556,6 @@ function pointerEnd(e) {
   if (e.pointerType === 'pen') { penDown = false; lastPenUp = now(); }
   if (!GS) return;
   if ((GS.kind === 'ink' || GS.kind === 'smart' || GS.kind === 'erase' || GS.kind === 'lasso' || GS.kind === 'tape') && GS.id === e.pointerId) {
-    // (Android, a notebook, the finger writing: a tap on a photo, a text box or a shape chooses it, to
-    // move or change it, instead of leaving a dot on it — a tablet without a pen has no other finger)
-    if (ANDROID && NBK() && GS.kind === 'ink' && GS.type === 'touch' && GS.x0 != null && now() - GS.t0 < 350 && Math.hypot(e.clientX - GS.x0, e.clientY - GS.y0) < 10) {
-      const hit = objectAt(e.clientX, e.clientY, false);
-      if (hit) { endInk(true); makeSelection(hit.entry, [hit.i]); Sel.tapT = performance.now(); return; }
-    }
     endInk(false); return;
   }
   if (GS.kind === 'done' && GS.id === e.pointerId) { GS = null; return; }
@@ -18744,10 +18735,7 @@ async function welMove(msg, name, total = 0) {
   }
   if (S.ink) {
     const k = S.ink;
-    INK.finger = !!k.finger; INK.stamp = k.stamp || 'p';
-    // (an Android tablet: most have no pen, so the finger writes until a pen is first used — unless the
-    // finger writing was set by hand)
-    if (ANDROID && !S.fingerChosen && !S.penSeen) INK.finger = true; INK.tool = k.tool || 'pen'; INK.erase = k.erase || 'smart';
+    INK.finger = !!k.finger; INK.stamp = k.stamp || 'p'; INK.tool = k.tool || 'pen'; INK.erase = k.erase || 'smart';
     if (Array.isArray(k.slots) && k.slots.length === 2) INK.slots = k.slots; else if (k.pen && k.pen.c) INK.slots = [k.pen.c, COLORS[2]];
     INK.slot = k.slot === 1 ? 1 : 0;
     if (PEN_KINDS.some((x) => x.k === k.penKind)) INK.penKind = k.penKind; if (Array.isArray(k.recent)) INK.recent = k.recent.slice(0, 6);
