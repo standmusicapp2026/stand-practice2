@@ -3910,11 +3910,18 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 html.android .nsc { overscroll-behavior: none; }
 html.android *, html.android *::before, html.android *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 
-/* The practice tools on a narrower tablet upright (an Android tablet, an iPad mini): they go on two rows
-   instead of squeezing every word into one (the words ran into each other) */
-@media (min-width: 601px) and (max-width: 880px) {
-  body:not(.phone) .tiles { flex-wrap: wrap; row-gap: 10px; }
-  body:not(.phone) .tiles .tgroup { flex: var(--n, 3) 1 auto; min-width: min-content; }
-  body:not(.phone) .tiles .tile { min-width: 78px; font-size: 12.5px; letter-spacing: 0; }
-  body:not(.phone) .tiles .tile > span { overflow: visible; }
+
+
+/* The Android app on a tablet held upright (narrower than an iPad): the home screen keeps its one clean
+   line — Stand's name with its buttons beside it, and the practice tools as icons only, all in one row
+   (their words, squeezed between them, ran into each other; held sideways, the words come back) */
+@media (orientation: portrait) and (min-width: 601px) and (max-width: 900px) {
+  html.android body:not(.phone) .home-head { flex-wrap: nowrap; align-items: center; }
+  html.android body:not(.phone) .home-head .head-actions { flex-wrap: nowrap; flex: none; }
+  html.android body:not(.phone) .home-head .head-actions .btn { padding-left: 0; padding-right: 0; width: 44px; justify-content: center; }
+  html.android body:not(.phone) .home-head .head-actions .btn > span,
+  html.android body:not(.phone) .tiles .tile > span:not(.rec-dot) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  html.android body:not(.phone) .tiles .tile { min-height: 58px; padding: 6px 2px; }
+  html.android body:not(.phone) .tiles .tile svg { width: 25px; height: 25px; }
+  html.android body:not(.phone) .tiles .tile .rec-dot { width: 21px; height: 21px; }
 }

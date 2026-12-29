@@ -97,17 +97,24 @@ class MainActivity : Activity() {
         standFiles = StandFiles(this) { f, j -> send(f, j) }
         standFiles.onShare = { list -> shareFiles(list.map { FileProvider.getUriForFile(this, "$packageName.files", it) }) }
 
-        // the system bars never cover Stand's own bars: the page sits between them
+        // the whole screen for Stand, as on the iPad: the status bar (the clock) and the navigation bar
+        // step aside; a swipe in from the edge brings them back over the page for a moment
+        fullScreen()
+        // (only a camera's cut-out and the keyboard keep the page in: the bars, when they come back for
+        // a moment, go over the page without moving it)
         frame.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
-                val b = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                val b = insets.getInsets(android.view.WindowInsets.Type.displayCutout())
                 // (the keyboard too: from Android 15 it no longer pushes the page up by itself, and it
                 // would cover the box being typed in — a score's name, the search)
                 val kb = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
                 v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, kb))
             } else {
                 @Suppress("DEPRECATION")
-                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                val c = insets.displayCutout
+                @Suppress("DEPRECATION")
+                val kb = insets.systemWindowInsetBottom.let { if (it > 160 * resources.displayMetrics.density) it else 0 }   // (the keyboard, not the bar)
+                v.setPadding(c?.safeInsetLeft ?: 0, c?.safeInsetTop ?: 0, c?.safeInsetRight ?: 0, maxOf(c?.safeInsetBottom ?: 0, kb))
             }
             insets
         }
@@ -307,6 +314,28 @@ class MainActivity : Activity() {
     private val shareDir: File get() = File(cacheDir, "share").apply { mkdirs() }
     private fun clean(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), " ").trim().ifEmpty { "Stand" }
 
+    // The system bars hidden (they come back with a swipe from the edge, over the page, for a moment)
+    private val immersiveFlags = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    private fun fullScreen() {
+        if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                it.hide(android.view.WindowInsets.Type.systemBars())
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or immersiveFlags
+        }
+    }
+    // (Android shows the bars again after another app, the keyboard or a system window: hidden again)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) fullScreen()
+    }
+
     // The strips behind the system bars take the page's background, and their icons stay readable
     private fun applyTheme(bg: String, dark: Boolean) {
         val c = try { android.graphics.Color.parseColor(bg) } catch (_: Exception) { return }
@@ -316,7 +345,7 @@ class MainActivity : Activity() {
             window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
         } else {
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = if (dark) 0 else (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+            window.decorView.systemUiVisibility = immersiveFlags or (if (dark) 0 else (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR))
         }
     }
 

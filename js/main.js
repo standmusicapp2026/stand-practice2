@@ -75,8 +75,8 @@ import { loadLang, translatePage, tr, LANG, LANGS, chosenLang, setChosenLang } f
 import { setupSliders } from './sliders.js';
 setupSliders();
 // The Android app (it says so before anything runs): a few things are done its way — its own scrolling
-// without the stretch at the ends, no frosted glass (heavy for many Android tablets), fewer pages drawn
-// ahead, and the finger writing until a pen is used. The iPad and iPhone are not touched by any of it.
+// without the stretch at the ends, no frosted glass (heavy for many Android tablets), and the finger
+// writing until a pen is used. The iPad and iPhone are not touched by any of it.
 const ANDROID = !!(window.standCaps && window.standCaps.android);
 document.documentElement.classList.toggle('android', ANDROID);
 // (what the screen was touched with lately and the moments Stand was busy: for a problem report, so a
@@ -3157,7 +3157,7 @@ async function warmAhead(token) {
   // (an iPad: the whole score ahead, little by little while you play — after a few minutes every page
   // of a new score opens at once, like a score you have played before; an iPhone, with far less
   // memory, a few pages only)
-  const ahead = document.body.classList.contains('phone') ? 6 : (globalThis.__warmAhead ?? (ANDROID ? 12 : 80)), behind = document.body.classList.contains('phone') ? 2 : ANDROID ? 4 : 8;
+  const ahead = document.body.classList.contains('phone') ? 6 : (globalThis.__warmAhead ?? 80), behind = document.body.classList.contains('phone') ? 2 : 8;
   const starts = [];
   for (let st0 = V.page + 2 * V.spread; st0 < Math.min(doc.pages, V.page + 2 * V.spread + ahead); st0 += V.spread) starts.push(st0);
   for (let st0 = V.page - V.spread * 2; st0 >= Math.max(0, V.page - V.spread * 2 - behind); st0 -= V.spread) starts.push(st0);
@@ -9508,7 +9508,7 @@ function startInk(e, entry) {
   // (the pressure chosen for this kind of pen, when set)
   if (pk && typeof st.pv === 'number') item.pv = st.pv;
   if (tool === 'text') wordPenDown();
-  GS = { kind: 'ink', id: e.pointerId, entry, rect, before, item, type: e.pointerType, t0: now(), predicted: null, word: tool === 'text' };
+  GS = { kind: 'ink', id: e.pointerId, entry, rect, before, item, type: e.pointerType, t0: now(), x0: e.clientX, y0: e.clientY, predicted: null, word: tool === 'text' };
   if (RULER.on) rulerStart(GS, e);
   scheduleLive();
 }
@@ -10558,7 +10558,15 @@ function pointerEnd(e) {
   try { stage.releasePointerCapture(e.pointerId); } catch {}
   if (e.pointerType === 'pen') { penDown = false; lastPenUp = now(); }
   if (!GS) return;
-  if ((GS.kind === 'ink' || GS.kind === 'smart' || GS.kind === 'erase' || GS.kind === 'lasso' || GS.kind === 'tape') && GS.id === e.pointerId) { endInk(false); return; }
+  if ((GS.kind === 'ink' || GS.kind === 'smart' || GS.kind === 'erase' || GS.kind === 'lasso' || GS.kind === 'tape') && GS.id === e.pointerId) {
+    // (Android, a notebook, the finger writing: a tap on a photo, a text box or a shape chooses it, to
+    // move or change it, instead of leaving a dot on it — a tablet without a pen has no other finger)
+    if (ANDROID && NBK() && GS.kind === 'ink' && GS.type === 'touch' && GS.x0 != null && now() - GS.t0 < 350 && Math.hypot(e.clientX - GS.x0, e.clientY - GS.y0) < 10) {
+      const hit = objectAt(e.clientX, e.clientY, false);
+      if (hit) { endInk(true); makeSelection(hit.entry, [hit.i]); Sel.tapT = performance.now(); return; }
+    }
+    endInk(false); return;
+  }
   if (GS.kind === 'done' && GS.id === e.pointerId) { GS = null; return; }
   if (GS.kind === 'pinch') {
     if (touches().length < 2) {
