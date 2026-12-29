@@ -3902,3 +3902,19 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .wl .fx-rows s { display: block; height: 8px; width: 46%; border-radius: 4px; background: var(--line); }
 .wl .fx-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--line); }
 .wl .fx-and .fx-done { background: var(--accent); color: #fff; border-radius: 20px; padding: 8px 22px; }
+
+/* ===== The Android app =====
+   (scrolling stops at the ends without Android's stretch, which looked like the page zooming in and out;
+   no frosted glass behind panels and bars: on many Android tablets it slowed every movement, and the
+   panels are almost opaque anyway) */
+html.android .nsc { overscroll-behavior: none; }
+html.android *, html.android *::before, html.android *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+/* The practice tools on a narrower tablet upright (an Android tablet, an iPad mini): they go on two rows
+   instead of squeezing every word into one (the words ran into each other) */
+@media (min-width: 601px) and (max-width: 880px) {
+  body:not(.phone) .tiles { flex-wrap: wrap; row-gap: 10px; }
+  body:not(.phone) .tiles .tgroup { flex: var(--n, 3) 1 auto; min-width: min-content; }
+  body:not(.phone) .tiles .tile { min-width: 78px; font-size: 12.5px; letter-spacing: 0; }
+  body:not(.phone) .tiles .tile > span { overflow: visible; }
+}

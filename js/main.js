@@ -74,6 +74,20 @@ import { makeBackupSet, restoreBackup as restoreFiles, backupSizes, lastChange, 
 import { loadLang, translatePage, tr, LANG, LANGS, chosenLang, setChosenLang } from './i18n.js';
 import { setupSliders } from './sliders.js';
 setupSliders();
+// The Android app (it says so before anything runs): a few things are done its way — its own scrolling
+// without the stretch at the ends, no frosted glass (heavy for many Android tablets), fewer pages drawn
+// ahead, and the finger writing until a pen is used. The iPad and iPhone are not touched by any of it.
+const ANDROID = !!(window.standCaps && window.standCaps.android);
+document.documentElement.classList.toggle('android', ANDROID);
+// (what the screen was touched with lately and the moments Stand was busy: for a problem report, so a
+// gesture that goes wrong on one tablet can be read afterwards — never where, never what was written)
+const DIAG = { touches: [], long: [], since: performance.now() };
+for (const t of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(t, (e) => {
+  if (e.pointerType === 'mouse') return;
+  DIAG.touches.push([Math.round(performance.now()), t.slice(7, 11), e.pointerType[0], e.pointerId % 1000, Math.round(e.width || 0), Math.round(e.height || 0), +(e.pressure || 0).toFixed(2)]);
+  if (DIAG.touches.length > 80) DIAG.touches.shift();
+}, { capture: true, passive: true });
+try { new PerformanceObserver((l) => { for (const x of l.getEntries()) { DIAG.long.push([Math.round(x.startTime), Math.round(x.duration)]); if (DIAG.long.length > 200) DIAG.long.shift(); } }).observe({ type: 'longtask', buffered: true }); } catch {}
 // (the words of the app in the iPad's language, before anything is shown)
 await loadLang();
 translatePage();
@@ -3143,7 +3157,7 @@ async function warmAhead(token) {
   // (an iPad: the whole score ahead, little by little while you play — after a few minutes every page
   // of a new score opens at once, like a score you have played before; an iPhone, with far less
   // memory, a few pages only)
-  const ahead = document.body.classList.contains('phone') ? 6 : (globalThis.__warmAhead ?? 80), behind = document.body.classList.contains('phone') ? 2 : 8;
+  const ahead = document.body.classList.contains('phone') ? 6 : (globalThis.__warmAhead ?? (ANDROID ? 12 : 80)), behind = document.body.classList.contains('phone') ? 2 : ANDROID ? 4 : 8;
   const starts = [];
   for (let st0 = V.page + 2 * V.spread; st0 < Math.min(doc.pages, V.page + 2 * V.spread + ahead); st0 += V.spread) starts.push(st0);
   for (let st0 = V.page - V.spread * 2; st0 >= Math.max(0, V.page - V.spread * 2 - behind); st0 -= V.spread) starts.push(st0);
@@ -4268,7 +4282,7 @@ function drawLasso(pts) {
 const WHEEL = { el: null, closing: 0 };
 const RULER = { on: false, el: null, cx: 0, cy: 0, ang: 0, len: 0, h: 78, g: null };
 const INK = {
-  tool: 'pen', finger: false, stamp: 'p', erase: 'smart', penKind: 'fountain', recent: [], kinds: {}, eraser: { size: 3, whole: false }, tape: { pat: 'stripes', size: 4 }, shapeFill: false, steady: 0,
+  tool: 'pen', finger: ANDROID, stamp: 'p', erase: 'smart', penKind: 'fountain', recent: [], kinds: {}, eraser: { size: 3, whole: false }, tape: { pat: 'stripes', size: 4 }, shapeFill: false, steady: 0,
   slots: [COLORS[0], COLORS[2]], slot: 0,
   hlSlots: [COLORS[4], COLORS[5]], hlSlot: 0,
   pen: { size: 3, a: 1 }, hl: { c: COLORS[4], size: 5, a: 0.4 }, stampStyle: { size: 5, a: 1 }, white: { size: 6 },
@@ -4623,7 +4637,7 @@ function syncErasePop() { $('#esSize').value = INK.white.size; $('#esSizeVal').t
 let erasePopT;
 $('#esSize').addEventListener('input', (e) => { INK.white.size = +e.target.value; $('#esSizeVal').textContent = e.target.value; persistInk(); });
 $$('#eraseMode button').forEach((b) => b.addEventListener('click', () => { INK.erase = b.dataset.mode; syncErasePop(); persistInk(); clearTimeout(erasePopT); if (INK.erase === 'smart') erasePopT = setTimeout(() => { $('#erasePop').hidden = true; }, 350); inkHint(INK.erase === 'smart' ? 'Smart: scribble over a slur, a fingering or a word.' : 'Brush: paint over anything to cover it.', 1800); }));
-$('#fingerBtn').addEventListener('click', () => { INK.finger = !INK.finger; syncInkBar(); persistInk(); inkHint(INK.finger ? 'Finger writing on. Two fingers zoom; swipe with two fingers to turn.' : 'Finger writing off. The Pencil writes, your finger turns pages.'); });
+$('#fingerBtn').addEventListener('click', () => { INK.finger = !INK.finger; if (!S.fingerChosen) { S.fingerChosen = true; saveSettings(); } syncInkBar(); persistInk(); inkHint(INK.finger ? 'Finger writing on. Two fingers zoom; swipe with two fingers to turn.' : 'Finger writing off. The Pencil writes, your finger turns pages.'); });
 $('#inkBtn').addEventListener('click', () => setInking(!V.inking));
 // Hide the markings to see the clean score (the markings stay where they are)
 // The eye: which markings are on the score — your own, another set kept beside them (a lesson, a
@@ -10436,6 +10450,9 @@ stage.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'pen' || e.pointerType === 'mouse') {
     if (GS && GS.type === 'touch' && (GS.kind === 'ink' || GS.kind === 'smart' || GS.kind === 'erase')) endInk(true);
     if (e.pointerType === 'pen') { penDown = true; for (const p of PT.values()) if (p.type === 'touch') p.palm = true; palmUndo(); }
+    // (Android: the first time a pen writes, the finger goes back to turning pages, as on the iPad —
+    // unless the finger writing was set by hand)
+    if (e.pointerType === 'pen' && ANDROID && !S.penSeen) { S.penSeen = true; saveSettings(); if (!S.fingerChosen && INK.finger) { INK.finger = false; syncInkBar(); persistInk(); } }
     // the Apple Pencil on a page opens the markings tools and starts writing straight away
     if (e.pointerType === 'pen' && !V.inking && !V.perform && S.penOpens !== false && entryAt(e.clientX, e.clientY)) {
       // the first touch only opens the markings (nothing is written by it); the next touch writes —
@@ -16883,6 +16900,8 @@ function sendFace() {
 function syncWinkUI() {
   const ok = winkSupported();
   $('#winkRow').hidden = !ok; $('#winkNo').hidden = ok;
+  // (the Android app: winking is not there yet, so the setting does not show at all)
+  if ($('#winkCard')) $('#winkCard').hidden = ANDROID && !ok;
   $('#winkOn').checked = !!S.wink; $('#winkSens').value = Math.round((S.winkSens || 0.7) * 100);
   $('#winkSwap').checked = !!S.winkSwap; $('#winkLook').checked = S.winkLook !== false; $('#winkBody').hidden = !S.wink;
 }
@@ -18717,7 +18736,10 @@ async function welMove(msg, name, total = 0) {
   }
   if (S.ink) {
     const k = S.ink;
-    INK.finger = !!k.finger; INK.stamp = k.stamp || 'p'; INK.tool = k.tool || 'pen'; INK.erase = k.erase || 'smart';
+    INK.finger = !!k.finger; INK.stamp = k.stamp || 'p';
+    // (an Android tablet: most have no pen, so the finger writes until a pen is first used — unless the
+    // finger writing was set by hand)
+    if (ANDROID && !S.fingerChosen && !S.penSeen) INK.finger = true; INK.tool = k.tool || 'pen'; INK.erase = k.erase || 'smart';
     if (Array.isArray(k.slots) && k.slots.length === 2) INK.slots = k.slots; else if (k.pen && k.pen.c) INK.slots = [k.pen.c, COLORS[2]];
     INK.slot = k.slot === 1 ? 1 : 0;
     if (PEN_KINDS.some((x) => x.k === k.penKind)) INK.penKind = k.penKind; if (Array.isArray(k.recent)) INK.recent = k.recent.slice(0, 6);
@@ -19113,6 +19135,14 @@ async function problemReport() {
     add('Library: ', all.length, ' scores (', Object.entries(kinds).map(([k, v]) => v + ' ' + k).join(', '), '), ', pages, ' pages, ', inkKeys.length, ' pages with markings, ', takes.length, ' recordings, ', FOLD.list.length, ' folders');
   } catch (e) { add('Library: could not be counted (', e && e.message, ')'); }
   add('Settings: instrument ', S.instrument, ', winks ', !!S.wink, ', pen opens ', S.penOpens !== false, ', pen writes at once ', !!S.penWrites, ', finger writes ', !!INK.finger);
+  add('Processors ', navigator.hardwareConcurrency || '?', ' · memory class ', navigator.deviceMemory || '?', ANDROID ? ' · Android app' + (CAPS.version ? ' ' + CAPS.version + ' (' + CAPS.build + ')' : '') : '');
+  // (how busy Stand was: the moments the screen could not answer for more than a twentieth of a second)
+  { const mins = (performance.now() - DIAG.since) / 60000, L5 = DIAG.long.filter((x) => performance.now() - x[0] < 300000);
+    add('Busy moments: ', DIAG.long.length, ' in ', mins.toFixed(1), ' min (last 5 min: ', L5.length, ', longest ', L5.reduce((m, x) => Math.max(m, x[1]), 0), ' ms, total ', L5.reduce((m, x) => m + x[1], 0), ' ms)'); }
+  add('');
+  add('— Last touches (ms, what, finger/pen, id, size, pressure) —');
+  for (const x of DIAG.touches.slice(-40)) add(x.join(' '));
+  if (!DIAG.touches.length) add('(none)');
   add('');
   add('— Errors in this session —');
   for (const x of (window.__standErrors || [])) add(new Date(x.t).toLocaleTimeString(), '  ', x.line);
