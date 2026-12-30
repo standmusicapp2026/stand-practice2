@@ -10154,9 +10154,7 @@ window.addEventListener('resize', () => requestAnimationFrame(fitInkbar));
 // time); a tap on the grip folds it up into a small pill (the grip and the tool in use), a tap on
 // the pill opens it again. On an iPhone, and on a score, the bar at the top as before.
 var RAIL = { on: false, hidden: false, min: false, drag: null };   // (var: syncInkBar, above, may run before this line)
-// (an Android tablet held upright: the page fills the width, and a column floating at the side would
-// cover its edge — the start of every line. There the tools are the bar at the top, as on the phone)
-function railWanted() { return $('#score').classList.contains('nbmode') && !document.body.classList.contains('phone') && S.nbRail !== false && !(ANDROID && innerWidth < 900 && innerHeight > innerWidth); }
+function railWanted() { return $('#score').classList.contains('nbmode') && !document.body.classList.contains('phone') && S.nbRail !== false; }
 function syncRail() {
   if (!RAIL) return;
   const sc = $('#score'), bar = $('#inkbar'), on = railWanted();
