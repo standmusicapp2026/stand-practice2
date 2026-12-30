@@ -141,17 +141,19 @@
       const file = new File(parts, 'Probe scan.pdf', { type: 'application/pdf' });
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(500); $('#backBtn')?.click(); await sleep(1500);
       const inp = $('#importInput'); const dt = new DataTransfer(); dt.items.add(file); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
-      await sleep(6000);
-      const card = [...document.querySelectorAll('#grid .card')].find((c) => /Probe scan/i.test(c.textContent)); if (card) card.click();
+      let card = null; for (let i = 0; i < 60 && !card; i++) { await sleep(500); card = [...document.querySelectorAll('#grid .card')].find((c) => /Probe scan/i.test(c.textContent)); }
+      if (!card) { say('scan turns', false, 'not imported: ' + errs()); throw 0; }
+      await sleep(3000); card.click();
       for (let i = 0; i < 40 && !(document.querySelector('#stage canvas.art') && document.querySelector('#stage canvas.art').width > 300); i++) await sleep(250);
       const drawn = () => { const pg = document.querySelector('#stage .pg canvas.art'); if (!pg || !pg.width) return false; const d = pg.getContext('2d').getImageData(0, Math.floor(pg.height * 0.3), pg.width, 3).data; let dark = 0; for (let k = 0; k < d.length; k += 16) if (d[k] < 120) dark++; return dark > 3; };
       const turnOnce = async (dir) => { const lab0 = $('#pageLabel').textContent; const t0 = performance.now(); window.standTurn(dir);
         for (;;) { await new Promise((r) => requestAnimationFrame(r)); if ($('#pageLabel').textContent !== lab0 && drawn()) return Math.round(performance.now() - t0); if (performance.now() - t0 > 8000) return -1; } };
-      await sleep(1500); const first = []; for (let i = 0; i < 5; i++) { first.push(await turnOnce(1)); await sleep(1500); }
+      await sleep(1500); if (!drawn()) say('scan opened', false, 'label ' + ($('#pageLabel') || {}).textContent + ' ' + errs());
+      const first = []; for (let i = 0; i < 5; i++) { first.push(await turnOnce(1)); await sleep(1500); }
       const back = []; for (let i = 0; i < 4; i++) { back.push(await turnOnce(-1)); await sleep(800); }
       await sleep(6000); const later = []; for (let i = 0; i < 6; i++) { later.push(await turnOnce(1)); await sleep(600); }
       say('scan turns', first.filter((x) => x >= 0).length >= 3, 'new pages ' + first.join(',') + ' ms; back ' + back.join(',') + '; after a while ' + later.join(',') + ' (' + navigator.hardwareConcurrency + ' cores)');
-    } catch (e) { say('scan turns', false, String(e && e.message)); }
+    } catch (e) { if (e !== 0) say('scan turns', false, String(e && e.message)); }
     say('done', !(window.__standErrs || []).length, errs());
   } catch (e) { say('probe failed', false, String(e && e.message || e)); }
 })();
