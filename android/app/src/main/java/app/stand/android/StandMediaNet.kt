@@ -86,6 +86,28 @@ object StandMediaNet {
         return out
     }
 
+    // Listen → Apple Music (and Spotify's list): the recordings found, from Apple's own public search
+    // (the one the iTunes Store has always offered), in the tablet's own country (StandAppleMusicFind.swift)
+    fun searchMusic(q: String, done: (JSONArray?) -> Unit) = pool.execute {
+        val cc = (java.util.Locale.getDefault().country.ifEmpty { "US" }).lowercase()
+        val url = "https://itunes.apple.com/search?term=" + URLEncoder.encode(q, "UTF-8") + "&media=music&entity=song&limit=25&country=" + cc
+        val body = page(url)
+        val out = try {
+            val res = JSONObject(body ?: "").optJSONArray("results") ?: JSONArray()
+            val o = JSONArray(); val seen = HashSet<String>()
+            for (i in 0 until res.length()) {
+                val r = res.optJSONObject(i) ?: continue
+                val link = r.optString("trackViewUrl"); val name = r.optString("trackName"); val id = r.optLong("trackId", 0).toString()
+                if (link.isEmpty() || name.isEmpty() || id == "0" || !seen.add(id)) continue
+                val sec = r.optLong("trackTimeMillis", 0) / 1000
+                o.put(JSONObject().put("id", id).put("title", name).put("by", r.optString("artistName")).put("album", r.optString("collectionName"))
+                    .put("len", if (sec > 0) "%d:%02d".format(sec / 60, sec % 60) else "").put("pic", r.optString("artworkUrl100").replace("100x100", "200x200")).put("url", link))
+            }
+            o
+        } catch (_: Exception) { null }
+        done(out)
+    }
+
     // A video's chapters (the movements of a piece, often): each one's name and where it starts
     fun chapters(id: String, done: (JSONArray) -> Unit) = pool.execute {
         val out = ArrayList<JSONObject>()

@@ -52,6 +52,38 @@
       const it = got && got.items || [];
       say('youtube search', got && got.ok && it.length >= 3, it.length + ' found; first: ' + (it[0] ? it[0].title.slice(0, 40) + ' / ' + it[0].len : 'none'));
     } catch (e) { say('youtube search', false, String(e && e.message)); }
+    // the tablet's own parts (StandExtras.kt): each answers, nothing breaks
+    const H = window.webkit.messageHandlers;
+    const wait = async (name, test, ms) => { const was = window[name]; let got = null; window[name] = (m) => { if (test(m)) got = m; else if (was) was(m); }; return { done: async () => { for (let i = 0; i < ms / 250 && !got; i++) await sleep(250); window[name] = was; return got; } }; };
+    try {
+      const w = await wait('standMediaEvent', (m) => m && m.op === 'found' && m.rid === 4343, 15000);
+      H.standMedia.postMessage({ op: 'find', q: 'Bach cello suite 1 prelude', rid: 4343, svc: 'am' });
+      const g = await w.done(); const it = g && g.items || [];
+      say('apple music search', g && g.ok && it.length >= 3, it.length + ' found');
+    } catch (e) { say('apple music search', false, String(e && e.message)); }
+    try {
+      const c = document.createElement('canvas'); c.width = 900; c.height = 220; const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 220); x.fillStyle = '#000'; x.font = 'bold 64px serif'; x.fillText('Cello Sonata', 60, 90); x.font = '36px serif'; x.fillText('Johannes Brahms', 60, 170);
+      const w = await wait('standRecognized', (m) => m && m.id === 'probe1', 20000);
+      H.standRecognize.postMessage({ id: 'probe1', png: c.toDataURL('image/png').split(',')[1], words: [], lines: true });
+      const g = await w.done();
+      say('read text', g && /Sonata/i.test(g.text) && (g.lines || []).length >= 2, g ? g.text.slice(0, 60) + ' / ' + (g.lines || []).length + ' lines' : 'no answer');
+    } catch (e) { say('read text', false, String(e && e.message)); }
+    try {
+      const c = document.createElement('canvas'); c.width = 400; c.height = 300; const x = c.getContext('2d');
+      x.fillStyle = '#9cc'; x.fillRect(0, 0, 400, 300); x.fillStyle = '#c33'; x.beginPath(); x.arc(200, 160, 90, 0, 7); x.fill();
+      const w = await wait('standCutoutDone', (m) => m && m.id === 'probe2', 40000);
+      H.standCutout.postMessage({ id: 'probe2', img: c.toDataURL('image/jpeg').split(',')[1] });
+      const g = await w.done();
+      say('cutout answers', !!g, g ? (g.png ? 'mask ' + g.png.length + ' chars' : 'nothing found (allowed)') : 'no answer');
+    } catch (e) { say('cutout answers', false, String(e && e.message)); }
+    try {
+      const w = await wait('standNotifyState', (m) => !!m, 5000);
+      H.standNotify.postMessage({ op: 'state' });
+      const g = await w.done(); say('reminders state', !!g, JSON.stringify(g));
+      H.standTick.postMessage({}); H.standTap.postMessage({ on: true, sensitivity: 0.6 }); await sleep(800); H.standTap.postMessage({ on: false });
+      say('tick and tap', true, 'caps face ' + window.standCaps.face + ', tap ' + window.standCaps.tap);
+    } catch (e) { say('reminders state', false, String(e && e.message)); }
     // a YouTube video, in Stand's own floating player
     try {
       window.__openMedia('https://www.youtube.com/watch?v=jNQXAC9IVRw', 'Test video');

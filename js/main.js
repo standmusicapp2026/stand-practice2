@@ -16031,7 +16031,8 @@ function ytPicks(state) {
 // (Slide Over), hidden at the side when not needed — the music going on.
 async function openSpotify(it) {
   const go = () => openApp(['spotify:search:' + encodeURIComponent(it.title + ' ' + it.by), serviceLinks(it.title + ' ' + it.by)[1][2]]);
-  if (!PHONE && !S.spFloatSeen) {
+  // (on the iPad Spotify floats over the score in Slide Over; Android has no such thing: not said there)
+  if (!PHONE && !ANDROID && !S.spFloatSeen) {
     const yes = await steps('Spotify over your score', [
       'Spotify opens at this recording. Play it there.',
       'Hold the three dots at the top of Spotify\'s window and choose Enter Slide Over (windowed apps on, iPadOS 26.1 or later).',
@@ -16899,7 +16900,7 @@ function sendFace() {
 function syncWinkUI() {
   const ok = winkSupported();
   $('#winkRow').hidden = !ok; $('#winkNo').hidden = ok;
-  // (the Android app: winking is not there yet, so the setting does not show at all)
+  // (an Android tablet without a front camera: no wink, so the setting does not show at all)
   if ($('#winkCard')) $('#winkCard').hidden = ANDROID && !ok;
   $('#winkOn').checked = !!S.wink; $('#winkSens').value = Math.round((S.winkSens || 0.7) * 100);
   $('#winkSwap').checked = !!S.winkSwap; $('#winkLook').checked = S.winkLook !== false; $('#winkBody').hidden = !S.wink;

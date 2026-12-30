@@ -47,6 +47,8 @@ import java.io.IOException
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
+    // the tablet's own parts, as the iPad app uses the iPad's (StandExtras.kt)
+    private val extras by lazy { StandExtras(this) { fn, m -> send(fn, m) } }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingMic: PermissionRequest? = null
     private var pendingRes: Array<String> = emptyArray()
@@ -82,7 +84,7 @@ class MainActivity : Activity() {
             })()
         """.trimIndent()
         // only the bridges this version has: the page checks for each one before using it
-        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle", "standOpen", "standMedia")
+        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle", "standOpen", "standMedia", "standTick", "standNotify", "standRecognize", "standCutout", "standFace", "standTap")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -244,7 +246,7 @@ class MainActivity : Activity() {
             (function(){
               if (window.__standAndroid) return; window.__standAndroid = true;
               window.webkit = { messageHandlers: { $handlers } };
-              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 4, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk, ytFind: 1, openApp: 1, net: 1 };
+              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 4, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk, ytFind: 1, amFind: 1, openApp: 1, net: 1, notify: 1, cutout: 1, face: ${StandExtras.hasFront(this)}, tap: ${StandExtras.hasTap(this)} };
               window.__standErrs = [];
               window.addEventListener('error', function(e){ try { window.__standErrs.push(String(e.message) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); } catch (x) {} });
               window.addEventListener('unhandledrejection', function(e){ try { window.__standErrs.push('promise: ' + String(e.reason && e.reason.message || e.reason)); } catch (x) {} });
@@ -459,8 +461,14 @@ class MainActivity : Activity() {
                     // Find a score: the score's page (IMSLP, Mutopia) over Stand; its PDF comes straight in
                     // Listen → YouTube, as on the iPad: what YouTube finds, chosen here (StandMediaNet.kt); a
                     // video's chapters; which free scores are there; Spotify or YouTube Music in their app
+                    "standTick" -> extras.tick()
+                    "standNotify" -> extras.notify(body)
+                    "standRecognize" -> extras.recognize(body)
+                    "standCutout" -> extras.cutout(body)
+                    "standFace" -> extras.face(body)
+                    "standTap" -> extras.tap(body)
                     "standMedia" -> when (body.optString("op")) {
-                        "find" -> { val rid = body.optInt("rid"); StandMediaNet.search(body.optString("q")) { items -> send("standMediaEvent", JSONObject().put("op", "found").put("rid", rid).put("ok", items != null).put("items", items ?: org.json.JSONArray())) } }
+                        "find" -> { val rid = body.optInt("rid"); val q = body.optString("q"); val look: (String, (org.json.JSONArray?) -> Unit) -> Unit = if (body.optString("svc") == "am") StandMediaNet::searchMusic else StandMediaNet::search; look(q) { items -> send("standMediaEvent", JSONObject().put("op", "found").put("rid", rid).put("ok", items != null).put("items", items ?: org.json.JSONArray())) } }
                         "chapters" -> { val rid = body.optInt("rid"); StandMediaNet.chapters(body.optString("id")) { items -> send("standMediaEvent", JSONObject().put("op", "chapters").put("rid", rid).put("items", items)) } }
                         "check" -> { val rid = body.optInt("rid"); val a = body.optJSONArray("urls"); val urls = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
                                      StandMediaNet.check(urls) { ok -> send("standMediaEvent", JSONObject().put("op", "checked").put("rid", rid).put("ok", ok)) } }
@@ -530,6 +538,9 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == StandExtras.ASK_FACE || requestCode == StandExtras.ASK_NOTIFY) {
+            extras.onPermission(requestCode, grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED); return
+        }
         if (requestCode == ASK_MIC) {
             val req = pendingMic; pendingMic = null
             // (what was allowed is given; the page is told plainly about what was not)
@@ -557,9 +568,11 @@ class MainActivity : Activity() {
     }
     override fun onStart() {
         super.onStart()
+        extras.resume()
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCb as android.window.OnBackInvokedCallback)
     }
     override fun onStop() {
+        extras.pause()
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCb as android.window.OnBackInvokedCallback)
         super.onStop()
     }
@@ -579,6 +592,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        extras.stopFace()
         web.destroy()
         super.onDestroy()
     }
