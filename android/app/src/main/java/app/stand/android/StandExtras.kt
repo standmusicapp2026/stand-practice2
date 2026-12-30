@@ -224,6 +224,7 @@ class StandExtras(private val act: Activity, private val send: (String, JSONObje
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
             .setMinFaceSize(0.2f).build())
     }
+    private var lastLook = 0L
     private var candidate: Pair<String, Double>? = null
     private var locked = false
     private var lastFire = 0.0
@@ -260,7 +261,11 @@ class StandExtras(private val act: Activity, private val send: (String, JSONObje
                     .setTargetResolution(android.util.Size(640, 480)).build()
                 an.setAnalyzer(work) { proxy ->
                     val media = proxy.image
-                    if (media == null) { proxy.close(); return@setAnalyzer }
+                    // (about 15 pictures a second are looked at: a wink lasts several of them, and the
+                    // tablet keeps its strength for the music)
+                    val tNow = SystemClock.elapsedRealtime()
+                    if (media == null || tNow - lastLook < 62) { proxy.close(); return@setAnalyzer }
+                    lastLook = tNow
                     detector.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
                         .addOnSuccessListener(work) { faces -> onFaces(faces.maxByOrNull { it.boundingBox.width() }) }
                         .addOnCompleteListener(work) { proxy.close() }

@@ -18369,11 +18369,13 @@ function buildSettingsPages() {
     group('Playing', [
       row('turn', '#1E8E55', 'Turning pages', { page: 'turn', val: () => { const w = []; if ($('#winkOn').checked) w.push(tr('Wink')); if ($('#followOn').checked) w.push(tr('Listening')); if ($('#tapOn').checked) w.push(tr('Knock')); return w.join(', '); } }),
       row('pen', '#2E5BCB', 'Writing', { page: 'writing' }),
-      row('sound', '#6B3FA0', 'Sound and Bluetooth', { page: 'sound' }),
+      // (Android lets no app send a web page's sound to the speaker while Bluetooth is connected: not offered there)
+      ...(ANDROID ? [] : [row('sound', '#6B3FA0', 'Sound and Bluetooth', { page: 'sound' })]),
     ]),
     group('Your devices', [
       row('devices', '#2E7CB8', 'iPad and iPhone', { page: 'devices' }),
-      row('near', '#C27A00', 'Send nearby', { page: 'near', val: () => (S.nearVisible !== false ? 'On' : 'Off') }),
+      // (Send nearby goes from iPad to iPad, the Apple way: not in the Android app)
+      ...(ANDROID ? [] : [row('near', '#C27A00', 'Send nearby', { page: 'near', val: () => (S.nearVisible !== false ? 'On' : 'Off') })]),
       row('cloud', '#5C6475', 'Backup to iCloud Drive', { panel: 'backup' }),
     ]),
     group('', [row('help', '#1E8E55', 'Help and support', { page: 'help' }), row('about', '#61687B', 'About Stand', { page: 'about' })]),
@@ -19136,6 +19138,7 @@ async function problemReport() {
   // (how busy Stand was: the moments the screen could not answer for more than a twentieth of a second)
   { const mins = (performance.now() - DIAG.since) / 60000, L5 = DIAG.long.filter((x) => performance.now() - x[0] < 300000);
     add('Busy moments: ', DIAG.long.length, ' in ', mins.toFixed(1), ' min (last 5 min: ', L5.length, ', longest ', L5.reduce((m, x) => Math.max(m, x[1]), 0), ' ms, total ', L5.reduce((m, x) => m + x[1], 0), ' ms)'); }
+    { const dl = globalThis.__drawLog || []; if (dl.length) add('Pages drawn (ms at, page, ms, width, kind): ', dl.slice(-30).map((x) => x.join('/')).join(' ')); }
   add('');
   add('— Last touches (ms, what, finger/pen, id, size, pressure) —');
   for (const x of DIAG.touches.slice(-40)) add(x.join(' '));
