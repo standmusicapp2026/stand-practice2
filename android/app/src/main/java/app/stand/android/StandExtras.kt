@@ -63,6 +63,15 @@ class StandExtras(private val act: Activity, private val send: (String, JSONObje
         fun hasTap(c: Context) = (c.getSystemService(Context.SENSOR_SERVICE) as? SensorManager)?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) != null
     }
 
+    // Play services fetches the photo-subject reader once, in the background, so a cutout works the
+    // first time it is asked for (a few seconds after Stand opens; nothing if it is already there)
+    fun prepare() = main.postDelayed({
+        try {
+            com.google.android.gms.common.moduleinstall.ModuleInstall.getClient(act).installModules(
+                com.google.android.gms.common.moduleinstall.ModuleInstallRequest.newBuilder().addApi(cutter).build())
+        } catch (_: Throwable) {}
+    }, 8000)
+
     // ---------- a small click in the hand (the page bar passing a bookmark) ----------
     fun tick() {
         try {
