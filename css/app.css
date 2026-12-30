@@ -3932,3 +3932,8 @@ html.android *, html.android *::before, html.android *::after { -webkit-backdrop
   html.android body:not(.phone) .tb-tools .tb-btn svg { flex: none; }
   html.android body:not(.phone) #topbar .tb-title { flex: 1 1 0; min-width: 44px; }
 }
+@media (max-width: 760px) {
+  /* (too narrow for the title beside every tool: the page number alone, as on the iPad upright) */
+  html.android body:not(.phone) #topbar .tb-title strong { display: none; }
+  html.android body:not(.phone) #topbar .tb-title { flex: 0 0 auto; min-width: 0; }
+}
