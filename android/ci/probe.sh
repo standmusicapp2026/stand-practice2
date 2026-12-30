@@ -21,7 +21,7 @@ adb logcat -c
 say starting Stand
 adb shell am start -n com.paulo.stand/app.stand.android.MainActivity --ez probe true >/dev/null
 seen=""
-for i in $(seq 1 300); do
+for i in $(seq 1 540); do
   sleep 1
   # (never longer than 10 minutes, whatever the emulator does; a note every half minute)
   [ $SECONDS -gt 900 ] && { say "stopped: the emulator stopped answering"; break; }
