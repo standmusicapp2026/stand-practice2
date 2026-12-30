@@ -12925,7 +12925,7 @@ function syncNearSet() {
 }
 $('#nearVisible').addEventListener('change', (e) => { S.nearVisible = e.target.checked; saveSettings(); if (NEAR) NEAR.nearStart(); try { if (TOGETHER) TOGETHER.start(); } catch {} });
 $('#nearOpen').addEventListener('click', () => { if (NEAR) NEAR.openNearShare({}); });
-if (window.standCaps && window.standCaps.near) import('./nearshare.js').then((m) => {
+if (window.standCaps && (window.standCaps.near || window.standCaps.lan)) import('./nearshare.js').then((m) => {
   NEAR = m;
   m.initNear({ scores: () => scores, coverOf, toast, showPanel, hidePanel, refreshLibrary, refreshTakes: () => refreshTakes(), settings: () => S, saveSettings, standIncoming: (msg) => window.standIncoming(msg), kind: PHONE ? 'iPhone' : 'iPad',
     phone: PHONE, phoneAdd: (blobs, names) => phoneAdd(blobs, names, false), phoneScores: () => (PHONE && window.__phs && window.__phs.shareList ? window.__phs : null), imagesToPdf,
@@ -12939,7 +12939,7 @@ if (window.standCaps && window.standCaps.near) import('./nearshare.js').then((m)
 // Playing together (iPad; js/together.js, the app's StandTogether.swift). Loaded only where the app has
 // it; nothing in it runs until someone starts or accepts playing together, and a failure there stays there.
 // (PHONE is read later, when the module has come: here it is not set yet)
-if (window.standCaps && window.standCaps.together) import('./together.js').then((m) => {
+if (window.standCaps && (window.standCaps.together || window.standCaps.lan)) import('./together.js').then((m) => {
   try {
     if (PHONE) return;
     m.initTogether({
@@ -18380,8 +18380,9 @@ function buildSettingsPages() {
     ]),
     group('Your devices', [
       row('devices', '#2E7CB8', 'iPad and iPhone', { page: 'devices' }),
-      // (Send nearby goes from iPad to iPad, the Apple way: not in the Android app)
-      ...(ANDROID ? [] : [row('near', '#C27A00', 'Send nearby', { page: 'near', val: () => (S.nearVisible !== false ? 'On' : 'Off') })]),
+      // (Send nearby: the Apple way between iPads, and the same Wi-Fi for every device — an Android app
+      // without the Wi-Fi way, an older one, does not offer it)
+      ...(ANDROID && !(window.standCaps && window.standCaps.lan) ? [] : [row('near', '#C27A00', 'Send nearby', { page: 'near', val: () => (S.nearVisible !== false ? 'On' : 'Off') })]),
       row('cloud', '#5C6475', 'Backup to iCloud Drive', { panel: 'backup' }),
     ]),
     group('', [row('help', '#1E8E55', 'Help and support', { page: 'help' }), row('about', '#61687B', 'About Stand', { page: 'about' })]),

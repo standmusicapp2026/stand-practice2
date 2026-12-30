@@ -29,10 +29,13 @@ import { ask, askText } from './dialog.js';
 import { tr } from './i18n.js';
 import { InkLayer, itemBounds, liveInk } from './ink.js';
 import { forgetPicture } from './inkx.js';
+import { makeMux } from './peermux.js';
 
-const H = () => (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standTogether) || null;
-export const togetherOk = () => !!(window.standCaps && window.standCaps.together && H());
-const post = (m) => { try { H().postMessage(m); } catch {} };
+// (two ways to the others: the device's own, and the same Wi-Fi — peermux.js makes them one)
+const MUX = makeMux({ a: 'standTogether', b: 'standLanTogether', kind: 'play', onEvent: (type, d) => { try { onNative(type, d || {}); } catch (e) { console.warn('together', e); } } });
+const capsOk = () => !!(window.standCaps && (window.standCaps.together || window.standCaps.lan));
+export const togetherOk = () => capsOk() && MUX.ok();
+const post = (m) => MUX.post(m);
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const COLORS = ['#D9342B', '#2B6BD9', '#2F9E44', '#9C36B5', '#E67700', '#0C8599', '#C2255C', '#5C7CFA'];
@@ -107,7 +110,7 @@ function fpAll() {
 async function localOrFind(w) { let id = local(w); if (!id && w && w[0] === 'f') { await fpAll(); id = local(w); } return id; }
 
 // ---------- the native side's words ----------
-window.standTogether = (type, d) => { try { onNative(type, d || {}); } catch (e) { console.warn('together', e); } };
+// (window.standTogether and window.standLanTogether: set by peermux.js, both to onNative)
 function onNative(type, d) {
   if (type === 'peers') { T.peers = d.list || []; drawNear(); if (T.on && T.host) reinvite(); }
   else if (type === 'invite') onInvite(d);

@@ -10,10 +10,12 @@
 import { db, uid } from './db.js';
 import { ask } from './dialog.js';
 import { tr } from './i18n.js';
+import { makeMux } from './peermux.js';
 
-const H = () => (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standNear) || null;
-export const nearOk = () => !!(window.standCaps && window.standCaps.near && H());
-const post = (m) => { try { H().postMessage(m); } catch {} };
+// (two ways to the others: the device's own, and the same Wi-Fi — peermux.js makes them one)
+const MUX = makeMux({ a: 'standNear', b: 'standLanNear', kind: 'share', onEvent: (type, d) => onNear(type, d) });
+export const nearOk = () => !!(window.standCaps && (window.standCaps.near || window.standCaps.lan)) && MUX.ok();
+const post = (m) => MUX.post(m);
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const icon = (id) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#' + id); s.append(u); return s; };
@@ -27,7 +29,7 @@ const N = { peers: [], to: null, tab: 'scores', q: '', marks: true, sel: new Set
 const W = { chunk: new Map(), sent: new Map(), offer: null, ack: null, prog: new Map() };
 
 // ---------- the native side's words ----------
-window.standNear = (type, d) => {
+function onNear(type, d) {
   d = d || {};
   if (type === 'peers') {
     N.peers = d.list || [];
