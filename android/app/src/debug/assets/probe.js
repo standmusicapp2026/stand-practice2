@@ -112,6 +112,51 @@
     document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(1500);
     console.error('STANDSHOT backidle'); await sleep(5000);
     say('one Back at the library keeps Stand open', document.visibilityState === 'visible', document.visibilityState);
+    // Play together and Send nearby over the Wi-Fi (StandLan.kt), with a stand-in device on the computer
+    // the emulator runs on (android/ci/lanpeer.py, reached at 10.0.2.2)
+    for (const [hn, svc] of [['standLanTogether', 'play'], ['standLanNear', 'share']]) {
+      try {
+        const Hh = window.webkit.messageHandlers[hn]; const was = window[hn]; const ev = [];
+        window[hn] = (t, d) => { ev.push([t, d || {}]); };
+        const wait = async (pred, ms) => { for (let i = 0; i < ms / 200; i++) { const e = ev.find(pred); if (e) return e; await sleep(200); } return null; };
+        Hh.postMessage({ op: 'start', name: 'Probe', visible: true });
+        Hh.postMessage({ op: 'look', on: true });
+        Hh.postMessage({ op: 'testAt', t: 'pyhost', n: 'Test peer', k: 'iPad', host: '10.0.2.2', port: 47123 });
+        const seen = await wait(([t, d]) => t === 'peers' && (d.list || []).some((p) => p.id === 'pyhost'), 8000);
+        const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); };
+        const blob = new Uint8Array(300000); for (let i = 0; i < blob.length; i++) blob[i] = (i * 7) & 255;
+        let res = [];
+        if (svc === 'play') {
+          Hh.postMessage({ op: 'invite', to: 'pyhost', ctx: { sid: 'probe', title: 'Probe' } });
+          const j = await wait(([t]) => t === 'joined', 10000);
+          Hh.postMessage({ op: 'send', data: '{"t":"probe","n":1}' });
+          const said = await wait(([t, d]) => t === 'said' && d.data === '{"t":"probe","n":1}', 8000);
+          Hh.postMessage({ op: 'fileBegin', id: 'pf1', name: 'probe.standplay', to: [] });
+          for (let o = 0; o < blob.length; o += 100000) { const n0 = ev.filter(([t]) => t === 'chunk').length; Hh.postMessage({ op: 'fileChunk', id: 'pf1', data: b64(blob.subarray(o, o + 100000)) }); await wait(() => ev.filter(([t]) => t === 'chunk').length > n0, 5000); }
+          Hh.postMessage({ op: 'fileEnd', id: 'pf1' });
+          const sent = await wait(([t, d]) => t === 'sent' && d.id === 'pf1', 15000);
+          const fin = await wait(([t]) => t === 'file', 15000);
+          let size = -1; if (fin && fin[1].path) { try { size = (await (await fetch(fin[1].path)).arrayBuffer()).byteLength; } catch {} }
+          res = [!!seen, !!j, !!said, sent && !sent[1].error, size === 100000];
+          say('wifi play together', res.every(Boolean), 'found ' + !!seen + ', joined ' + !!j + ', words both ways ' + !!said + ', file out ' + (sent ? (sent[1].error || 'ok') : 'none') + ', file in ' + size + ' bytes');
+          Hh.postMessage({ op: 'leave' });
+        } else {
+          Hh.postMessage({ op: 'offer', to: 'pyhost', ctx: { what: 'probe', bytes: 300000 } });
+          const off = await wait(([t]) => t === 'offer', 12000);
+          Hh.postMessage({ op: 'say', data: '{"t":"probe"}' });
+          const said = await wait(([t, d]) => t === 'said' && d.dir === 'out', 8000);
+          Hh.postMessage({ op: 'fileBegin', id: 'sf1', name: JSON.stringify({ ext: 'bin', n: 'probe' }) });
+          Hh.postMessage({ op: 'fileChunk', id: 'sf1', data: b64(blob) }); await wait(([t]) => t === 'chunk', 5000);
+          Hh.postMessage({ op: 'fileEnd', id: 'sf1' });
+          const sent = await wait(([t, d]) => t === 'sent' && d.id === 'sf1', 15000);
+          res = [!!seen, off && off[1].ok, !!said, sent && !sent[1].error];
+          say('wifi send nearby', res.every(Boolean), 'found ' + !!seen + ', accepted ' + (off ? JSON.stringify(off[1]) : 'none') + ', words ' + !!said + ', file ' + (sent ? (sent[1].error || 'ok') : 'none'));
+          Hh.postMessage({ op: 'end' });
+        }
+        Hh.postMessage({ op: 'look', on: false });
+        window[hn] = was;
+      } catch (e) { say('wifi ' + svc, false, String(e && e.message)); }
+    }
     // turning the pages of a scanned score (made here: big photographed pages, as from a scanner) —
     // how long each new page takes to be on the screen, the first time and when turned back to
     try {

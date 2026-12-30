@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- a small click felt in the hand; reminders of the practice plan (kept when the tablet restarts) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Play together and Send nearby on the same Wi-Fi: finding the others (mDNS) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- (not needed to run: a tablet without a microphone or camera still gets Stand) -->

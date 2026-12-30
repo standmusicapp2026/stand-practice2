@@ -49,6 +49,10 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     // the tablet's own parts, as the iPad app uses the iPad's (StandExtras.kt)
     private var prepared = false
+    // Play together and Send nearby over the same Wi-Fi (StandLan.kt), with iPads, iPhones and Androids
+    private val lanKind by lazy { if (resources.configuration.smallestScreenWidthDp < 500) "Android phone" else "Android tablet" }
+    private val lanPlay by lazy { StandLan(this, "play", lanKind, incoming) { t, d -> sendType("standLanTogether", t, d) } }
+    private val lanShare by lazy { StandLan(this, "share", lanKind, incoming) { t, d -> sendType("standLanNear", t, d) } }
     // a new version on Google Play: offered when Stand opens (StandUpdate.kt)
     private val update by lazy { StandUpdate(this) }
     private val extras by lazy { StandExtras(this) { fn, m -> send(fn, m) } }
@@ -87,7 +91,7 @@ class MainActivity : Activity() {
             })()
         """.trimIndent()
         // only the bridges this version has: the page checks for each one before using it
-        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle", "standOpen", "standMedia", "standTick", "standNotify", "standRecognize", "standCutout", "standFace", "standTap")
+        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle", "standOpen", "standMedia", "standTick", "standNotify", "standRecognize", "standCutout", "standFace", "standTap", "standLanTogether", "standLanNear")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -249,7 +253,7 @@ class MainActivity : Activity() {
             (function(){
               if (window.__standAndroid) return; window.__standAndroid = true;
               window.webkit = { messageHandlers: { $handlers } };
-              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 4, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk, ytFind: 1, amFind: 1, openApp: 1, net: 1, notify: 1, cutout: 1, face: ${StandExtras.hasFront(this)}, tap: ${StandExtras.hasTap(this)} };
+              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 4, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk, ytFind: 1, amFind: 1, openApp: 1, net: 1, notify: 1, cutout: 1, lan: 1, face: ${StandExtras.hasFront(this)}, tap: ${StandExtras.hasTap(this)} };
               window.__standErrs = [];
               window.addEventListener('error', function(e){ try { window.__standErrs.push(String(e.message) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); } catch (x) {} });
               window.addEventListener('unhandledrejection', function(e){ try { window.__standErrs.push('promise: ' + String(e.reason && e.reason.message || e.reason)); } catch (x) {} });
@@ -310,6 +314,11 @@ class MainActivity : Activity() {
     }
 
     // An answer to the page: window.<name>(json), as the iPad's app does
+    // (the twin words of Play together and Send nearby: a kind and its details)
+    private fun sendType(fn: String, type: String, payload: JSONObject) {
+        val js = "window.$fn && window.$fn(" + JSONObject.quote(type) + ", " + payload.toString() + ")"
+        runOnUiThread { web.evaluateJavascript(js, null) }
+    }
     private fun send(fn: String, payload: JSONObject) {
         val js = "window.$fn && window.$fn(" + payload.toString() + ")"
         runOnUiThread { web.evaluateJavascript(js, null) }
@@ -464,6 +473,8 @@ class MainActivity : Activity() {
                     // Find a score: the score's page (IMSLP, Mutopia) over Stand; its PDF comes straight in
                     // Listen → YouTube, as on the iPad: what YouTube finds, chosen here (StandMediaNet.kt); a
                     // video's chapters; which free scores are there; Spotify or YouTube Music in their app
+                    "standLanTogether" -> lanPlay.op(body)
+                    "standLanNear" -> lanShare.op(body)
                     "standTick" -> extras.tick()
                     "standNotify" -> extras.notify(body)
                     "standRecognize" -> extras.recognize(body)
@@ -572,12 +583,14 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         extras.resume()
+        lanPlay.setActive(true); lanShare.setActive(true)
         if (!prepared) { prepared = true; extras.prepare() }
         update.check()
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCb as android.window.OnBackInvokedCallback)
     }
     override fun onStop() {
         extras.pause()
+        lanPlay.setActive(false); lanShare.setActive(false)
         update.background()
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCb as android.window.OnBackInvokedCallback)
         super.onStop()
@@ -599,6 +612,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         extras.stopFace()
+        lanPlay.shutdown(); lanShare.shutdown()
         update.stop()
         web.destroy()
         super.onDestroy()
