@@ -246,6 +246,9 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         StandNearbyShare.shared.install(on: webView)
         // playing together: iPads near each other on the same score, markings and pages shared (StandTogether.swift)
         StandTogether.shared.install(on: webView)
+        // the same two over the same Wi-Fi, so iPads and iPhones also find Android tablets (StandLan.swift)
+        StandLan.play.install(on: webView)
+        StandLan.share.install(on: webView)
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.allowsBackForwardNavigationGestures = false

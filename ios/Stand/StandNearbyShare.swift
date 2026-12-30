@@ -26,7 +26,7 @@ final class StandNearbyShare: NSObject, WKScriptMessageHandler {
     private var installed = false
     private let kind = UIDevice.current.userInterfaceIdiom == .phone ? "iPhone" : "iPad"
     // (a new one each time Stand starts: nobody can follow a device from one day to the next)
-    private let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10))
+    let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10))
     private var name = "Stand"
     private var visible = false          // the page allows being seen
     private var lookingOn = false        // the Send panel is open

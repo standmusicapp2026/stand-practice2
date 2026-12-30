@@ -27,7 +27,7 @@ final class StandTogether: NSObject, WKScriptMessageHandler {
     private var installed = false
     private let kind = UIDevice.current.userInterfaceIdiom == .phone ? "iPhone" : "iPad"
     // (a new one each time Stand starts: nobody can follow a device from one day to the next)
-    private let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10))
+    let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10))
     private var name = "Stand"          // (the connection's own name: changed only when nobody is connected)
     private var shownName = "Stand"     // (the name the others see in their list: always the latest)
     private var advertisedName = ""

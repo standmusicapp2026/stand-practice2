@@ -111,6 +111,8 @@ targets:
           - _stand-share._tcp
           - _stand-share._udp
           - _stand-play._tcp
+          - _stand-lanplay._tcp
+          - _stand-lanshare._tcp
           - _stand-play._udp
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
