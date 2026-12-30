@@ -2642,7 +2642,10 @@ function scrollYFor(page, f = 0) {
 // the top of the pages: just under the toolbar (when it shows)
 function scPad() {
   const sr = stage.getBoundingClientRect(), tb = $('#topbar');
-  const off = $('#score').classList.contains('chrome-off') || !tb ? 0 : Math.max(0, tb.getBoundingClientRect().bottom - sr.top);
+  let off = $('#score').classList.contains('chrome-off') || !tb ? 0 : Math.max(0, tb.getBoundingClientRect().bottom - sr.top);
+  // (the writing tools as a bar under it — a tablet upright, a phone: the page starts below them too)
+  const ib = $('#inkbar');
+  if (off && ib && !ib.hidden && V.inking && !(RAIL && RAIL.on) && getComputedStyle(ib).opacity !== '0') off = Math.max(off, ib.getBoundingClientRect().bottom - sr.top);
   return Math.round(off) + 6;
 }
 async function layoutScroll(token) {
@@ -10151,7 +10154,9 @@ window.addEventListener('resize', () => requestAnimationFrame(fitInkbar));
 // time); a tap on the grip folds it up into a small pill (the grip and the tool in use), a tap on
 // the pill opens it again. On an iPhone, and on a score, the bar at the top as before.
 var RAIL = { on: false, hidden: false, min: false, drag: null };   // (var: syncInkBar, above, may run before this line)
-function railWanted() { return $('#score').classList.contains('nbmode') && !document.body.classList.contains('phone') && S.nbRail !== false; }
+// (an Android tablet held upright: the page fills the width, and a column floating at the side would
+// cover its edge — the start of every line. There the tools are the bar at the top, as on the phone)
+function railWanted() { return $('#score').classList.contains('nbmode') && !document.body.classList.contains('phone') && S.nbRail !== false && !(ANDROID && innerWidth < 900 && innerHeight > innerWidth); }
 function syncRail() {
   if (!RAIL) return;
   const sc = $('#score'), bar = $('#inkbar'), on = railWanted();
@@ -10171,7 +10176,8 @@ function placeRail(x, y) {
   rs.setProperty('--rail-top', top + 'px');
   rs.setProperty('--rail-pop-x', Math.round(onRight ? Math.max(8, left - popW - 10) : Math.min(W - popW - 8, left + w + 10)) + 'px');
 }
-window.addEventListener('resize', () => { if (RAIL.on) requestAnimationFrame(() => placeRail()); });
+// (turned upright or sideways: the column or the bar at the top, whichever suits the screen now)
+window.addEventListener('resize', () => requestAnimationFrame(() => { if ($('#score').classList.contains('nbmode')) { syncRail(); fitInkbar(); } }));
 function railFold(min) {
   RAIL.min = min; S.nbRailMin = min; saveSettings();
   closeInkPops();
