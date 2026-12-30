@@ -82,7 +82,7 @@ class MainActivity : Activity() {
             })()
         """.trimIndent()
         // only the bridges this version has: the page checks for each one before using it
-        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle", "standOpen")
+        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle", "standOpen", "standMedia")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -244,7 +244,7 @@ class MainActivity : Activity() {
             (function(){
               if (window.__standAndroid) return; window.__standAndroid = true;
               window.webkit = { messageHandlers: { $handlers } };
-              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 4, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk };
+              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 4, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk, ytFind: 1, openApp: 1, net: 1 };
               window.__standErrs = [];
               window.addEventListener('error', function(e){ try { window.__standErrs.push(String(e.message) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); } catch (x) {} });
               window.addEventListener('unhandledrejection', function(e){ try { window.__standErrs.push('promise: ' + String(e.reason && e.reason.message || e.reason)); } catch (x) {} });
@@ -457,6 +457,15 @@ class MainActivity : Activity() {
                     // the page's own colours, for the strips behind the status and navigation bars
                     "standTheme" -> applyTheme(body.optString("bg"), body.optBoolean("dark"))
                     // Find a score: the score's page (IMSLP, Mutopia) over Stand; its PDF comes straight in
+                    // Listen → YouTube, as on the iPad: what YouTube finds, chosen here (StandMediaNet.kt); a
+                    // video's chapters; which free scores are there; Spotify or YouTube Music in their app
+                    "standMedia" -> when (body.optString("op")) {
+                        "find" -> { val rid = body.optInt("rid"); StandMediaNet.search(body.optString("q")) { items -> send("standMediaEvent", JSONObject().put("op", "found").put("rid", rid).put("ok", items != null).put("items", items ?: org.json.JSONArray())) } }
+                        "chapters" -> { val rid = body.optInt("rid"); StandMediaNet.chapters(body.optString("id")) { items -> send("standMediaEvent", JSONObject().put("op", "chapters").put("rid", rid).put("items", items)) } }
+                        "check" -> { val rid = body.optInt("rid"); val a = body.optJSONArray("urls"); val urls = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
+                                     StandMediaNet.check(urls) { ok -> send("standMediaEvent", JSONObject().put("op", "checked").put("rid", rid).put("ok", ok)) } }
+                        "openApp" -> { val a = body.optJSONArray("urls"); StandMediaNet.openApp(this@MainActivity, (0 until (a?.length() ?: 0)).map { a!!.optString(it) }) }
+                    }
                     "standOpen" -> {
                         val url = body.optString("url"); if (!url.startsWith("https://")) return@runOnUiThread
                         val meta = JSONObject().put("title", body.optString("title")).put("composer", body.optString("composer"))

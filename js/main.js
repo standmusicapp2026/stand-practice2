@@ -1705,7 +1705,7 @@ function renderExamples() {
 const FREE = { rid: 0, wait: new Map() };
 function freeChecked(urls) {
   if (globalThis.__freeCheck) return globalThis.__freeCheck(urls);
-  if (!(NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.media)) return Promise.resolve(null);
+  if (!(NATIVE && NATIVE.standMedia && window.standCaps && (window.standCaps.media || window.standCaps.net))) return Promise.resolve(null);
   const rid = ++FREE.rid;
   return new Promise((res) => { const t = setTimeout(() => { FREE.wait.delete(rid); res(null); }, 9000); FREE.wait.set(rid, (ok) => { clearTimeout(t); res(ok); }); NATIVE.standMedia.postMessage({ op: 'check', rid, urls }); });
 }
@@ -16173,7 +16173,7 @@ function ytChapters() {
   const key = MP.key; if (!key || !key.startsWith('yt:') || YTCH.asked.has(key) || !MOM.all) return;
   YTCH.asked.add(key);
   if (MOM.all['ch:' + key] || (MOM.all[key] || []).length) return;
-  if (!(NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.media)) return;
+  if (!(NATIVE && NATIVE.standMedia && window.standCaps && (window.standCaps.media || window.standCaps.net))) return;
   const rid = ++YTCH.rid;
   YTCH.wait.set(rid, (items) => {
     MOM.all['ch:' + key] = 1;

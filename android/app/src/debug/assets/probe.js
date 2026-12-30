@@ -42,6 +42,16 @@
     say('tuner', !/microphone/i.test(toastT), toastT);
     console.error('STANDSHOT tuner'); await sleep(2500);
     document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(800);
+    // Listen → YouTube, as on the iPad: the app looks on YouTube and the videos found come back to Stand
+    try {
+      const was = window.standMediaEvent; let got = null;
+      window.standMediaEvent = (m) => { if (m && m.op === 'found' && m.rid === 4242) got = m; else if (was) was(m); };
+      window.webkit.messageHandlers.standMedia.postMessage({ op: 'find', q: 'Bach cello suite 1 prelude', rid: 4242, svc: 'yt' });
+      for (let i = 0; i < 30 && !got; i++) await sleep(500);
+      window.standMediaEvent = was;
+      const it = got && got.items || [];
+      say('youtube search', got && got.ok && it.length >= 3, it.length + ' found; first: ' + (it[0] ? it[0].title.slice(0, 40) + ' / ' + it[0].len : 'none'));
+    } catch (e) { say('youtube search', false, String(e && e.message)); }
     // a YouTube video, in Stand's own floating player
     try {
       window.__openMedia('https://www.youtube.com/watch?v=jNQXAC9IVRw', 'Test video');
