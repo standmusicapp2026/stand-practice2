@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     // the tablet's own parts, as the iPad app uses the iPad's (StandExtras.kt)
     private var prepared = false
+    // a new version on Google Play: offered when Stand opens (StandUpdate.kt)
+    private val update by lazy { StandUpdate(this) }
     private val extras by lazy { StandExtras(this) { fn, m -> send(fn, m) } }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingMic: PermissionRequest? = null
@@ -571,10 +573,12 @@ class MainActivity : Activity() {
         super.onStart()
         extras.resume()
         if (!prepared) { prepared = true; extras.prepare() }
+        update.check()
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCb as android.window.OnBackInvokedCallback)
     }
     override fun onStop() {
         extras.pause()
+        update.background()
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCb as android.window.OnBackInvokedCallback)
         super.onStop()
     }
@@ -595,6 +599,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         extras.stopFace()
+        update.stop()
         web.destroy()
         super.onDestroy()
     }

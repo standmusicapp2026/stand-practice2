@@ -3948,3 +3948,31 @@ html.android *, html.android *::before, html.android *::after { -webkit-backdrop
   html.android body:not(.phone) #topbar .tb-title strong { display: none; }
   html.android body:not(.phone) #topbar .tb-title { flex: 0 0 auto; min-width: 0; }
 }
+/* A notebook or a design on a tablet: every tool panel a card like the chart's editor (placeNbCard in
+   main.js gives its place): the same width and look, lying over the page. */
+body:not(.phone) .nb-card {
+  position: fixed !important; right: auto !important; bottom: auto !important; transform: none !important;
+  width: 324px !important; max-width: calc(100vw - 28px) !important; overflow-y: auto !important; overflow-x: hidden;
+  z-index: 60 !important; border-radius: 22px !important;
+  background: color-mix(in srgb, var(--panel, #fff) 97%, transparent) !important;
+  box-shadow: 0 12px 40px rgba(20,30,60,.16), 0 0 0 1px rgba(20,30,60,.05) !important;
+}
+body:not(.phone) #score.nbmode ~ .blk-pop, body:not(.phone) .blk-pop { width: 324px; }
+/* (a photo's, a shape's, a chart's tools: in the top row, where the notebook's buttons are, light like
+   the text bar; the notebook's buttons step aside while it is there) */
+body:not(.phone) .sel-bar.top-row {
+  position: fixed !important; z-index: 70 !important; top: calc(env(safe-area-inset-top, 0px) + 7px) !important; bottom: auto !important;
+  right: 12px !important; left: auto !important; transform: none !important; max-width: calc(100vw - 160px) !important;
+  flex-wrap: nowrap !important; gap: 0 !important; padding: 3px !important; border-radius: 14px !important;
+  background: var(--surface-solid, #fff) !important; box-shadow: 0 4px 16px rgba(20,24,40,.10), 0 0 0 1px rgba(20,24,40,.06) !important;
+}
+body:not(.phone) .sel-bar.top-row button { color: var(--ink) !important; background: transparent; }
+body:not(.phone) .sel-bar.top-row button:active { background: var(--sunk); }
+body:not(.phone) .sel-bar.top-row button.danger { color: #c0392b !important; }
+body:not(.phone) .sel-bar.top-row button.accent { color: var(--accent-text, #1f3a93) !important; }
+body.sel-top:not(.phone) #score.nbmode #topbar .tb-tools { visibility: hidden; }
+@media (max-width: 1000px) {
+  body:not(.phone) .sel-bar.top-row button span { display: none !important; }
+  body:not(.phone) .sel-bar.top-row button { min-width: 40px; }
+}
+body:not(.phone) .sel-bar.top-row button.on { background: var(--accent-soft) !important; color: var(--accent-text) !important; }

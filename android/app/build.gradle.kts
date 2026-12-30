@@ -78,4 +78,6 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
+    // a new version on Google Play offered inside Stand
+    implementation("com.google.android.play:app-update:2.1.0")
 }

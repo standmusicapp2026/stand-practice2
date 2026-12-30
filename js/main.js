@@ -4388,6 +4388,8 @@ function popOff(p) { const r = p.getBoundingClientRect(), vv = window.visualView
 function keepPopOnScreen(p) {
   if (!p || p.hidden || !p.isConnected) return;
   p.style.top = ''; p.style.left = ''; p.style.maxHeight = '';
+  if (nbCardsOn() && p.id !== 'mpPop') { placeNbCard(p); return; }
+  p.classList.remove('nb-card');
   const cs = getComputedStyle(p); if (cs.display === 'none' || (cs.position !== 'absolute' && cs.position !== 'fixed')) return;
   const vv = window.visualViewport, H = vv ? vv.height : innerHeight, W = vv ? vv.width : innerWidth;
   const M = 12, vis = (e) => e && !e.hidden && e.getBoundingClientRect().height > 0 && getComputedStyle(e).display !== 'none';
@@ -4445,6 +4447,33 @@ function keepPopOnScreen(p) {
   addEventListener('resize', again); addEventListener('orientationchange', () => setTimeout(again, 250));
   if (window.visualViewport) visualViewport.addEventListener('resize', again);
 }
+// In a notebook or a design on a tablet, every tool panel is a card like the chart's editor: at the
+// right, all the same width, under the bars at the top, lying over the page — the page never moves
+// or shrinks for it (a tap outside closes it); upright, on the left side instead when at the right it
+// would cover the thing being changed .
+const NB_CARD_W = 324;
+function nbCardsOn() { const sc = $('#score'); return !!sc && !sc.hidden && sc.classList.contains('nbmode') && !document.body.classList.contains('phone'); }
+function nbCardTop() {
+  let t = Math.max(12, safeTop() + 12);
+  for (const b of document.querySelectorAll('#topbar, #tbBar')) if (b && !b.hidden && b.getBoundingClientRect().height && getComputedStyle(b).display !== 'none') { const r = b.getBoundingClientRect(); if (r.top < innerHeight * 0.3) t = Math.max(t, r.bottom + 10); }
+  const ib = $('#inkbar'); if (ib && !ib.hidden && !(RAIL && RAIL.on)) { const r = ib.getBoundingClientRect(); if (r.height && r.width > r.height && r.top < innerHeight * 0.4) t = Math.max(t, r.bottom + 10); }
+  return Math.round(t);
+}
+function placeNbCard(p) {
+  p.classList.add('nb-card');
+  const W = innerWidth, H = (window.visualViewport ? visualViewport.height : innerHeight), top = nbCardTop();
+  let left = W - 14 - NB_CARD_W;
+  // (never over the thing being changed: then on the left, beside the writing column)
+  {
+    const sb = [...document.querySelectorAll('.sel-box')].map((e) => e.getBoundingClientRect()).find((b) => b.width && b.height);
+    if (sb && sb.right > left && sb.left < left + NB_CARD_W) { const rr = RAIL && RAIL.on ? $('#inkbar').getBoundingClientRect() : null; left = rr && rr.left < W / 2 ? Math.round(rr.right + 10) : 14; }
+  }
+  p.style.left = Math.round(left) + 'px'; p.style.top = top + 'px'; p.style.maxHeight = Math.max(160, Math.floor(H - top - 14)) + 'px';
+  p.__kpAt = performance.now();
+  nbRoomSoon();
+}
+// (the page never moves for a card: what an older way of making room left on it is taken away)
+function nbRoomSoon() { const st = $('#stage'); if (st && st.style.transform && nbCardsOn()) { st.style.transform = ''; st.style.transition = ''; } }
 function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#viewPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
 function syncInkBar() {
   inkCtx();
@@ -4842,6 +4871,7 @@ $('#inkRedo').addEventListener('click', redo);
 // ---------- selection (lasso) ----------
 const Sel = { entry: null, idx: [], box: null, el: null };
 function clearSelection() {
+  document.body.classList.remove('sel-top');
   const hadSel = !!Sel.el; if (hadSel && Z.s > 1.05) { clearTimeout(Z.inkT); Z.inkT = setTimeout(sharpenInk, 260); }   // (the sharp layer, held back while it was selected, comes back)
   if (Sel.el && Sel.el.classList.contains('obj') && !tbEdit) { const tbb = $('#tbBar'); if (tbb && !tbb.hidden) { tbb.hidden = true; $('#inkbar').classList.remove('under'); $('#textPop').hidden = true; } }
   if (Sel.crop || Sel.paint) clearLive();   // (the faint whole photo shown while cropping or painting)
@@ -4985,6 +5015,9 @@ function makeSelection(entry, idx) {
   if (pic || tb || shp) box.classList.add('obj');
   if (locked) box.classList.add('locked');
   const bar = el('div', 'sel-bar icons');
+  // (a notebook on a tablet: a photo's, a shape's or a chart's tools in the top row, where the notebook's
+  // own buttons are, light like the text bar — never over the page; a text box keeps its own bar)
+  if (nbCardsOn() && !tb) { bar.classList.add('top-row'); document.body.classList.add('sel-top'); }
   // Every tool is on the bar itself, an icon with its name under it, as in a design app's floating
   // toolbar: nothing hidden behind a "More". Arranging (layers, aligning, spacing, flipping,
   // locking, grouping) is one panel, Position, as in Canva.
@@ -6385,8 +6418,9 @@ function openBlock(entry, bid) {
   if (entry.layer.items[i].k === 'table' && !entry.layer.items[i].rot) blkOverlay();
   renderBlockPop();
 }
-// (the page made a little smaller while the editor is open, so the editor never covers it)
+// (in a notebook on a tablet the editor is a card over the page, as every card: the page stays)
 function blkRoom(entry) {
+  if (nbCardsOn()) { nbRoomSoon(); return; }
   const st = $('#stage'); if (!st) return;
   st.style.transform = ''; const pr = entry.inner.getBoundingClientRect(), sr = st.getBoundingClientRect(), room = innerWidth - 292 - 30;
   if (pr.right <= room) return;
@@ -6395,7 +6429,8 @@ function blkRoom(entry) {
 }
 function closeBlock(quiet) {
   const pop = $('#blkPop'); if (pop) pop.remove(); document.body.classList.remove('blk-open');
-  { const st = $('#stage'); if (st && st.style.transform) { st.style.transform = ''; setTimeout(() => { st.style.transition = ''; }, 260); } }
+  if (nbCardsOn()) nbRoomSoon();
+  else { const st = $('#stage'); if (st && st.style.transform) { st.style.transform = ''; setTimeout(() => { st.style.transition = ''; }, 260); } }
   if (BLK.ov) { BLK.ov.remove(); BLK.ov = null; } if (BLK.ro) { BLK.ro.disconnect(); BLK.ro = null; }
   const entry = BLK.entry, bid = BLK.bid;
   HIDE_BLK.delete(bid);
