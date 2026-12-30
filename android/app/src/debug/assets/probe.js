@@ -112,6 +112,46 @@
     document.querySelectorAll('.panel:not([hidden]) [data-close]').forEach((x) => x.click()); await sleep(1500);
     console.error('STANDSHOT backidle'); await sleep(5000);
     say('one Back at the library keeps Stand open', document.visibilityState === 'visible', document.visibilityState);
+    // turning the pages of a scanned score (made here: big photographed pages, as from a scanner) —
+    // how long each new page takes to be on the screen, the first time and when turned back to
+    try {
+      const pages = [];
+      for (let p = 0; p < 8; p++) {
+        const c = document.createElement('canvas'); c.width = 2480; c.height = 3508; const x = c.getContext('2d');
+        x.fillStyle = '#f4f1ea'; x.fillRect(0, 0, c.width, c.height);
+        const im = x.getImageData(0, 0, c.width, 600); for (let k = 0; k < im.data.length; k += 4) { const n = (Math.random() * 18) | 0; im.data[k] -= n; im.data[k + 1] -= n; im.data[k + 2] -= n; }
+        for (let y = 0; y < c.height; y += 600) x.putImageData(im, 0, y);
+        x.fillStyle = '#111'; x.font = 'bold 110px serif'; x.fillText('Etude ' + (p + 1), 900, 260);
+        for (let st = 0; st < 11; st++) { const y0 = 420 + st * 290; for (let l = 0; l < 5; l++) x.fillRect(150, y0 + l * 26, 2180, 4);
+          for (let n = 0; n < 34; n++) { x.beginPath(); x.ellipse(220 + n * 62, y0 + ((n * 37 + st * 11) % 9) * 13, 17, 12, -0.4, 0, 7); x.fill(); x.fillRect(234 + n * 62, y0 - 70 + ((n * 37 + st * 11) % 9) * 13, 4, 70); } }
+        const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88)); pages.push(new Uint8Array(await b.arrayBuffer()));
+      }
+      // a PDF of them (one picture a page, as a scanner writes it)
+      const enc = new TextEncoder(); const parts = []; const offs = []; let len = 0;
+      const put = (x) => { const u = typeof x === 'string' ? enc.encode(x) : x; parts.push(u); len += u.length; };
+      put('%PDF-1.4\n'); const n = pages.length; const obj = (id, body) => { offs[id] = len; put(id + ' 0 obj\n'); body(); put('\nendobj\n'); };
+      obj(1, () => put('<< /Type /Catalog /Pages 2 0 R >>'));
+      obj(2, () => put('<< /Type /Pages /Count ' + n + ' /Kids [' + pages.map((_, i) => (3 + i * 3) + ' 0 R').join(' ') + '] >>'));
+      pages.forEach((jpg, i) => { const pid = 3 + i * 3;
+        obj(pid, () => put('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 ' + (pid + 1) + ' 0 R >> >> /Contents ' + (pid + 2) + ' 0 R >>'));
+        obj(pid + 1, () => { put('<< /Type /XObject /Subtype /Image /Width 2480 /Height 3508 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpg.length + ' >>\nstream\n'); put(jpg); put('\nendstream'); });
+        const cs = 'q 595 0 0 842 0 0 cm /Im0 Do Q'; obj(pid + 2, () => put('<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream')); });
+      const xref = len; let t = 'xref\n0 ' + (3 + n * 3) + '\n0000000000 65535 f \n'; for (let i = 1; i < 3 + n * 3; i++) t += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
+      put(t + 'trailer\n<< /Size ' + (3 + n * 3) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+      const file = new File(parts, 'Probe scan.pdf', { type: 'application/pdf' });
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(500); $('#backBtn')?.click(); await sleep(1500);
+      const inp = $('#importInput'); const dt = new DataTransfer(); dt.items.add(file); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(6000);
+      const card = [...document.querySelectorAll('#grid .card')].find((c) => /Probe scan/i.test(c.textContent)); if (card) card.click();
+      for (let i = 0; i < 40 && !(document.querySelector('#stage canvas.art') && document.querySelector('#stage canvas.art').width > 300); i++) await sleep(250);
+      const drawn = () => { const pg = document.querySelector('#stage .pg canvas.art'); if (!pg || !pg.width) return false; const d = pg.getContext('2d').getImageData(0, Math.floor(pg.height * 0.3), pg.width, 3).data; let dark = 0; for (let k = 0; k < d.length; k += 16) if (d[k] < 120) dark++; return dark > 3; };
+      const turnOnce = async (dir) => { const lab0 = $('#pageLabel').textContent; const t0 = performance.now(); window.standTurn(dir);
+        for (;;) { await new Promise((r) => requestAnimationFrame(r)); if ($('#pageLabel').textContent !== lab0 && drawn()) return Math.round(performance.now() - t0); if (performance.now() - t0 > 8000) return -1; } };
+      await sleep(1500); const first = []; for (let i = 0; i < 5; i++) { first.push(await turnOnce(1)); await sleep(1500); }
+      const back = []; for (let i = 0; i < 4; i++) { back.push(await turnOnce(-1)); await sleep(800); }
+      await sleep(6000); const later = []; for (let i = 0; i < 6; i++) { later.push(await turnOnce(1)); await sleep(600); }
+      say('scan turns', first.every((x) => x >= 0), 'new pages ' + first.join(',') + ' ms; back ' + back.join(',') + '; after a while ' + later.join(',') + ' (' + navigator.hardwareConcurrency + ' cores)');
+    } catch (e) { say('scan turns', false, String(e && e.message)); }
     say('done', !(window.__standErrs || []).length, errs());
   } catch (e) { say('probe failed', false, String(e && e.message || e)); }
 })();

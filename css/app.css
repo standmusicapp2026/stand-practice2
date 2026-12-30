@@ -3925,3 +3925,10 @@ html.android *, html.android *::before, html.android *::after { -webkit-backdrop
   html.android body:not(.phone) .tiles .tile svg { width: 25px; height: 25px; }
   html.android body:not(.phone) .tiles .tile .rec-dot { width: 21px; height: 21px; }
 }
+/* (Android tablets upright: every tool fits on the one line, whatever the screen's size setting —
+   the buttons grow narrower rather than going off the edge; nothing to drag to reach More) */
+@media (max-width: 900px) {
+  html.android body:not(.phone) .tb-tools .tb-btn { flex: 0 1 auto; width: 48px; min-width: 34px; padding-left: 0; padding-right: 0; }
+  html.android body:not(.phone) .tb-tools .tb-btn svg { flex: none; }
+  html.android body:not(.phone) #topbar .tb-title { flex: 1 1 0; min-width: 44px; }
+}

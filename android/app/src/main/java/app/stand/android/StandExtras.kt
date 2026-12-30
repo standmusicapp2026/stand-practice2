@@ -351,8 +351,9 @@ object StandReminders {
         cal.set(Calendar.MINUTE, it.optInt("minute", 0)); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
         while (cal.timeInMillis <= System.currentTimeMillis() + 5000) cal.add(Calendar.DAY_OF_YEAR, 7)
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        // (within a few minutes of the time: no special permission is needed for that)
-        am.setWindow(AlarmManager.RTC_WAKEUP, cal.timeInMillis, 3 * 60 * 1000L, pi(c, i, PendingIntent.FLAG_UPDATE_CURRENT))
+        // (at about that time, even when the tablet sleeps; to the minute needs a permission Google
+        // keeps for alarm clocks, so a reminder may come a few minutes late when the tablet sleeps deeply)
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi(c, i, PendingIntent.FLAG_UPDATE_CURRENT))
     }
     fun show(c: Context, i: Int) {
         val it = load(c).optJSONObject(i) ?: return
