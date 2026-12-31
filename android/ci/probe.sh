@@ -19,7 +19,8 @@ adb shell wm size >> "$OUT/device.txt"; adb shell wm density >> "$OUT/device.txt
 adb shell dumpsys webviewupdate | grep -i "current webview package" >> "$OUT/device.txt" || true
 adb logcat -c
 # (a stand-in device on this computer for Play together and Send nearby over the Wi-Fi)
-( cd "$OUT" && python3 ../../android/ci/lanpeer.py 47123 >/dev/null 2>&1 & ) ; sleep 1
+( cd "$OUT" && exec python3 ../../android/ci/lanpeer.py 47123 >/dev/null 2>&1 < /dev/null ) &
+LANPEER=$!; sleep 1
 say starting Stand
 adb shell am start -n com.paulo.stand/app.stand.android.MainActivity --ez probe true >/dev/null
 seen=""
@@ -41,6 +42,7 @@ adb exec-out screencap -p > "$OUT/end.png"
 adb shell ls -R /sdcard/Documents/Stand > "$OUT/standfolder.txt" 2>&1 || true
 echo "-- Documents/Stand:"; head -30 "$OUT/standfolder.txt"
 grep -o 'STANDPROBE {.*}' "$OUT/log.txt" | sed 's/STANDPROBE //' > "$OUT/steps.txt"
+kill "$LANPEER" 2>/dev/null || true
 echo "-- the stand-in device on the Wi-Fi:"; tail -25 "$OUT/lanpeer.log" 2>/dev/null || true
 echo "== $NAME"; cat "$OUT/device.txt"; cat "$OUT/steps.txt"
 grep -q '"step":"done"' "$OUT/steps.txt" || { echo "the walk did not finish"; exit 1; }

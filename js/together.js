@@ -835,7 +835,7 @@ function drawNear() {
   for (const x of list) {
     const r = el('div', 'set-row tg-peer');
     const fc = el('span', 'tg-face', ini(x.name)); fc.style.background = '#8A90A2';
-    const tx = el('span'); tx.append(el('b', '', x.name), el('small', '', x.kind === 'iPhone' ? 'iPhone' : 'iPad'));
+    const tx = el('span'); tx.append(el('b', '', x.name), el('small', '', x.kind === 'iPhone' ? 'iPhone' : /^Android/.test(x.kind || '') ? 'Android' : 'iPad'));
     const mb = T.members.get(x.id), st = T.asked.get(x.id);
     const b = el('button', 'btn small ' + (mb && !mb.away ? 'tg-in' : st ? '' : 'primary'), tr(mb && !mb.away ? 'Joined' : st ? 'Waiting…' : 'Invite'));
     b.disabled = !!(mb && !mb.away) || !!st;

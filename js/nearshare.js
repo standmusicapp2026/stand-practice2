@@ -93,7 +93,7 @@ function drawPeers() {
   for (const pr of N.peers) {
     const b = el('button', 'nr-peer' + (pr.id === N.to ? ' on' : ''));
     b.setAttribute('aria-pressed', String(pr.id === N.to));
-    const ic = el('i', 'nr-dev ' + (pr.kind === 'iPhone' ? 'phone' : 'pad')); ic.setAttribute('aria-hidden', 'true');
+    const ic = el('i', 'nr-dev ' + (/phone/i.test(pr.kind || '') ? 'phone' : 'pad')); ic.setAttribute('aria-hidden', 'true');
     b.append(ic, el('span', '', pr.name));
     b.addEventListener('click', () => { N.to = pr.id; drawPeers(); drawFoot(); });
     box.append(b);
@@ -312,7 +312,7 @@ async function onInvite(d) {
   if (R.on) { post({ op: 'answer', yes: false }); return; }
   const n = String(d.n || 'Someone').slice(0, 40), b = +d.b || 0;
   const what = whatOf(Math.max(0, +d.s || 0), Math.max(0, +d.t || 0), Math.max(0, +d.f || 0)) || tr('something');
-  const pending = ask(tr(`${n} wants to send you ${what}`), { ok: 'Accept', cancel: 'Decline', sub: mb(b) + ' · ' + tr(d.k === 'iPhone' ? 'Straight from their iPhone. It is added to your library.' : 'Straight from their iPad. It is added to your library.') });
+  const pending = ask(tr(`${n} wants to send you ${what}`), { ok: 'Accept', cancel: 'Decline', sub: mb(b) + ' · ' + tr(d.k === 'iPhone' ? 'Straight from their iPhone. It is added to your library.' : /^Android/.test(d.k || '') ? (/phone/.test(d.k) ? 'Straight from their phone. It is added to your library.' : 'Straight from their tablet. It is added to your library.') : 'Straight from their iPad. It is added to your library.') });
   R.askBox = [...document.querySelectorAll('.ask-back')].pop() || null;
   const yes = await pending; R.askBox = null;
   if (yes) Object.assign(R, { on: true, up: false, x: String(d.x || ''), from: n, files: new Map(), n: 0, total: b, got: new Map(), done: false });
