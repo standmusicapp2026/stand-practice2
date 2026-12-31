@@ -10,10 +10,12 @@
 import { db, uid } from './db.js';
 import { ask } from './dialog.js';
 import { tr } from './i18n.js';
+import { makeMux } from './peermux.js';
 
-const H = () => (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.standNear) || null;
-export const nearOk = () => !!(window.standCaps && window.standCaps.near && H());
-const post = (m) => { try { H().postMessage(m); } catch {} };
+// (two ways to the others: the device's own, and the same Wi-Fi — peermux.js makes them one)
+const MUX = makeMux({ a: 'standNear', b: 'standLanNear', kind: 'share', onEvent: (type, d) => onNear(type, d) });
+export const nearOk = () => !!(window.standCaps && (window.standCaps.near || window.standCaps.lan)) && MUX.ok();
+const post = (m) => MUX.post(m);
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const icon = (id) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#' + id); s.append(u); return s; };
@@ -27,7 +29,7 @@ const N = { peers: [], to: null, tab: 'scores', q: '', marks: true, sel: new Set
 const W = { chunk: new Map(), sent: new Map(), offer: null, ack: null, prog: new Map() };
 
 // ---------- the native side's words ----------
-window.standNear = (type, d) => {
+function onNear(type, d) {
   d = d || {};
   if (type === 'peers') {
     N.peers = d.list || [];
@@ -91,7 +93,7 @@ function drawPeers() {
   for (const pr of N.peers) {
     const b = el('button', 'nr-peer' + (pr.id === N.to ? ' on' : ''));
     b.setAttribute('aria-pressed', String(pr.id === N.to));
-    const ic = el('i', 'nr-dev ' + (pr.kind === 'iPhone' ? 'phone' : 'pad')); ic.setAttribute('aria-hidden', 'true');
+    const ic = el('i', 'nr-dev ' + (/phone/i.test(pr.kind || '') ? 'phone' : 'pad')); ic.setAttribute('aria-hidden', 'true');
     b.append(ic, el('span', '', pr.name));
     b.addEventListener('click', () => { N.to = pr.id; drawPeers(); drawFoot(); });
     box.append(b);
@@ -310,7 +312,7 @@ async function onInvite(d) {
   if (R.on) { post({ op: 'answer', yes: false }); return; }
   const n = String(d.n || 'Someone').slice(0, 40), b = +d.b || 0;
   const what = whatOf(Math.max(0, +d.s || 0), Math.max(0, +d.t || 0), Math.max(0, +d.f || 0)) || tr('something');
-  const pending = ask(tr(`${n} wants to send you ${what}`), { ok: 'Accept', cancel: 'Decline', sub: mb(b) + ' · ' + tr(d.k === 'iPhone' ? 'Straight from their iPhone. It is added to your library.' : 'Straight from their iPad. It is added to your library.') });
+  const pending = ask(tr(`${n} wants to send you ${what}`), { ok: 'Accept', cancel: 'Decline', sub: mb(b) + ' · ' + tr(d.k === 'iPhone' ? 'Straight from their iPhone. It is added to your library.' : /^Android/.test(d.k || '') ? (/phone/.test(d.k) ? 'Straight from their phone. It is added to your library.' : 'Straight from their tablet. It is added to your library.') : 'Straight from their iPad. It is added to your library.') });
   R.askBox = [...document.querySelectorAll('.ask-back')].pop() || null;
   const yes = await pending; R.askBox = null;
   if (yes) Object.assign(R, { on: true, up: false, x: String(d.x || ''), from: n, files: new Map(), n: 0, total: b, got: new Map(), done: false });

@@ -74,6 +74,20 @@ import { makeBackupSet, restoreBackup as restoreFiles, backupSizes, lastChange, 
 import { loadLang, translatePage, tr, LANG, LANGS, chosenLang, setChosenLang } from './i18n.js';
 import { setupSliders } from './sliders.js';
 setupSliders();
+// The Android app (it says so before anything runs): a few things are done its way — its own scrolling
+// without the stretch at the ends and no frosted glass (heavy for many Android tablets). Writing works as
+// on the iPad. The iPad and iPhone are not touched by any of it.
+const ANDROID = !!(window.standCaps && window.standCaps.android);
+document.documentElement.classList.toggle('android', ANDROID);
+// (what the screen was touched with lately and the moments Stand was busy: for a problem report, so a
+// gesture that goes wrong on one tablet can be read afterwards — never where, never what was written)
+const DIAG = { touches: [], long: [], since: performance.now() };
+for (const t of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(t, (e) => {
+  if (e.pointerType === 'mouse') return;
+  DIAG.touches.push([Math.round(performance.now()), t.slice(7, 11), e.pointerType[0], e.pointerId % 1000, Math.round(e.width || 0), Math.round(e.height || 0), +(e.pressure || 0).toFixed(2)]);
+  if (DIAG.touches.length > 80) DIAG.touches.shift();
+}, { capture: true, passive: true });
+try { new PerformanceObserver((l) => { for (const x of l.getEntries()) { DIAG.long.push([Math.round(x.startTime), Math.round(x.duration)]); if (DIAG.long.length > 200) DIAG.long.shift(); } }).observe({ type: 'longtask', buffered: true }); } catch {}
 // (the words of the app in the iPad's language, before anything is shown)
 await loadLang();
 translatePage();
@@ -1691,7 +1705,7 @@ function renderExamples() {
 const FREE = { rid: 0, wait: new Map() };
 function freeChecked(urls) {
   if (globalThis.__freeCheck) return globalThis.__freeCheck(urls);
-  if (!(NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.media)) return Promise.resolve(null);
+  if (!(NATIVE && NATIVE.standMedia && window.standCaps && (window.standCaps.media || window.standCaps.net))) return Promise.resolve(null);
   const rid = ++FREE.rid;
   return new Promise((res) => { const t = setTimeout(() => { FREE.wait.delete(rid); res(null); }, 9000); FREE.wait.set(rid, (ok) => { clearTimeout(t); res(ok); }); NATIVE.standMedia.postMessage({ op: 'check', rid, urls }); });
 }
@@ -2628,7 +2642,10 @@ function scrollYFor(page, f = 0) {
 // the top of the pages: just under the toolbar (when it shows)
 function scPad() {
   const sr = stage.getBoundingClientRect(), tb = $('#topbar');
-  const off = $('#score').classList.contains('chrome-off') || !tb ? 0 : Math.max(0, tb.getBoundingClientRect().bottom - sr.top);
+  let off = $('#score').classList.contains('chrome-off') || !tb ? 0 : Math.max(0, tb.getBoundingClientRect().bottom - sr.top);
+  // (the writing tools as a bar under it — a tablet upright, a phone: the page starts below them too)
+  const ib = $('#inkbar');
+  if (off && ib && !ib.hidden && V.inking && !(RAIL && RAIL.on) && getComputedStyle(ib).opacity !== '0') off = Math.max(off, ib.getBoundingClientRect().bottom - sr.top);
   return Math.round(off) + 6;
 }
 async function layoutScroll(token) {
@@ -4371,6 +4388,8 @@ function popOff(p) { const r = p.getBoundingClientRect(), vv = window.visualView
 function keepPopOnScreen(p) {
   if (!p || p.hidden || !p.isConnected) return;
   p.style.top = ''; p.style.left = ''; p.style.maxHeight = '';
+  if (nbCardsOn() && p.id !== 'mpPop') { placeNbCard(p); return; }
+  p.classList.remove('nb-card');
   const cs = getComputedStyle(p); if (cs.display === 'none' || (cs.position !== 'absolute' && cs.position !== 'fixed')) return;
   const vv = window.visualViewport, H = vv ? vv.height : innerHeight, W = vv ? vv.width : innerWidth;
   const M = 12, vis = (e) => e && !e.hidden && e.getBoundingClientRect().height > 0 && getComputedStyle(e).display !== 'none';
@@ -4428,6 +4447,33 @@ function keepPopOnScreen(p) {
   addEventListener('resize', again); addEventListener('orientationchange', () => setTimeout(again, 250));
   if (window.visualViewport) visualViewport.addEventListener('resize', again);
 }
+// In a notebook or a design on a tablet, every tool panel is a card like the chart's editor: at the
+// right, all the same width, under the bars at the top, lying over the page — the page never moves
+// or shrinks for it (a tap outside closes it); upright, on the left side instead when at the right it
+// would cover the thing being changed .
+const NB_CARD_W = 324;
+function nbCardsOn() { const sc = $('#score'); return !!sc && !sc.hidden && sc.classList.contains('nbmode') && !document.body.classList.contains('phone'); }
+function nbCardTop() {
+  let t = Math.max(12, safeTop() + 12);
+  for (const b of document.querySelectorAll('#topbar, #tbBar')) if (b && !b.hidden && b.getBoundingClientRect().height && getComputedStyle(b).display !== 'none') { const r = b.getBoundingClientRect(); if (r.top < innerHeight * 0.3) t = Math.max(t, r.bottom + 10); }
+  const ib = $('#inkbar'); if (ib && !ib.hidden && !(RAIL && RAIL.on)) { const r = ib.getBoundingClientRect(); if (r.height && r.width > r.height && r.top < innerHeight * 0.4) t = Math.max(t, r.bottom + 10); }
+  return Math.round(t);
+}
+function placeNbCard(p) {
+  p.classList.add('nb-card');
+  const W = innerWidth, H = (window.visualViewport ? visualViewport.height : innerHeight), top = nbCardTop();
+  let left = W - 14 - NB_CARD_W;
+  // (never over the thing being changed: then on the left, beside the writing column)
+  {
+    const sb = [...document.querySelectorAll('.sel-box')].map((e) => e.getBoundingClientRect()).find((b) => b.width && b.height);
+    if (sb && sb.right > left && sb.left < left + NB_CARD_W) { const rr = RAIL && RAIL.on ? $('#inkbar').getBoundingClientRect() : null; left = rr && rr.left < W / 2 ? Math.round(rr.right + 10) : 14; }
+  }
+  p.style.left = Math.round(left) + 'px'; p.style.top = top + 'px'; p.style.maxHeight = Math.max(160, Math.floor(H - top - 14)) + 'px';
+  p.__kpAt = performance.now();
+  nbRoomSoon();
+}
+// (the page never moves for a card: what an older way of making room left on it is taken away)
+function nbRoomSoon() { const st = $('#stage'); if (st && st.style.transform && nbCardsOn()) { st.style.transform = ''; st.style.transition = ''; } }
 function closeInkPops() { if ($('#posPop')) $('#posPop').hidden = true; $('#layerPop').hidden = true; $('#viewPop').hidden = true; $('#addPagePop').hidden = true; $('#shapePop').hidden = true; $('#eraserPop').hidden = true; $('#tapePop').hidden = true; $('#inkPop').hidden = true; $('#stampPop').hidden = true; $('#erasePop').hidden = true; $('#insertPop').hidden = true; $('#picPop').hidden = true; }
 function syncInkBar() {
   inkCtx();
@@ -4825,6 +4871,7 @@ $('#inkRedo').addEventListener('click', redo);
 // ---------- selection (lasso) ----------
 const Sel = { entry: null, idx: [], box: null, el: null };
 function clearSelection() {
+  document.body.classList.remove('sel-top');
   const hadSel = !!Sel.el; if (hadSel && Z.s > 1.05) { clearTimeout(Z.inkT); Z.inkT = setTimeout(sharpenInk, 260); }   // (the sharp layer, held back while it was selected, comes back)
   if (Sel.el && Sel.el.classList.contains('obj') && !tbEdit) { const tbb = $('#tbBar'); if (tbb && !tbb.hidden) { tbb.hidden = true; $('#inkbar').classList.remove('under'); $('#textPop').hidden = true; } }
   if (Sel.crop || Sel.paint) clearLive();   // (the faint whole photo shown while cropping or painting)
@@ -4968,6 +5015,9 @@ function makeSelection(entry, idx) {
   if (pic || tb || shp) box.classList.add('obj');
   if (locked) box.classList.add('locked');
   const bar = el('div', 'sel-bar icons');
+  // (a notebook on a tablet: a photo's, a shape's or a chart's tools in the top row, where the notebook's
+  // own buttons are, light like the text bar — never over the page; a text box keeps its own bar)
+  if (nbCardsOn() && !tb) { bar.classList.add('top-row'); document.body.classList.add('sel-top'); }
   // Every tool is on the bar itself, an icon with its name under it, as in a design app's floating
   // toolbar: nothing hidden behind a "More". Arranging (layers, aligning, spacing, flipping,
   // locking, grouping) is one panel, Position, as in Canva.
@@ -6368,8 +6418,9 @@ function openBlock(entry, bid) {
   if (entry.layer.items[i].k === 'table' && !entry.layer.items[i].rot) blkOverlay();
   renderBlockPop();
 }
-// (the page made a little smaller while the editor is open, so the editor never covers it)
+// (in a notebook on a tablet the editor is a card over the page, as every card: the page stays)
 function blkRoom(entry) {
+  if (nbCardsOn()) { nbRoomSoon(); return; }
   const st = $('#stage'); if (!st) return;
   st.style.transform = ''; const pr = entry.inner.getBoundingClientRect(), sr = st.getBoundingClientRect(), room = innerWidth - 292 - 30;
   if (pr.right <= room) return;
@@ -6378,7 +6429,8 @@ function blkRoom(entry) {
 }
 function closeBlock(quiet) {
   const pop = $('#blkPop'); if (pop) pop.remove(); document.body.classList.remove('blk-open');
-  { const st = $('#stage'); if (st && st.style.transform) { st.style.transform = ''; setTimeout(() => { st.style.transition = ''; }, 260); } }
+  if (nbCardsOn()) nbRoomSoon();
+  else { const st = $('#stage'); if (st && st.style.transform) { st.style.transform = ''; setTimeout(() => { st.style.transition = ''; }, 260); } }
   if (BLK.ov) { BLK.ov.remove(); BLK.ov = null; } if (BLK.ro) { BLK.ro.disconnect(); BLK.ro = null; }
   const entry = BLK.entry, bid = BLK.bid;
   HIDE_BLK.delete(bid);
@@ -10157,7 +10209,8 @@ function placeRail(x, y) {
   rs.setProperty('--rail-top', top + 'px');
   rs.setProperty('--rail-pop-x', Math.round(onRight ? Math.max(8, left - popW - 10) : Math.min(W - popW - 8, left + w + 10)) + 'px');
 }
-window.addEventListener('resize', () => { if (RAIL.on) requestAnimationFrame(() => placeRail()); });
+// (turned upright or sideways: the column or the bar at the top, whichever suits the screen now)
+window.addEventListener('resize', () => requestAnimationFrame(() => { if ($('#score').classList.contains('nbmode')) { syncRail(); fitInkbar(); } }));
 function railFold(min) {
   RAIL.min = min; S.nbRailMin = min; saveSettings();
   closeInkPops();
@@ -10541,7 +10594,9 @@ function pointerEnd(e) {
   try { stage.releasePointerCapture(e.pointerId); } catch {}
   if (e.pointerType === 'pen') { penDown = false; lastPenUp = now(); }
   if (!GS) return;
-  if ((GS.kind === 'ink' || GS.kind === 'smart' || GS.kind === 'erase' || GS.kind === 'lasso' || GS.kind === 'tape') && GS.id === e.pointerId) { endInk(false); return; }
+  if ((GS.kind === 'ink' || GS.kind === 'smart' || GS.kind === 'erase' || GS.kind === 'lasso' || GS.kind === 'tape') && GS.id === e.pointerId) {
+    endInk(false); return;
+  }
   if (GS.kind === 'done' && GS.id === e.pointerId) { GS = null; return; }
   if (GS.kind === 'pinch') {
     if (touches().length < 2) {
@@ -12903,7 +12958,7 @@ function syncNearSet() {
 }
 $('#nearVisible').addEventListener('change', (e) => { S.nearVisible = e.target.checked; saveSettings(); if (NEAR) NEAR.nearStart(); try { if (TOGETHER) TOGETHER.start(); } catch {} });
 $('#nearOpen').addEventListener('click', () => { if (NEAR) NEAR.openNearShare({}); });
-if (window.standCaps && window.standCaps.near) import('./nearshare.js').then((m) => {
+if (window.standCaps && (window.standCaps.near || window.standCaps.lan)) import('./nearshare.js').then((m) => {
   NEAR = m;
   m.initNear({ scores: () => scores, coverOf, toast, showPanel, hidePanel, refreshLibrary, refreshTakes: () => refreshTakes(), settings: () => S, saveSettings, standIncoming: (msg) => window.standIncoming(msg), kind: PHONE ? 'iPhone' : 'iPad',
     phone: PHONE, phoneAdd: (blobs, names) => phoneAdd(blobs, names, false), phoneScores: () => (PHONE && window.__phs && window.__phs.shareList ? window.__phs : null), imagesToPdf,
@@ -12917,7 +12972,7 @@ if (window.standCaps && window.standCaps.near) import('./nearshare.js').then((m)
 // Playing together (iPad; js/together.js, the app's StandTogether.swift). Loaded only where the app has
 // it; nothing in it runs until someone starts or accepts playing together, and a failure there stays there.
 // (PHONE is read later, when the module has come: here it is not set yet)
-if (window.standCaps && window.standCaps.together) import('./together.js').then((m) => {
+if (window.standCaps && (window.standCaps.together || window.standCaps.lan)) import('./together.js').then((m) => {
   try {
     if (PHONE) return;
     m.initTogether({
@@ -16015,7 +16070,8 @@ function ytPicks(state) {
 // (Slide Over), hidden at the side when not needed — the music going on.
 async function openSpotify(it) {
   const go = () => openApp(['spotify:search:' + encodeURIComponent(it.title + ' ' + it.by), serviceLinks(it.title + ' ' + it.by)[1][2]]);
-  if (!PHONE && !S.spFloatSeen) {
+  // (on the iPad Spotify floats over the score in Slide Over; Android has no such thing: not said there)
+  if (!PHONE && !ANDROID && !S.spFloatSeen) {
     const yes = await steps('Spotify over your score', [
       'Spotify opens at this recording. Play it there.',
       'Hold the three dots at the top of Spotify\'s window and choose Enter Slide Over (windowed apps on, iPadOS 26.1 or later).',
@@ -16157,7 +16213,7 @@ function ytChapters() {
   const key = MP.key; if (!key || !key.startsWith('yt:') || YTCH.asked.has(key) || !MOM.all) return;
   YTCH.asked.add(key);
   if (MOM.all['ch:' + key] || (MOM.all[key] || []).length) return;
-  if (!(NATIVE && NATIVE.standMedia && window.standCaps && window.standCaps.media)) return;
+  if (!(NATIVE && NATIVE.standMedia && window.standCaps && (window.standCaps.media || window.standCaps.net))) return;
   const rid = ++YTCH.rid;
   YTCH.wait.set(rid, (items) => {
     MOM.all['ch:' + key] = 1;
@@ -16883,6 +16939,8 @@ function sendFace() {
 function syncWinkUI() {
   const ok = winkSupported();
   $('#winkRow').hidden = !ok; $('#winkNo').hidden = ok;
+  // (an Android tablet without a front camera: no wink, so the setting does not show at all)
+  if ($('#winkCard')) $('#winkCard').hidden = ANDROID && !ok;
   $('#winkOn').checked = !!S.wink; $('#winkSens').value = Math.round((S.winkSens || 0.7) * 100);
   $('#winkSwap').checked = !!S.winkSwap; $('#winkLook').checked = S.winkLook !== false; $('#winkBody').hidden = !S.wink;
 }
@@ -18350,11 +18408,14 @@ function buildSettingsPages() {
     group('Playing', [
       row('turn', '#1E8E55', 'Turning pages', { page: 'turn', val: () => { const w = []; if ($('#winkOn').checked) w.push(tr('Wink')); if ($('#followOn').checked) w.push(tr('Listening')); if ($('#tapOn').checked) w.push(tr('Knock')); return w.join(', '); } }),
       row('pen', '#2E5BCB', 'Writing', { page: 'writing' }),
-      row('sound', '#6B3FA0', 'Sound and Bluetooth', { page: 'sound' }),
+      // (Android lets no app send a web page's sound to the speaker while Bluetooth is connected: not offered there)
+      ...(ANDROID ? [] : [row('sound', '#6B3FA0', 'Sound and Bluetooth', { page: 'sound' })]),
     ]),
     group('Your devices', [
       row('devices', '#2E7CB8', 'iPad and iPhone', { page: 'devices' }),
-      row('near', '#C27A00', 'Send nearby', { page: 'near', val: () => (S.nearVisible !== false ? 'On' : 'Off') }),
+      // (Send nearby: the Apple way between iPads, and the same Wi-Fi for every device — an Android app
+      // without the Wi-Fi way, an older one, does not offer it)
+      ...(ANDROID && !(window.standCaps && window.standCaps.lan) ? [] : [row('near', '#C27A00', 'Send nearby', { page: 'near', val: () => (S.nearVisible !== false ? 'On' : 'Off') })]),
       row('cloud', '#5C6475', 'Backup to iCloud Drive', { panel: 'backup' }),
     ]),
     group('', [row('help', '#1E8E55', 'Help and support', { page: 'help' }), row('about', '#61687B', 'About Stand', { page: 'about' })]),
@@ -19113,6 +19174,15 @@ async function problemReport() {
     add('Library: ', all.length, ' scores (', Object.entries(kinds).map(([k, v]) => v + ' ' + k).join(', '), '), ', pages, ' pages, ', inkKeys.length, ' pages with markings, ', takes.length, ' recordings, ', FOLD.list.length, ' folders');
   } catch (e) { add('Library: could not be counted (', e && e.message, ')'); }
   add('Settings: instrument ', S.instrument, ', winks ', !!S.wink, ', pen opens ', S.penOpens !== false, ', pen writes at once ', !!S.penWrites, ', finger writes ', !!INK.finger);
+  add('Processors ', navigator.hardwareConcurrency || '?', ' · memory class ', navigator.deviceMemory || '?', ANDROID ? ' · Android app' + (CAPS.version ? ' ' + CAPS.version + ' (' + CAPS.build + ')' : '') : '');
+  // (how busy Stand was: the moments the screen could not answer for more than a twentieth of a second)
+  { const mins = (performance.now() - DIAG.since) / 60000, L5 = DIAG.long.filter((x) => performance.now() - x[0] < 300000);
+    add('Busy moments: ', DIAG.long.length, ' in ', mins.toFixed(1), ' min (last 5 min: ', L5.length, ', longest ', L5.reduce((m, x) => Math.max(m, x[1]), 0), ' ms, total ', L5.reduce((m, x) => m + x[1], 0), ' ms)'); }
+    { const dl = globalThis.__drawLog || []; if (dl.length) add('Pages drawn (ms at, page, ms, width, kind): ', dl.slice(-30).map((x) => x.join('/')).join(' ')); }
+  add('');
+  add('— Last touches (ms, what, finger/pen, id, size, pressure) —');
+  for (const x of DIAG.touches.slice(-40)) add(x.join(' '));
+  if (!DIAG.touches.length) add('(none)');
   add('');
   add('— Errors in this session —');
   for (const x of (window.__standErrors || [])) add(new Date(x.t).toLocaleTimeString(), '  ', x.line);

@@ -71,4 +71,13 @@ dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.core:core:1.16.0")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    // reading words and a wink: Google's readers inside Stand itself (they work at once, even offline);
+    // a photo's subject: Play services fetches its reader once (asked for ahead, StandExtras.prepare)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    // a new version on Google Play offered inside Stand
+    implementation("com.google.android.play:app-update:2.1.0")
 }

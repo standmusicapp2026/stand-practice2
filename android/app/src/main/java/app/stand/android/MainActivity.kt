@@ -47,6 +47,15 @@ import java.io.IOException
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
+    // the tablet's own parts, as the iPad app uses the iPad's (StandExtras.kt)
+    private var prepared = false
+    // Play together and Send nearby over the same Wi-Fi (StandLan.kt), with iPads, iPhones and Androids
+    private val lanKind by lazy { if (resources.configuration.smallestScreenWidthDp < 500) "Android phone" else "Android tablet" }
+    private val lanPlay by lazy { StandLan(this, "play", lanKind, incoming) { t, d -> sendType("standLanTogether", t, d) } }
+    private val lanShare by lazy { StandLan(this, "share", lanKind, incoming) { t, d -> sendType("standLanNear", t, d) } }
+    // a new version on Google Play: offered when Stand opens (StandUpdate.kt)
+    private val update by lazy { StandUpdate(this) }
+    private val extras by lazy { StandExtras(this) { fn, m -> send(fn, m) } }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingMic: PermissionRequest? = null
     private var pendingRes: Array<String> = emptyArray()
@@ -82,7 +91,7 @@ class MainActivity : Activity() {
             })()
         """.trimIndent()
         // only the bridges this version has: the page checks for each one before using it
-        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle", "standOpen")
+        val HANDLERS = listOf("standAwake", "standOrientation", "standDiag", "standPickFolder", "standSave", "standBusy", "standDrive", "standScan", "standDone", "standShare", "standTheme", "standBackIdle", "standOpen", "standMedia", "standTick", "standNotify", "standRecognize", "standCutout", "standFace", "standTap", "standLanTogether", "standLanNear")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -97,17 +106,24 @@ class MainActivity : Activity() {
         standFiles = StandFiles(this) { f, j -> send(f, j) }
         standFiles.onShare = { list -> shareFiles(list.map { FileProvider.getUriForFile(this, "$packageName.files", it) }) }
 
-        // the system bars never cover Stand's own bars: the page sits between them
+        // the whole screen for Stand, as on the iPad: the status bar (the clock) and the navigation bar
+        // step aside; a swipe in from the edge brings them back over the page for a moment
+        fullScreen()
+        // (only a camera's cut-out and the keyboard keep the page in: the bars, when they come back for
+        // a moment, go over the page without moving it)
         frame.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
-                val b = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                val b = insets.getInsets(android.view.WindowInsets.Type.displayCutout())
                 // (the keyboard too: from Android 15 it no longer pushes the page up by itself, and it
                 // would cover the box being typed in — a score's name, the search)
                 val kb = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
                 v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, kb))
             } else {
                 @Suppress("DEPRECATION")
-                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                val c = insets.displayCutout
+                @Suppress("DEPRECATION")
+                val kb = insets.systemWindowInsetBottom.let { if (it > 160 * resources.displayMetrics.density) it else 0 }   // (the keyboard, not the bar)
+                v.setPadding(c?.safeInsetLeft ?: 0, c?.safeInsetTop ?: 0, c?.safeInsetRight ?: 0, maxOf(c?.safeInsetBottom ?: 0, kb))
             }
             insets
         }
@@ -237,7 +253,7 @@ class MainActivity : Activity() {
             (function(){
               if (window.__standAndroid) return; window.__standAndroid = true;
               window.webkit = { messageHandlers: { $handlers } };
-              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 4, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk };
+              window.standCaps = { native: true, android: true, version: '${v?.versionName ?: ""}', build: '$build', files: 4, folders: 1, pickAny: 1, pickFiles: 1, scan: $scanOk, ytFind: 1, amFind: 1, openApp: 1, net: 1, notify: 1, cutout: 1, lan: 1, face: ${StandExtras.hasFront(this)}, tap: ${StandExtras.hasTap(this)} };
               window.__standErrs = [];
               window.addEventListener('error', function(e){ try { window.__standErrs.push(String(e.message) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); } catch (x) {} });
               window.addEventListener('unhandledrejection', function(e){ try { window.__standErrs.push('promise: ' + String(e.reason && e.reason.message || e.reason)); } catch (x) {} });
@@ -298,6 +314,11 @@ class MainActivity : Activity() {
     }
 
     // An answer to the page: window.<name>(json), as the iPad's app does
+    // (the twin words of Play together and Send nearby: a kind and its details)
+    private fun sendType(fn: String, type: String, payload: JSONObject) {
+        val js = "window.$fn && window.$fn(" + JSONObject.quote(type) + ", " + payload.toString() + ")"
+        runOnUiThread { web.evaluateJavascript(js, null) }
+    }
     private fun send(fn: String, payload: JSONObject) {
         val js = "window.$fn && window.$fn(" + payload.toString() + ")"
         runOnUiThread { web.evaluateJavascript(js, null) }
@@ -306,6 +327,28 @@ class MainActivity : Activity() {
     private fun onHideFull() { fullView?.let { (window.decorView as android.widget.FrameLayout).removeView(it) }; fullView = null }
     private val shareDir: File get() = File(cacheDir, "share").apply { mkdirs() }
     private fun clean(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), " ").trim().ifEmpty { "Stand" }
+
+    // The system bars hidden (they come back with a swipe from the edge, over the page, for a moment)
+    private val immersiveFlags = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    private fun fullScreen() {
+        if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                it.hide(android.view.WindowInsets.Type.systemBars())
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or immersiveFlags
+        }
+    }
+    // (Android shows the bars again after another app, the keyboard or a system window: hidden again)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) fullScreen()
+    }
 
     // The strips behind the system bars take the page's background, and their icons stay readable
     private fun applyTheme(bg: String, dark: Boolean) {
@@ -316,7 +359,7 @@ class MainActivity : Activity() {
             window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
         } else {
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = if (dark) 0 else (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+            window.decorView.systemUiVisibility = immersiveFlags or (if (dark) 0 else (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR))
         }
     }
 
@@ -428,6 +471,23 @@ class MainActivity : Activity() {
                     // the page's own colours, for the strips behind the status and navigation bars
                     "standTheme" -> applyTheme(body.optString("bg"), body.optBoolean("dark"))
                     // Find a score: the score's page (IMSLP, Mutopia) over Stand; its PDF comes straight in
+                    // Listen → YouTube, as on the iPad: what YouTube finds, chosen here (StandMediaNet.kt); a
+                    // video's chapters; which free scores are there; Spotify or YouTube Music in their app
+                    "standLanTogether" -> lanPlay.op(body)
+                    "standLanNear" -> lanShare.op(body)
+                    "standTick" -> extras.tick()
+                    "standNotify" -> extras.notify(body)
+                    "standRecognize" -> extras.recognize(body)
+                    "standCutout" -> extras.cutout(body)
+                    "standFace" -> extras.face(body)
+                    "standTap" -> extras.tap(body)
+                    "standMedia" -> when (body.optString("op")) {
+                        "find" -> { val rid = body.optInt("rid"); val q = body.optString("q"); val look: (String, (org.json.JSONArray?) -> Unit) -> Unit = if (body.optString("svc") == "am") StandMediaNet::searchMusic else StandMediaNet::search; look(q) { items -> send("standMediaEvent", JSONObject().put("op", "found").put("rid", rid).put("ok", items != null).put("items", items ?: org.json.JSONArray())) } }
+                        "chapters" -> { val rid = body.optInt("rid"); StandMediaNet.chapters(body.optString("id")) { items -> send("standMediaEvent", JSONObject().put("op", "chapters").put("rid", rid).put("items", items)) } }
+                        "check" -> { val rid = body.optInt("rid"); val a = body.optJSONArray("urls"); val urls = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
+                                     StandMediaNet.check(urls) { ok -> send("standMediaEvent", JSONObject().put("op", "checked").put("rid", rid).put("ok", ok)) } }
+                        "openApp" -> { val a = body.optJSONArray("urls"); StandMediaNet.openApp(this@MainActivity, (0 until (a?.length() ?: 0)).map { a!!.optString(it) }) }
+                    }
                     "standOpen" -> {
                         val url = body.optString("url"); if (!url.startsWith("https://")) return@runOnUiThread
                         val meta = JSONObject().put("title", body.optString("title")).put("composer", body.optString("composer"))
@@ -492,6 +552,9 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == StandExtras.ASK_FACE || requestCode == StandExtras.ASK_NOTIFY) {
+            extras.onPermission(requestCode, grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED); return
+        }
         if (requestCode == ASK_MIC) {
             val req = pendingMic; pendingMic = null
             // (what was allowed is given; the page is told plainly about what was not)
@@ -519,9 +582,16 @@ class MainActivity : Activity() {
     }
     override fun onStart() {
         super.onStart()
+        extras.resume()
+        lanPlay.setActive(true); lanShare.setActive(true)
+        if (!prepared) { prepared = true; extras.prepare() }
+        update.check()
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCb as android.window.OnBackInvokedCallback)
     }
     override fun onStop() {
+        extras.pause()
+        lanPlay.setActive(false); lanShare.setActive(false)
+        update.background()
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCb as android.window.OnBackInvokedCallback)
         super.onStop()
     }
@@ -541,6 +611,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        extras.stopFace()
+        lanPlay.shutdown(); lanShare.shutdown()
+        update.stop()
         web.destroy()
         super.onDestroy()
     }

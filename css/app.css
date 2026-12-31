@@ -2492,6 +2492,15 @@ body.phone .lg-prev-pages canvas { width: 40px; }
   body.phone .lg-prev-side b { font-size: 18px; }
 }
 body.phone #lgPrevC { height: min(58vh, 560px); }
+/* a tablet upright (iPad or Android): the page above its name and buttons — side by side they were
+   wider than the screen, and the name and buttons were cut off at the right */
+@media (orientation: portrait) and (max-width: 1000px) {
+  body:not(.phone) .lg-prev { padding: 16px; }
+  body:not(.phone) .lg-prev-card { flex-direction: column; align-items: stretch; gap: 14px; padding: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  body:not(.phone) #lgPrevC { height: min(56vh, 760px); width: auto; max-width: 100%; align-self: center; }
+  body:not(.phone) #lgPrevC.land { height: auto; width: 100%; }
+  body:not(.phone) .lg-prev-side { width: auto; }
+}
 body.phone #lgPrevC.land { width: 86vw; }
 body.phone .lg-prev-side { width: 100%; }
 /* My scores on the iPhone: Scan and Import score, as at the top of the iPad's library */
@@ -2929,7 +2938,9 @@ body:not(.phone) .dock .media-pill { flex: 1 1 280px; max-width: 660px; }
 .sel-zoom input { width: 130px; accent-color: #fff; height: 28px; margin: 0; }
 @media (max-width: 600px) { .sel-zoom input { width: 96px; } }
 /* (a longer hint wraps on a narrow screen rather than running off it) */
-@media (max-width: 600px) { .ink-hint { white-space: normal; width: max-content; max-width: calc(100vw - 32px); text-align: center; } }
+/* (longer languages on a tablet too: the hint wraps rather than going off both edges) */
+.ink-hint { max-width: calc(100vw - 32px); }
+@media (max-width: 1000px) { .ink-hint { white-space: normal; width: max-content; max-width: calc(100vw - 32px); text-align: center; } }
 .sel-box.cropping .sel-rot, .sel-box.cropping .sel-side { display: none; }
 /* painting what pops out: no handles, a brush to paint with */
 .sel-box.painting { border-style: dashed; cursor: crosshair; }
@@ -3902,3 +3913,69 @@ body.phone #score.nbmode #tbRedo { margin-right: 10px; }
 .wl .fx-rows s { display: block; height: 8px; width: 46%; border-radius: 4px; background: var(--line); }
 .wl .fx-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--line); }
 .wl .fx-and .fx-done { background: var(--accent); color: #fff; border-radius: 20px; padding: 8px 22px; }
+
+/* ===== The Android app =====
+   (scrolling stops at the ends without Android's stretch, which looked like the page zooming in and out;
+   no frosted glass behind panels and bars: on many Android tablets it slowed every movement, and the
+   panels are almost opaque anyway) */
+html.android .nsc { overscroll-behavior: none; }
+html.android *, html.android *::before, html.android *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+
+
+/* The Android app on a tablet held upright (narrower than an iPad): the home screen keeps its one clean
+   line — Stand's name with its buttons beside it, and the practice tools as icons only, all in one row
+   (their words, squeezed between them, ran into each other; held sideways, the words come back) */
+@media (orientation: portrait) and (min-width: 601px) and (max-width: 900px) {
+  html.android body:not(.phone) .home-head { flex-wrap: nowrap; align-items: center; }
+  html.android body:not(.phone) .home-head .head-actions { flex-wrap: nowrap; flex: none; }
+  html.android body:not(.phone) .home-head .head-actions .btn { padding-left: 0; padding-right: 0; width: 44px; justify-content: center; }
+  html.android body:not(.phone) .home-head .head-actions .btn > span,
+  html.android body:not(.phone) .tiles .tile > span:not(.rec-dot) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  html.android body:not(.phone) .tiles .tile { min-height: 58px; padding: 6px 2px; }
+  html.android body:not(.phone) .tiles .tile svg { width: 25px; height: 25px; }
+  html.android body:not(.phone) .tiles .tile .rec-dot { width: 21px; height: 21px; }
+}
+/* (Android tablets upright: every tool fits on the one line, whatever the screen's size setting —
+   the buttons grow narrower rather than going off the edge; nothing to drag to reach More) */
+@media (max-width: 900px) {
+  html.android body:not(.phone) .tb-tools .tb-btn { flex: 0 1 auto; width: 48px; min-width: 34px; padding-left: 0; padding-right: 0; }
+  html.android body:not(.phone) .tb-tools .tb-btn svg { flex: none; }
+  html.android body:not(.phone) #topbar .tb-title { flex: 1 1 0; min-width: 44px; }
+}
+@media (max-width: 760px) {
+  /* (too narrow for the title beside every tool: the page number alone, as on the iPad upright) */
+  html.android body:not(.phone) #topbar .tb-title strong { display: none; }
+  html.android body:not(.phone) #topbar .tb-title { flex: 0 0 auto; min-width: 0; }
+}
+/* A notebook or a design on a tablet: every tool panel a card like the chart's editor (placeNbCard in
+   main.js gives its place): the same width and look, lying over the page. */
+body:not(.phone) .nb-card {
+  position: fixed !important; right: auto !important; bottom: auto !important; transform: none !important;
+  width: 324px !important; max-width: calc(100vw - 28px) !important; overflow-y: auto !important; overflow-x: hidden;
+  z-index: 60 !important; border-radius: 22px !important;
+  background: color-mix(in srgb, var(--panel, #fff) 97%, transparent) !important;
+  box-shadow: 0 12px 40px rgba(20,30,60,.16), 0 0 0 1px rgba(20,30,60,.05) !important;
+}
+body:not(.phone) #score.nbmode ~ .blk-pop, body:not(.phone) .blk-pop { width: 324px; }
+/* (a photo's, a shape's, a chart's tools: in the top row, where the notebook's buttons are, light like
+   the text bar; the notebook's buttons step aside while it is there) */
+body:not(.phone) .sel-bar.top-row {
+  position: fixed !important; z-index: 70 !important; top: calc(env(safe-area-inset-top, 0px) + 7px) !important; bottom: auto !important;
+  right: 12px !important; left: auto !important; transform: none !important; max-width: calc(100vw - 160px) !important;
+  flex-wrap: nowrap !important; gap: 0 !important; padding: 3px !important; border-radius: 14px !important;
+  background: var(--surface-solid, #fff) !important; box-shadow: 0 4px 16px rgba(20,24,40,.10), 0 0 0 1px rgba(20,24,40,.06) !important;
+}
+body:not(.phone) .sel-bar.top-row button { color: var(--ink) !important; background: transparent; }
+body:not(.phone) .sel-bar.top-row button:active { background: var(--sunk); }
+body:not(.phone) .sel-bar.top-row button.danger { color: #c0392b !important; }
+body:not(.phone) .sel-bar.top-row button.accent { color: var(--accent-text, #1f3a93) !important; }
+body.sel-top:not(.phone) #score.nbmode #topbar .tb-tools { visibility: hidden; }
+@media (max-width: 1000px) {
+  body:not(.phone) .sel-bar.top-row button span { display: none !important; }
+  body:not(.phone) .sel-bar.top-row button { min-width: 40px; }
+}
+body:not(.phone) .sel-bar.top-row button.on { background: var(--accent-soft) !important; color: var(--accent-text) !important; }
+/* the side cards are 324 wide: the ten colours a row fit inside, a little smaller, never cut at the edge */
+.nb-card .swatches.wide { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
+.nb-card .swatches.wide button { width: 100%; max-width: 26px; height: auto; aspect-ratio: 1; }

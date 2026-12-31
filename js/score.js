@@ -304,7 +304,13 @@ async function openDocumentOne(file, known) {
         const mus = v.glyphs.filter((g) => !g.text);
         return mus.length >= 3 && mus.filter((g) => g.cp >= 0xe000 && g.cp < 0xf400).length >= mus.length * 0.9 ? v : null;
       },
+      // (each page drawn: how long, and from what — for the problem report, nothing else)
       async render(i, canvas, w, h, opts = {}) {
+        const t0 = performance.now(), lg = globalThis.__drawLog || (globalThis.__drawLog = []);
+        try { return await D.render0(i, canvas, w, h, opts); }
+        finally { lg.push([Math.round(t0), i + 1, Math.round(performance.now() - t0), Math.round(w), heavy ? 'h' : scanLike ? 's' : 'v']); if (lg.length > 60) lg.shift(); }
+      },
+      async render0(i, canvas, w, h, opts = {}) {
         if (gone) return;   // (the score was closed while this page was waiting to be drawn)
         const W = Math.round(w), H = Math.round(h);
         if (Math.max(W, H) > 500) cur = i;   // (a page on the stand, not a small picture)
@@ -325,7 +331,9 @@ async function openDocumentOne(file, known) {
               g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close();
               // (a white copy kept by mistake: thrown away, the page drawn from the original; looked at
               // once per page, not at every turn: reading the picture back is slow)
-              if (lightOk.has(i) || !looksBlank(canvas)) { lightOk.add(i); return; }
+              // (a picture of real music is never small: a white one — the trouble looked for — is a few KB.
+              // Reading the page back to look is slow on a tablet without much power: only small ones are looked at)
+              if (lightOk.has(i) || lb.size > 120e3 || !looksBlank(canvas)) { lightOk.add(i); return; }
               lightHave.delete(i); lightDel(fid, i);
             } catch { /* drawn from the original below */ }
           }
@@ -340,7 +348,7 @@ async function openDocumentOne(file, known) {
               canvas.width = W; canvas.height = H;
               const g = canvas.getContext('2d', { alpha: false });
               g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close();
-              if (pixOk.has(key) || !looksBlank(canvas)) { pixOk.add(key); return; }
+              if (pixOk.has(key) || b.size > 120e3 || !looksBlank(canvas)) { pixOk.add(key); return; }
               pixDel(key);
             } catch { /* drawn again below */ }
           }
