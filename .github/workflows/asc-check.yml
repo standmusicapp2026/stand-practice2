@@ -1,0 +1,33 @@
+name: App Store Connect key check
+
+# Asks App Store Connect, with the same API key the TestFlight build uses, whether the key works and
+# what Apple says if it does not (for example an agreement waiting to be accepted). Prints only Apple's
+# answer: never the key or the token.
+on:
+  push:
+    branches: [asc-check]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      ASC_KEY_ID: 4QUF9J958K
+      ASC_ISSUER_ID: 3fc99af8-9475-4622-932a-cf90ff0a4172
+    steps:
+      - name: Ask Apple
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          pip install -q pyjwt cryptography requests
+          python3 - <<'PY'
+          import os, time, jwt, requests
+          key = os.environ['ASC_KEY_P8'].strip()
+          tok = jwt.encode({'iss': os.environ['ASC_ISSUER_ID'], 'iat': int(time.time()), 'exp': int(time.time()) + 600, 'aud': 'appstoreconnect-v1'}, key, algorithm='ES256', headers={'kid': os.environ['ASC_KEY_ID'], 'typ': 'JWT'})
+          for path in ['/v1/apps?limit=5&fields[apps]=name,bundleId', '/v1/builds?limit=3&sort=-uploadedDate&fields[builds]=version,uploadedDate,processingState']:
+              r = requests.get('https://api.appstoreconnect.apple.com' + path, headers={'Authorization': 'Bearer ' + tok}, timeout=30)
+              print(path.split('?')[0], r.status_code)
+              j = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+              for e in j.get('errors', []): print('  Apple says:', e.get('code'), '|', e.get('title'), '|', e.get('detail'))
+              for d in j.get('data', []): print('  ', d.get('attributes'))
+          PY
