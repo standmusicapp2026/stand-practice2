@@ -5015,9 +5015,6 @@ function makeSelection(entry, idx) {
   if (pic || tb || shp) box.classList.add('obj');
   if (locked) box.classList.add('locked');
   const bar = el('div', 'sel-bar icons');
-  // (a notebook on a tablet: a photo's, a shape's or a chart's tools in the top row, where the notebook's
-  // own buttons are, light like the text bar — never over the page; a text box keeps its own bar)
-  if (nbCardsOn() && !tb) { bar.classList.add('top-row'); document.body.classList.add('sel-top'); }
   // Every tool is on the bar itself, an icon with its name under it, as in a design app's floating
   // toolbar: nothing hidden behind a "More". Arranging (layers, aligning, spacing, flipping,
   // locking, grouping) is one panel, Position, as in Canva.
